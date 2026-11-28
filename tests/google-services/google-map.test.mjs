@@ -2101,7 +2101,7 @@ test("route polylines render repeated directional chevrons on non-walking segmen
   assert.equal(capturedTransitActiveOpts.icons, undefined);
   assert.equal(capturedTransitInactiveOpts.icons, undefined);
 
-  // Two overlay arrow polylines are created: inactive route 1 (zIndex 15) and active route 0 (zIndex 120).
+  // Two overlay arrow polylines are created: inactive route 1 (hidden, zIndex 15) and active route 0 (visible, zIndex 120).
   const arrowOverlays = createdPolylines.filter(
     (p) => p.opts.strokeOpacity === 0 && p.opts.clickable === false,
   );
@@ -2110,8 +2110,8 @@ test("route polylines render repeated directional chevrons on non-walking segmen
   const activeOverlay = arrowOverlays[1];
 
   assert.equal(inactiveOverlay.opts.zIndex, 15);
-  assert.equal(inactiveOverlay.opts.icons.length, 1);
-  assert.equal(inactiveOverlay.opts.icons[0].repeat, "48px");
+  assert.equal(inactiveOverlay.opts.icons.length, 0);
+  assert.equal(inactiveOverlay.opts.map, null);
 
   assert.equal(activeOverlay.opts.zIndex, 120);
   assert.equal(activeOverlay.opts.icons.length, 1);
@@ -2121,30 +2121,50 @@ test("route polylines render repeated directional chevrons on non-walking segmen
     activeOverlay.opts.icons[0].icon.path,
     "M -2.5,1.8 L 0,-2.2 L 2.5,1.8 L 0,0.4 Z",
   );
-  assert.ok(
-    inactiveOverlay.opts.icons[0].icon.scale <
-      activeOverlay.opts.icons[0].icon.scale,
-  );
+  assert.ok(activeOverlay.opts.map);
 
-  // Switching active route updates overlay zIndex so the newly active route arrows sit on top.
+  // Two contrasting outline casings are created (zIndex 95): only the active route casing is attached to the map.
+  const casingOverlays = createdPolylines.filter(
+    (p) => p.opts.zIndex === 95 && p.opts.clickable === false,
+  );
+  assert.equal(casingOverlays.length, 2);
+  const inactiveCasing = casingOverlays[0];
+  const activeCasing = casingOverlays[1];
+  assert.equal(inactiveCasing.opts.map, null);
+  assert.ok(activeCasing.opts.map);
+  assert.equal(activeCasing.opts.strokeWeight, 14);
+  assert.equal(capturedTransitActiveOpts.strokeWeight, 8);
+  assert.equal(capturedTransitInactiveOpts.strokeWeight, 4);
+  assert.equal(capturedTransitInactiveOpts.strokeOpacity, 0.35);
+
+  // Switching active route swaps arrow visibility, zIndex, and outline casing cleanly.
   api.setActiveRoute(1);
   assert.equal(inactiveOverlay.opts.zIndex, 120);
+  assert.equal(inactiveOverlay.opts.icons.length, 1);
+  assert.ok(inactiveOverlay.map);
   assert.equal(activeOverlay.opts.zIndex, 15);
+  assert.equal(activeOverlay.opts.icons.length, 0);
+  assert.equal(activeOverlay.map, null);
+  assert.ok(inactiveCasing.map);
+  assert.equal(activeCasing.map, null);
 
-  // Fallback polyline path (when no cached route object exists) also creates a base + arrow overlay pair.
+  // Fallback polyline path (when no cached route object exists) creates casing + base + arrow overlay trio.
   createdPolylines.length = 0;
   await api.drawMultipleRoutes(
     [{ id: 99, path: "fallback", hasLiveBus: false }],
     99,
     dotNetHelper,
   );
-  assert.equal(createdPolylines.length, 2);
-  assert.equal(createdPolylines[0].opts.zIndex, 100);
-  assert.equal(createdPolylines[1].opts.zIndex, 120);
-  assert.equal(createdPolylines[1].opts.strokeOpacity, 0);
-  assert.equal(createdPolylines[1].opts.icons.length, 1);
-  assert.equal(createdPolylines[1].opts.icons[0].repeat, "48px");
-  assert.ok(createdPolylines[1].opts.icons[0].offset.endsWith("px"));
+  assert.equal(createdPolylines.length, 3);
+  assert.equal(createdPolylines[0].opts.zIndex, 95);
+  assert.equal(createdPolylines[0].opts.strokeWeight, 14);
+  assert.equal(createdPolylines[1].opts.zIndex, 100);
+  assert.equal(createdPolylines[1].opts.strokeWeight, 8);
+  assert.equal(createdPolylines[2].opts.zIndex, 120);
+  assert.equal(createdPolylines[2].opts.strokeOpacity, 0);
+  assert.equal(createdPolylines[2].opts.icons.length, 1);
+  assert.equal(createdPolylines[2].opts.icons[0].repeat, "48px");
+  assert.ok(createdPolylines[2].opts.icons[0].offset.endsWith("px"));
   api.clearRoute();
 });
 
@@ -2979,14 +2999,15 @@ test("drawMultipleRoutes keeps first option static until a Live Route Option is 
     dotNetHelper,
   );
 
-  // Initial draw highlights option 0 statically without starting animation.
+  // Initial draw highlights option 0 statically without starting animation and hides inactive arrows.
   assert.equal(scheduledFrames.size, 0);
   const arrowOverlays = createdPolylines.filter((p) => p.opts.strokeOpacity === 0 && p.opts.clickable === false);
   assert.equal(arrowOverlays.length, 2);
   const route1Arrow = arrowOverlays[0];
   const route0Arrow = arrowOverlays[1];
   assert.equal(route0Arrow.opts.icons[0].offset, "24px");
-  assert.equal(route1Arrow.opts.icons[0].offset, "24px");
+  assert.equal(route1Arrow.opts.icons.length, 0);
+  assert.equal(route1Arrow.opts.map, null);
 
   const runNextFrame = (ts) => {
     const first = scheduledFrames.entries().next();
@@ -3786,4 +3807,189 @@ test("setMapTheme redraws cached non-transit route without recomputing Route.com
   assert.equal(computeRequests.length, 1);
   assert.deepEqual(polylineSchemes, ["LIGHT", "DARK"]);
   assert.equal(fitBoundsCalls, 1);
+});
+
+test("setActiveRoute highlights selected route with theme-aware casing, recovers missing strokeColor, and fits route bounds", async () => {
+  const fitBoundsArgs = [];
+  const createdPolylines = [];
+
+  class RecordingMap {
+    constructor(_el, opts) {
+      this.opts = opts;
+    }
+    getCenter() {
+      return this.opts.center;
+    }
+    getZoom() {
+      return this.opts.zoom;
+    }
+    addListener() {}
+    fitBounds(bounds) {
+      fitBoundsArgs.push(bounds);
+    }
+  }
+
+  class TrackingPolyline {
+    constructor(opts = {}) {
+      this.opts = { ...opts };
+      this.map = opts.map ?? null;
+      this.listeners = {};
+      createdPolylines.push(this);
+    }
+    setOptions(opts) {
+      Object.assign(this.opts, opts);
+    }
+    setMap(m) {
+      this.map = m;
+    }
+    addListener(name, cb) {
+      this.listeners[name] = cb;
+    }
+    getPath() {
+      return [
+        { lat: 3.12, lng: 101.72 },
+        { lat: 3.15, lng: 101.7 },
+      ];
+    }
+  }
+
+  const route0Viewport = { north: 3.16, south: 3.11, east: 101.73, west: 101.68 };
+  const route1Path = [
+    { lat: 3.12, lng: 101.72 },
+    { lat: 3.19, lng: 101.65 },
+  ];
+  const baseMock = createMockGoogleMaps({
+    routesResult: () => ({
+      routes: [
+        {
+          path: [
+            { lat: 3.12, lng: 101.72 },
+            { lat: 3.14, lng: 101.7 },
+          ],
+          viewport: route0Viewport,
+          durationMillis: 900000,
+          distanceMeters: 4000,
+          localizedValues: { duration: "15 min" },
+          createPolylines: (opts) => {
+            const line = new TrackingPolyline();
+            line.setOptions(
+              opts.polylineOptions(
+                { strokeColor: "#1565c0", strokeWeight: 6 },
+                { travelMode: "TRANSIT" },
+              ),
+            );
+            return [line];
+          },
+          legs: [
+            {
+              startLocation: { lat: 3.12, lng: 101.72 },
+              endLocation: { lat: 3.14, lng: 101.7 },
+              steps: [],
+            },
+          ],
+        },
+        {
+          path: route1Path,
+          durationMillis: 1320000,
+          distanceMeters: 6200,
+          localizedValues: { duration: "22 min" },
+          createPolylines: (opts) => {
+            const line = new TrackingPolyline();
+            // Omit default strokeColor to verify activeOpts recovers transit line color instead of staying muted.
+            line.setOptions(
+              opts.polylineOptions(
+                { strokeWeight: 5 },
+                {
+                  travelMode: "TRANSIT",
+                  transitDetails: { transitLine: { color: "#e91e63" } },
+                },
+              ),
+            );
+            return [line];
+          },
+          legs: [
+            {
+              startLocation: { lat: 3.12, lng: 101.72 },
+              endLocation: { lat: 3.19, lng: 101.65 },
+              steps: [],
+            },
+          ],
+        },
+      ],
+    }),
+  });
+
+  const origImport = baseMock.maps.importLibrary;
+  baseMock.maps.importLibrary = async (lib) => {
+    const mod = await origImport(lib);
+    if (lib === "maps") {
+      return { ...mod, Map: RecordingMap, Polyline: TrackingPolyline };
+    }
+    return mod;
+  };
+
+  const api = await loadMapModule(baseMock);
+  await api.initGoogleMaps(
+    "map",
+    3.14,
+    101.69,
+    13,
+    "test-api-key",
+    null,
+    "DARK",
+    "Asia/Kuala_Lumpur",
+  );
+
+  const routes = await api.getTransitRoutes("KL Sentral", "KLCC");
+  const { dotNetHelper } = createDotNetRecorder();
+
+  createdPolylines.length = 0;
+  fitBoundsArgs.length = 0;
+  await api.drawMultipleRoutes(
+    routes.map((r) => ({
+      id: r.routeId,
+      path: r.encodedPolyline,
+      hasLiveBus: false,
+      durationSeconds: r.durationSeconds,
+      localizedDuration: r.localizedDuration,
+    })),
+    0,
+    dotNetHelper,
+  );
+
+  // Initial draw fits combined bounds once and renders dark-mode light casing (#FAF7F2).
+  assert.equal(fitBoundsArgs.length, 1);
+  const darkCasings = createdPolylines.filter(
+    (p) => p.opts.zIndex === 95 && p.opts.clickable === false,
+  );
+  assert.equal(darkCasings.length, 2);
+  assert.equal(darkCasings[1].opts.strokeColor, "#FAF7F2");
+
+  // Selecting route 1 (no viewport) fits its computed path bounds and restores its transit line color.
+  const route1BaseLine = createdPolylines.find(
+    (p) => p.opts.zIndex === 10 && p.opts.clickable === true,
+  );
+  assert.ok(route1BaseLine);
+  api.setActiveRoute(1);
+  assert.equal(fitBoundsArgs.length, 2);
+  assert.deepEqual(plain(fitBoundsArgs[1].points), route1Path);
+  assert.equal(route1BaseLine.opts.strokeColor, "#e91e63");
+  assert.equal(route1BaseLine.opts.strokeWeight, 8);
+  assert.equal(route1BaseLine.opts.strokeOpacity, 1);
+
+  // Selecting route 0 (has viewport) fits route0Viewport directly.
+  api.setActiveRoute(0);
+  assert.equal(fitBoundsArgs.length, 3);
+  assert.deepEqual(plain(fitBoundsArgs[2]), route0Viewport);
+
+  // Switching map theme to LIGHT updates casing color to #1E1E1C without refitting bounds.
+  createdPolylines.length = 0;
+  await api.setMapTheme("LIGHT");
+  assert.equal(fitBoundsArgs.length, 3);
+  const lightCasings = createdPolylines.filter(
+    (p) => p.opts.zIndex === 95 && p.opts.clickable === false,
+  );
+  assert.equal(lightCasings.length, 2);
+  assert.equal(lightCasings[1].opts.strokeColor, "#1E1E1C");
+  api.clearRoute();
 });
