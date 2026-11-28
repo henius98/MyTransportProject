@@ -1121,6 +1121,282 @@ public class MapComponentRenderingTests
     });
   }
 
+  [Fact]
+  public async Task Map_ToggleFavoriteWhileInitialLoadPending_PreservesExistingCloudFavorites()
+  {
+    var existing1 = new FavoriteRoute { Id = "fav-existing-1", Origin = "Pasar Seni", Destination = "KLCC", TravelMode = "TRANSIT", LineSummary = "KJ" };
+    var existing2 = new FavoriteRoute { Id = "fav-existing-2", Origin = "Ampang Park", Destination = "Mid Valley", TravelMode = "TRANSIT", LineSummary = "KTM" };
+    var newRoute = new EnrichedRoute
+    {
+      OriginalRoute = new GoogleRoute
+      {
+        RouteId = 0,
+        Segments = [new RouteSegment { TravelMode = "TRANSIT", LineShortName = "400", DepartureStopName = "KL Sentral" }]
+      }
+    };
+
+    var loadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var releaseLoad = new TaskCompletionSource<UserSettings>(TaskCreationOptions.RunContinuationsAsynchronously);
+    IReadOnlyList<FavoriteRoute>? persistedFavorites = null;
+
+    var userSettings = new Mock<IUserSettingsService>();
+    userSettings.Setup(s => s.GetSettingsAsync())
+      .Returns(() =>
+      {
+        loadStarted.TrySetResult();
+        return releaseLoad.Task;
+      });
+    userSettings.Setup(s => s.UpdateFavoriteRoutesAsync(It.IsAny<IReadOnlyList<FavoriteRoute>>()))
+      .Callback<IReadOnlyList<FavoriteRoute>>(routes => persistedFavorites = routes.Select(r => r with { }).ToList())
+      .Returns(Task.CompletedTask);
+
+    using var session = new TransitMapSession(
+      new Mock<ITransitTrackingService>().Object,
+      new Mock<ITransportStaticDataService>().Object,
+      new Mock<ILocationService>().Object,
+      Options.Create(new TransitOptions()),
+      Options.Create(new DefaultLocationOptions { Latitude = 3.139, Longitude = 101.6869 }));
+
+    var js = new Mock<IJSRuntime>();
+    var authState = new AuthSessionState(new FirebaseUser { Uid = "alice", DisplayName = "Alice" }, IsInitialized: true);
+    var activator = new MapActivator();
+    var services = new ServiceCollection()
+      .AddLogging()
+      .AddSingleton(js.Object)
+      .AddSingleton(session)
+      .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+      .AddSingleton(new Mock<ILocationService>().Object)
+      .AddSingleton(userSettings.Object)
+      .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+      .AddSingleton<IComponentActivator>(activator)
+      .AddCascadingValue(_ => new LanguageService(new HttpClient()))
+      .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
+      .AddCascadingValue(_ => authState)
+      .BuildServiceProvider();
+
+    await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+
+    await renderer.Dispatcher.InvokeAsync(async () =>
+    {
+      var renderTask = renderer.RenderComponentAsync<MapPage>();
+      await loadStarted.Task;
+
+      var mapComponent = activator.Component!;
+      typeof(MapPage).GetField("plannedOrigin", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .SetValue(mapComponent, "KL Sentral");
+      typeof(MapPage).GetField("plannedDestination", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .SetValue(mapComponent, "Bukit Bintang");
+
+      var toggleFavorite = typeof(MapPage).GetMethod("ToggleFavoriteRouteAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+      var toggleTask = (Task)toggleFavorite.Invoke(mapComponent, [newRoute])!;
+
+      Assert.Null(persistedFavorites);
+
+      releaseLoad.SetResult(new UserSettings { FavoriteRoutes = [existing1, existing2] });
+      await Task.WhenAll(renderTask, toggleTask);
+    });
+
+    Assert.NotNull(persistedFavorites);
+    Assert.Equal(3, persistedFavorites!.Count);
+    Assert.Equal("KL Sentral", persistedFavorites[0].Origin);
+    Assert.Equal("fav-existing-1", persistedFavorites[1].Id);
+    Assert.Equal("fav-existing-2", persistedFavorites[2].Id);
+    userSettings.Verify(s => s.GetSettingsAsync(), Times.Once);
+  }
+
+  [Fact]
+  public async Task Map_ToggleFavoriteRoute_EnforcesLimitWithoutDuplicateAlert_AndTogglesExistingOff()
+  {
+    var existingRoutes = Enumerable.Range(1, UserSettings.MaxFavoriteRoutes)
+      .Select(i =>
+      {
+        var route = new EnrichedRoute
+        {
+          OriginalRoute = new GoogleRoute
+          {
+            RouteId = i,
+            Segments = [new RouteSegment { TravelMode = "TRANSIT", LineShortName = $"L{i}", DepartureStopName = $"Stop {i}" }]
+          }
+        };
+        return FavoriteRouteHelper.Create("KL Sentral", $"Dest {i}", route);
+      })
+      .ToList();
+
+    var extraRoute = new EnrichedRoute
+    {
+      OriginalRoute = new GoogleRoute
+      {
+        RouteId = 99,
+        Segments = [new RouteSegment { TravelMode = "TRANSIT", LineShortName = "L99", DepartureStopName = "Stop 99" }]
+      }
+    };
+    var firstRoute = new EnrichedRoute
+    {
+      OriginalRoute = new GoogleRoute
+      {
+        RouteId = 1,
+        Segments = [new RouteSegment { TravelMode = "TRANSIT", LineShortName = "L1", DepartureStopName = "Stop 1" }]
+      }
+    };
+
+    IReadOnlyList<FavoriteRoute>? persistedFavorites = null;
+    var userSettings = new Mock<IUserSettingsService>();
+    userSettings.Setup(s => s.GetSettingsAsync())
+      .ReturnsAsync(new UserSettings { FavoriteRoutes = existingRoutes.Select(r => r with { }).ToList() });
+    userSettings.Setup(s => s.UpdateFavoriteRoutesAsync(It.IsAny<IReadOnlyList<FavoriteRoute>>()))
+      .Callback<IReadOnlyList<FavoriteRoute>>(routes => persistedFavorites = routes.Select(r => r with { }).ToList())
+      .Returns(Task.CompletedTask);
+
+    using var session = new TransitMapSession(
+      new Mock<ITransitTrackingService>().Object,
+      new Mock<ITransportStaticDataService>().Object,
+      new Mock<ILocationService>().Object,
+      Options.Create(new TransitOptions()),
+      Options.Create(new DefaultLocationOptions { Latitude = 3.139, Longitude = 101.6869 }));
+
+    var js = new Mock<IJSRuntime>();
+    var activator = new MapActivator();
+    var services = new ServiceCollection()
+      .AddLogging()
+      .AddSingleton(js.Object)
+      .AddSingleton(session)
+      .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+      .AddSingleton(new Mock<ILocationService>().Object)
+      .AddSingleton(userSettings.Object)
+      .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+      .AddSingleton<IComponentActivator>(activator)
+      .AddCascadingValue(_ => new LanguageService(new HttpClient()))
+      .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
+      .AddCascadingValue(_ => new AuthSessionState(new FirebaseUser { Uid = "alice" }, IsInitialized: true))
+      .BuildServiceProvider();
+
+    await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+
+    await renderer.Dispatcher.InvokeAsync(async () =>
+    {
+      var root = await renderer.RenderComponentAsync<MapPage>();
+      var mapComponent = activator.Component!;
+      var toggleFavorite = typeof(MapPage).GetMethod("ToggleFavoriteRouteAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+      typeof(MapPage).GetField("plannedOrigin", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .SetValue(mapComponent, "KL Sentral");
+      typeof(MapPage).GetField("plannedDestination", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .SetValue(mapComponent, "Dest 99");
+
+      await (Task)toggleFavorite.Invoke(mapComponent, [extraRoute])!;
+
+      Assert.Null(persistedFavorites);
+      var html = root.ToHtmlString();
+      var limitText = $"You can save up to {UserSettings.MaxFavoriteRoutes} favorite routes. Remove one to add another.";
+      Assert.Equal(1, html.Split(limitText, StringSplitOptions.None).Length - 1);
+      Assert.Equal(1, html.Split("role=\"alert\"", StringSplitOptions.None).Length - 1);
+
+      typeof(MapPage).GetField("plannedDestination", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .SetValue(mapComponent, "Dest 1");
+
+      await (Task)toggleFavorite.Invoke(mapComponent, [firstRoute])!;
+
+      Assert.NotNull(persistedFavorites);
+      Assert.Equal(UserSettings.MaxFavoriteRoutes - 1, persistedFavorites!.Count);
+      Assert.DoesNotContain(persistedFavorites, r => r.Id == existingRoutes[0].Id);
+      Assert.DoesNotContain(limitText, root.ToHtmlString());
+    });
+  }
+
+  [Fact]
+  public async Task Map_SelectFavoriteRoute_IgnoresStaleRouteResponseAfterClear()
+  {
+    var staleRoute = new GoogleRoute
+    {
+      RouteId = 0,
+      DurationSeconds = 900,
+      EncodedPolyline = "poly-stale",
+      Segments = [new RouteSegment { TravelMode = "TRANSIT", LineShortName = "KJ", DepartureStopName = "KL Sentral" }]
+    };
+    var enrichedStale = new EnrichedRoute { OriginalRoute = staleRoute, LiveTotalDurationSeconds = 900 };
+
+    var tracking = new Mock<ITransitTrackingService>();
+    tracking.Setup(t => t.CachedVehicles).Returns([]);
+    tracking.Setup(t => t.EnrichRoutesAsync(It.IsAny<List<GoogleRoute>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync([enrichedStale]);
+
+    using var session = new TransitMapSession(
+      tracking.Object,
+      new Mock<ITransportStaticDataService>().Object,
+      new Mock<ILocationService>().Object,
+      Options.Create(new TransitOptions()),
+      Options.Create(new DefaultLocationOptions { Latitude = 3.139, Longitude = 101.6869 }));
+
+    var routesRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var releaseRoutes = new TaskCompletionSource<List<GoogleRoute>>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var drawCalls = 0;
+
+    var mapModule = new Mock<IJSObjectReference>();
+    mapModule
+      .Setup(m => m.InvokeAsync<IJSVoidResult>("setAutocompleteValue", It.IsAny<object?[]?>()))
+      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+    mapModule
+      .Setup(m => m.InvokeAsync<List<GoogleRoute>>("getTransitRoutes", It.IsAny<object?[]?>()))
+      .Returns(() =>
+      {
+        routesRequested.TrySetResult();
+        return new ValueTask<List<GoogleRoute>>(releaseRoutes.Task);
+      });
+    mapModule
+      .Setup(m => m.InvokeAsync<IJSVoidResult>("drawMultipleRoutes", It.IsAny<object?[]?>()))
+      .Callback(() => drawCalls++)
+      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+    mapModule
+      .Setup(m => m.InvokeAsync<IJSVoidResult>("clearRoute", It.IsAny<object?[]?>()))
+      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+    mapModule
+      .Setup(m => m.InvokeAsync<IJSVoidResult>("syncMarkers", It.IsAny<object?[]?>()))
+      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+
+    var userSettings = CreateUserSettingsMock();
+    var js = new Mock<IJSRuntime>();
+    var activator = new MapActivator();
+    var services = new ServiceCollection()
+      .AddLogging()
+      .AddSingleton(js.Object)
+      .AddSingleton(session)
+      .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+      .AddSingleton(new Mock<ILocationService>().Object)
+      .AddSingleton(userSettings.Object)
+      .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+      .AddSingleton<IComponentActivator>(activator)
+      .AddCascadingValue(_ => new LanguageService(new HttpClient()))
+      .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
+      .BuildServiceProvider();
+
+    await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+
+    await renderer.Dispatcher.InvokeAsync(async () =>
+    {
+      await renderer.RenderComponentAsync<MapPage>();
+      var mapComponent = activator.Component!;
+      typeof(MapPage).GetField("mapModule", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .SetValue(mapComponent, mapModule.Object);
+
+      var favorite = new FavoriteRoute { Id = "fav-1", Origin = "KL Sentral", Destination = "KLCC", TravelMode = "TRANSIT", LineSummary = "KJ" };
+      var selectFavorite = typeof(MapPage).GetMethod("SelectFavoriteRouteAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+      var clearRoute = typeof(MapPage).GetMethod("ClearRoute", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+      var selectTask = (Task)selectFavorite.Invoke(mapComponent, [favorite])!;
+      await routesRequested.Task;
+
+      await (Task)clearRoute.Invoke(mapComponent, null)!;
+      releaseRoutes.SetResult([staleRoute]);
+      await selectTask;
+
+      var plannedOrigin = (string)typeof(MapPage).GetField("plannedOrigin", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(mapComponent)!;
+      Assert.Equal("", plannedOrigin);
+    });
+
+    Assert.Equal(0, drawCalls);
+    Assert.Empty(session.RouteOptions);
+  }
+
   private static Mock<IUserSettingsService> CreateUserSettingsMock()
   {
     var mock = new Mock<IUserSettingsService>();

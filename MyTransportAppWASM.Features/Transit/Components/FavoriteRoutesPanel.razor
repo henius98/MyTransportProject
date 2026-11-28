@@ -1,14 +1,4 @@
 <div class="favorite-routes">
-  @if (!string.IsNullOrEmpty(StatusMessage))
-  {
-    <div class="tracker-status @(IsErrorStatus ? "tracker-status--error" : "") mb-2"
-         role="@(IsErrorStatus ? "alert" : "status")"
-         aria-live="@(IsErrorStatus ? "assertive" : "polite")">
-      <span class="pulse-dot @(IsErrorStatus ? "pulse-dot--error" : "")" aria-hidden="true"></span>
-      <span>@StatusMessage</span>
-    </div>
-  }
-
   @if (FavoriteRoutes.Count == 0)
   {
     <div class="favorite-routes__empty">
@@ -98,12 +88,6 @@
 
   [Parameter]
   public string? SyncError { get; set; }
-
-  [Parameter]
-  public string? StatusMessage { get; set; }
-
-  [Parameter]
-  public bool IsErrorStatus { get; set; }
 
   [Parameter]
   public EventCallback<FavoriteRoute> OnSelectFavorite { get; set; }
