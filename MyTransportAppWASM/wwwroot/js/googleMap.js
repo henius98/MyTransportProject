@@ -272,6 +272,11 @@ const DIRECTION_BASE_REPEAT_PX = 48;
 const DIRECTION_ANIMATION_INTERVAL_MS = 45;
 const DIRECTION_OFFSET_STEP_PX = 1.5;
 const DIRECTION_BREATH_STEP_RAD = 0.1;
+const ACTIVE_ROUTE_MIN_STROKE_WEIGHT = 8;
+const ACTIVE_ROUTE_CASING_EXTRA_WEIGHT = 6;
+const INACTIVE_ROUTE_STROKE_WEIGHT = 4;
+const INACTIVE_ROUTE_STROKE_OPACITY = 0.35;
+const INACTIVE_WALK_ICON_OPACITY = 0.3;
 
 function isReducedMotionPreferred() {
   if (cachedReducedMotion !== null) return cachedReducedMotion;
@@ -306,17 +311,19 @@ function ensureVisibilityListener() {
 }
 
 function buildRouteDirectionIconSequences(isActive = true, isAnimated = true) {
-  if (!isActive || !isAnimated || isReducedMotionPreferred()) {
+  if (!isActive) return [];
+
+  if (!isAnimated || isReducedMotionPreferred()) {
     return [
       {
         icon: {
           path: DIRECTION_ARROW_PATH,
           fillColor: "#ffffff",
-          fillOpacity: isActive ? 1 : 0.85,
+          fillOpacity: 1,
           strokeColor: "#0f172a",
-          strokeOpacity: isActive ? 0.75 : 0.55,
-          strokeWeight: isActive ? 1.2 : 0.9,
-          scale: isActive ? 2.2 : 1.5,
+          strokeOpacity: 0.75,
+          strokeWeight: 1.2,
+          scale: 2.2,
         },
         offset: `${DIRECTION_BASE_OFFSET_PX}px`,
         repeat: `${DIRECTION_BASE_REPEAT_PX}px`,
@@ -466,6 +473,35 @@ function extractPolylinePath(polyline) {
   return path;
 }
 
+function buildActiveRouteCasingOptions(coreStrokeWeight) {
+  const isDark = currentColorScheme !== "LIGHT";
+  const effectiveWeight = Math.max(
+    coreStrokeWeight || ACTIVE_ROUTE_MIN_STROKE_WEIGHT,
+    ACTIVE_ROUTE_MIN_STROKE_WEIGHT,
+  );
+  return {
+    strokeColor: isDark ? "#FAF7F2" : "#1E1E1C",
+    strokeOpacity: isDark ? 0.92 : 0.88,
+    strokeWeight: effectiveWeight + ACTIVE_ROUTE_CASING_EXTRA_WEIGHT,
+    clickable: false,
+    zIndex: 95,
+  };
+}
+
+function createActiveRouteCasingPolyline(
+  Polyline,
+  path,
+  isActive,
+  coreStrokeWeight,
+) {
+  if (!path) return null;
+  return new Polyline({
+    path,
+    map: isActive ? map : null,
+    ...buildActiveRouteCasingOptions(coreStrokeWeight),
+  });
+}
+
 function createDirectionArrowPolyline(
   Polyline,
   path,
@@ -476,7 +512,7 @@ function createDirectionArrowPolyline(
   const shouldAnimate = isActive && isAnimated;
   const arrowPolyline = new Polyline({
     path,
-    map,
+    map: isActive ? map : null,
     strokeOpacity: 0,
     strokeWeight: 6,
     clickable: false,
@@ -507,7 +543,7 @@ function attachRouteDirectionArrows(
     };
     const inactiveArrowOpts = {
       zIndex: 15,
-      icons: buildRouteDirectionIconSequences(false, false),
+      icons: [],
     };
     const arrowPolyline = createDirectionArrowPolyline(
       Polyline,
@@ -527,10 +563,9 @@ function attachRouteDirectionArrows(
     ];
   }
   if (inactiveOpts) {
-    inactiveOpts.icons = [
-      ...(Array.isArray(inactiveOpts.icons) ? inactiveOpts.icons : []),
-      ...buildRouteDirectionIconSequences(false, false),
-    ];
+    inactiveOpts.icons = Array.isArray(inactiveOpts.icons)
+      ? inactiveOpts.icons
+      : [];
   }
   if (activeOpts || inactiveOpts) {
     polyline.setOptions(isActive ? activeOpts : inactiveOpts);
@@ -2064,6 +2099,7 @@ function buildSegmentPolylineOptions(
   const base = defaultOptions ? { ...defaultOptions } : {};
   const isWalking = details?.travelMode === "WALKING";
   const baseIcons = Array.isArray(base.icons) ? base.icons : [];
+  const isDark = currentColorScheme !== "LIGHT";
 
   if (isActive) {
     const activeOpts = {
@@ -2072,7 +2108,16 @@ function buildSegmentPolylineOptions(
       zIndex: isWalking ? 110 : 100,
     };
     if (!isWalking) {
-      activeOpts.strokeWeight = Math.max(base.strokeWeight || 6, 6);
+      activeOpts.strokeColor =
+        base.strokeColor ||
+        normalizeHexColor(
+          details?.transitDetails?.transitLine?.color,
+          isDark ? "#8ab4f8" : "#1a73e8",
+        );
+      activeOpts.strokeWeight = Math.max(
+        base.strokeWeight || ACTIVE_ROUTE_MIN_STROKE_WEIGHT,
+        ACTIVE_ROUTE_MIN_STROKE_WEIGHT,
+      );
       activeOpts.strokeOpacity = 1;
       if (includeDirectionIcons) {
         activeOpts.icons = [
@@ -2084,13 +2129,12 @@ function buildSegmentPolylineOptions(
     return activeOpts;
   }
 
-  const isDark = currentColorScheme !== "LIGHT";
   const mutedColor = isDark ? "#7c83b8" : "#7e89a8";
   const inactiveOpts = {
     ...base,
     strokeColor: mutedColor,
-    strokeWeight: 4,
-    strokeOpacity: isWalking ? 0 : 0.65,
+    strokeWeight: INACTIVE_ROUTE_STROKE_WEIGHT,
+    strokeOpacity: isWalking ? 0 : INACTIVE_ROUTE_STROKE_OPACITY,
     zIndex: 10,
     clickable: true,
   };
@@ -2103,18 +2147,11 @@ function buildSegmentPolylineOptions(
             ...entry.icon,
             fillColor: mutedColor,
             strokeColor: mutedColor,
-            fillOpacity: 0.5,
-            strokeOpacity: 0.5,
+            fillOpacity: INACTIVE_WALK_ICON_OPACITY,
+            strokeOpacity: INACTIVE_WALK_ICON_OPACITY,
           }
         : entry?.icon,
     }));
-  }
-
-  if (!isWalking && includeDirectionIcons) {
-    inactiveOpts.icons = [
-      ...(Array.isArray(inactiveOpts.icons) ? inactiveOpts.icons : []),
-      ...buildRouteDirectionIconSequences(false),
-    ];
   }
 
   return inactiveOpts;
@@ -2640,6 +2677,20 @@ async function renderMultipleRoutes(
           hasDirectionArrows: true,
           baseIcons: [],
         };
+        const segmentPath = pair.hasDirectionArrows
+          ? extractPolylinePath(polyline)
+          : null;
+        const casingPolyline = segmentPath
+          ? createActiveRouteCasingPolyline(
+              Polyline,
+              segmentPath,
+              isActive,
+              pair.activeOpts.strokeWeight,
+            )
+          : null;
+        if (casingPolyline) {
+          routePolylines.push(casingPolyline);
+        }
         polyline.addListener("click", () =>
           selectRouteFromMap(routeData.id, dotNetRef),
         );
@@ -2663,6 +2714,7 @@ async function renderMultipleRoutes(
             };
         segments.push({
           polyline,
+          casingPolyline,
           ...arrowInfo,
           ...pair,
         });
@@ -2677,7 +2729,7 @@ async function renderMultipleRoutes(
       if (fallbackPath.length === 0) continue;
 
       const activeOpts = buildSegmentPolylineOptions(
-        { strokeColor: "#4285F4", strokeWeight: 6 },
+        { strokeColor: "#4285F4", strokeWeight: ACTIVE_ROUTE_MIN_STROKE_WEIGHT },
         null,
         true,
         false,
@@ -2687,6 +2739,12 @@ async function renderMultipleRoutes(
         null,
         false,
         false,
+      );
+      const casingPolyline = createActiveRouteCasingPolyline(
+        Polyline,
+        fallbackPath,
+        isActive,
+        activeOpts.strokeWeight,
       );
       const polyline = new Polyline({
         path: fallbackPath,
@@ -2703,7 +2761,7 @@ async function renderMultipleRoutes(
       };
       const inactiveArrowOpts = {
         zIndex: 15,
-        icons: buildRouteDirectionIconSequences(false, false),
+        icons: [],
       };
       const arrowPolyline = createDirectionArrowPolyline(
         Polyline,
@@ -2712,9 +2770,13 @@ async function renderMultipleRoutes(
         isActive ? 120 : 15,
         animateActive,
       );
+      if (casingPolyline) {
+        routePolylines.push(casingPolyline);
+      }
       routePolylines.push(polyline, arrowPolyline);
       segments.push({
         polyline,
+        casingPolyline,
         arrowPolyline,
         activeArrowOpts,
         inactiveArrowOpts,
@@ -2726,9 +2788,23 @@ async function renderMultipleRoutes(
       fallbackPath.forEach((latLng) => bounds.extend(latLng));
     }
 
+    let routeBounds = routeObj?.viewport || null;
+    if (!routeBounds) {
+      const computedBounds = new LatLngBounds();
+      if (Array.isArray(routeObj?.path)) {
+        routeObj.path.forEach((latLng) => computedBounds.extend(latLng));
+      } else if (Array.isArray(fallbackPath)) {
+        fallbackPath.forEach((latLng) => computedBounds.extend(latLng));
+      }
+      if (!computedBounds.isEmpty()) {
+        routeBounds = computedBounds;
+      }
+    }
+
     routeOptionsMap.set(routeData.id, {
       segments,
       hasLiveBus: routeData.hasLiveBus,
+      bounds: routeBounds,
     });
 
     const durationLabel =
@@ -2783,6 +2859,9 @@ export function setActiveRoute(routeId) {
     const isActive = id === routeId;
     for (const seg of data.segments || []) {
       seg.polyline.setOptions(isActive ? seg.activeOpts : seg.inactiveOpts);
+      if (seg.casingPolyline) {
+        seg.casingPolyline.setMap(isActive ? map : null);
+      }
       if (seg.arrowPolyline) {
         if (isActive && seg.activeArrowOpts) {
           seg.activeArrowOpts.icons = buildRouteDirectionIconSequences(
@@ -2793,6 +2872,7 @@ export function setActiveRoute(routeId) {
         seg.arrowPolyline.setOptions(
           isActive ? seg.activeArrowOpts : seg.inactiveArrowOpts,
         );
+        seg.arrowPolyline.setMap(isActive ? map : null);
         if (isActive) {
           animatedDirectionPolylines.set(seg.arrowPolyline, []);
         } else {
@@ -2819,6 +2899,11 @@ export function setActiveRoute(routeId) {
     if (entry.marker) {
       entry.marker.zIndex = isActive ? 200 : 50;
     }
+  }
+
+  const activeRoute = routeOptionsMap.get(routeId);
+  if (map && activeRoute?.bounds) {
+    map.fitBounds(activeRoute.bounds);
   }
 }
 

@@ -1173,12 +1173,19 @@
   box-shadow: var(--shadow-control);
   cursor: pointer;
   white-space: nowrap;
+  opacity: 0.78;
+}
+
+::deep .route-callout-pill:hover {
+  opacity: 1;
 }
 
 ::deep .route-callout-pill--active {
   background: var(--accent-sage);
   color: #1E1E1C;
   border-color: var(--border-color);
+  opacity: 1;
+  box-shadow: var(--shadow-container);
 }
 
 ::deep .route-callout-icon {
