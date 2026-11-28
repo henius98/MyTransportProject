@@ -220,8 +220,6 @@
                 <FavoriteRoutesPanel FavoriteRoutes="favoriteRoutes"
                                      IsAuthenticated="@(AuthState?.IsAuthenticated == true)"
                                      SyncError="@UserSettings.SyncError"
-                                     StatusMessage="@favoriteStatusMessage"
-                                     IsErrorStatus="isFavoriteErrorStatus"
                                      OnSelectFavorite="SelectFavoriteRouteAsync"
                                      OnRemoveFavorite="RemoveFavoriteRouteAsync"
                                      OnOpenPlanner='() => SelectTab("planner")' />

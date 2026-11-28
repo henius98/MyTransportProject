@@ -166,9 +166,9 @@ namespace MyTransportAppWASM.Core.Auth
         if (result.Count >= UserSettings.MaxFavoriteRoutes) break;
         if (route is null) continue;
 
-        var id = NormalizeRequiredText(route.Id, FavoriteRoute.MaxIdLength);
-        var origin = NormalizeRequiredText(route.Origin, FavoriteRoute.MaxPlaceLength);
-        var destination = NormalizeRequiredText(route.Destination, FavoriteRoute.MaxPlaceLength);
+        var id = NormalizeText(route.Id, FavoriteRoute.MaxIdLength);
+        var origin = NormalizeText(route.Origin, FavoriteRoute.MaxPlaceLength);
+        var destination = NormalizeText(route.Destination, FavoriteRoute.MaxPlaceLength);
         if (id is null || origin is null || destination is null || !seenIds.Add(id)) continue;
 
         result.Add(new FavoriteRoute
@@ -177,22 +177,15 @@ namespace MyTransportAppWASM.Core.Auth
           Origin = origin,
           Destination = destination,
           TravelMode = NormalizeTravelMode(route.TravelMode),
-          LineSummary = NormalizeOptionalText(route.LineSummary, FavoriteRoute.MaxDetailLength),
-          BoardingStop = NormalizeOptionalText(route.BoardingStop, FavoriteRoute.MaxDetailLength)
+          LineSummary = NormalizeText(route.LineSummary, FavoriteRoute.MaxDetailLength),
+          BoardingStop = NormalizeText(route.BoardingStop, FavoriteRoute.MaxDetailLength)
         });
       }
 
       return result;
     }
 
-    private static string? NormalizeRequiredText(string? value, int maxLength)
-    {
-      if (string.IsNullOrWhiteSpace(value)) return null;
-      var trimmed = value.Trim();
-      return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
-    }
-
-    private static string? NormalizeOptionalText(string? value, int maxLength)
+    private static string? NormalizeText(string? value, int maxLength)
     {
       if (string.IsNullOrWhiteSpace(value)) return null;
       var trimmed = value.Trim();

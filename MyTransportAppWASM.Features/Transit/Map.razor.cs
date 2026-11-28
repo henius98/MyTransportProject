@@ -35,6 +35,9 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   private int _favoritesLoadSeq;
   private bool _hasLoadedFavorites;
   private string? _loadedFavoritesUserId;
+  private Task<bool>? _favoritesLoadTask;
+  private string? _favoritesLoadTaskUserId;
+  private int _routeRequestSeq;
   private bool _isDisposed;
   private bool isCollapsed;
   private bool isSearchPanelCollapsed;
@@ -96,9 +99,23 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     return favoriteRouteIds.Contains(candidate.Id);
   }
 
+  private async Task<bool> EnsureFavoritesLoadedAsync()
+  {
+    if (_isDisposed) return false;
+    if (AuthState is { IsInitialized: false }) return false;
+
+    var currentUserId = AuthState?.UserId;
+    if (_hasLoadedFavorites && string.Equals(_loadedFavoritesUserId, currentUserId, StringComparison.Ordinal))
+    {
+      return true;
+    }
+
+    return await LoadFavoriteRoutesAsync(currentUserId);
+  }
+
   private async Task ToggleFavoriteRouteAsync(EnrichedRoute route)
   {
-    if (_isDisposed) return;
+    if (!await EnsureFavoritesLoadedAsync()) return;
 
     var effectiveOrigin = EffectivePlannedOrigin;
     var effectiveDestination = EffectivePlannedDestination;
@@ -140,7 +157,8 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private async Task RemoveFavoriteRouteAsync(FavoriteRoute favorite)
   {
-    if (_isDisposed || favorite is null) return;
+    if (favorite is null || !await EnsureFavoritesLoadedAsync()) return;
+    if (!favoriteRouteIds.Contains(favorite.Id)) return;
 
     var remaining = favoriteRoutes
         .Where(item => !string.Equals(item.Id, favorite.Id, StringComparison.OrdinalIgnoreCase))
@@ -153,6 +171,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   {
     if (_isDisposed || favorite is null) return;
 
+    var seq = ++_routeRequestSeq;
     origin = favorite.Origin;
     destination = favorite.Destination;
     mode = string.IsNullOrWhiteSpace(favorite.TravelMode) ? "TRANSIT" : favorite.TravelMode;
@@ -175,11 +194,13 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       }
     }
 
-    await ShowRouteCoreAsync(favorite);
+    if (_isDisposed || seq != _routeRequestSeq) return;
+    await ShowRouteCoreAsync(favorite, seq);
   }
 
   private async Task PersistFavoriteRoutesAsync(List<FavoriteRoute> updatedRoutes)
   {
+    _favoritesLoadSeq++;
     SetFavoriteRoutes(updatedRoutes);
     if (!_isDisposed) StateHasChanged();
 
@@ -338,18 +359,40 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     await LoadFavoriteRoutesAsync(currentUserId);
   }
 
-  private async Task LoadFavoriteRoutesAsync(string? userId)
+  private Task<bool> LoadFavoriteRoutesAsync(string? userId)
   {
+    if (_favoritesLoadTask is { IsCompleted: false }
+        && string.Equals(_favoritesLoadTaskUserId, userId, StringComparison.Ordinal))
+    {
+      return _favoritesLoadTask;
+    }
+
+    if (!string.Equals(_loadedFavoritesUserId, userId, StringComparison.Ordinal))
+    {
+      _hasLoadedFavorites = false;
+      _loadedFavoritesUserId = null;
+      SetFavoriteRoutes(null);
+      ClearFavoriteStatus();
+    }
+
     var seq = ++_favoritesLoadSeq;
+    _favoritesLoadTaskUserId = userId;
+    _favoritesLoadTask = LoadFavoriteRoutesCoreAsync(userId, seq);
+    return _favoritesLoadTask;
+  }
+
+  private async Task<bool> LoadFavoriteRoutesCoreAsync(string? userId, int seq)
+  {
     try
     {
       var settings = await UserSettings.GetSettingsAsync();
-      if (_isDisposed || seq != _favoritesLoadSeq) return;
+      if (_isDisposed || seq != _favoritesLoadSeq) return false;
 
       _hasLoadedFavorites = true;
       _loadedFavoritesUserId = userId;
       SetFavoriteRoutes(settings?.FavoriteRoutes);
       ClearFavoriteStatus();
+      return true;
     }
     catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
     {
@@ -357,6 +400,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       {
         Logger.LogDebug("Could not load favorite routes: {Message}", ex.Message);
       }
+      return false;
     }
   }
 
@@ -700,10 +744,11 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private Task ShowRoute() => ShowRouteCoreAsync(preferredFavorite: null);
 
-  private async Task ShowRouteCoreAsync(FavoriteRoute? preferredFavorite)
+  private async Task ShowRouteCoreAsync(FavoriteRoute? preferredFavorite, int? requestSeq = null)
   {
     if (mapModule == null || _isDisposed) return;
 
+    var seq = requestSeq ?? ++_routeRequestSeq;
     ClearFavoriteStatus();
     var wasFiltered = Session.HasActiveVehicleFilter;
     if (!Session.TryBeginRouteCalculation(origin, destination))
@@ -714,6 +759,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
     var requestOrigin = origin.Trim();
     var requestDestination = destination.Trim();
+    var requestMode = mode;
 
     try
     {
@@ -721,14 +767,16 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       if (wasFiltered)
       {
         await SyncMarkersFromCacheAsync();
+        if (_isDisposed || seq != _routeRequestSeq) return;
       }
 
-      if (!string.Equals(mode, "TRANSIT", StringComparison.Ordinal))
+      if (!string.Equals(requestMode, "TRANSIT", StringComparison.Ordinal))
       {
         plannedOrigin = "";
         plannedDestination = "";
-        var routeFound = await mapModule.InvokeAsync<bool>("showRouteByName", origin, destination, mode);
-        Session.ApplyNonTransitRouteResult(mode, routeFound);
+        var routeFound = await mapModule.InvokeAsync<bool>("showRouteByName", requestOrigin, requestDestination, requestMode);
+        if (_isDisposed || seq != _routeRequestSeq) return;
+        Session.ApplyNonTransitRouteResult(requestMode, routeFound);
         StateHasChanged();
         return;
       }
@@ -739,9 +787,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
           departureMode,
           MalaysiaTime.At(departureDateTime).ToString("O"));
 
-      var googleRoutes = await mapModule.InvokeAsync<List<GoogleRoute>>("getTransitRoutes", origin, destination, routeOptions);
+      var googleRoutes = await mapModule.InvokeAsync<List<GoogleRoute>>("getTransitRoutes", requestOrigin, requestDestination, routeOptions);
+      if (_isDisposed || seq != _routeRequestSeq) return;
       var options = await Session.EnrichTransitRoutesAsync(googleRoutes, _cts.Token);
-      if (_isDisposed) return;
+      if (_isDisposed || seq != _routeRequestSeq) return;
 
       plannedOrigin = requestOrigin;
       plannedDestination = requestDestination;
@@ -766,9 +815,11 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
           HeadwayMinutes: r.OriginalRoute.HeadwayMinutes)).ToList();
 
         await mapModule.InvokeVoidAsync("drawMultipleRoutes", routeData, Session.ActiveRouteId, objRef);
+        if (_isDisposed || seq != _routeRequestSeq) return;
         if (matchedFavorite is not null)
         {
           await SyncMarkersFromCacheAsync();
+          if (_isDisposed || seq != _routeRequestSeq) return;
         }
       }
 
@@ -776,7 +827,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     }
     catch (Exception ex)
     {
-      if (_isDisposed) return;
+      if (_isDisposed || seq != _routeRequestSeq) return;
       Session.ReportRouteFailure();
       Logger.LogWarning("Route display failed: {Message}", ex.Message);
       StateHasChanged();
@@ -811,6 +862,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   {
     if (mapModule == null || _isDisposed) return;
 
+    _routeRequestSeq++;
     Session.ClearRoutes();
     plannedOrigin = "";
     plannedDestination = "";
@@ -828,6 +880,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
     var wasFiltered = Session.HasActiveVehicleFilter;
     _staticOverlaySeq++;
+    _routeRequestSeq++;
     Session.ClearAllRoutes(announce: false);
     plannedOrigin = "";
     plannedDestination = "";
