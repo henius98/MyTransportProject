@@ -3,7 +3,14 @@
 {
     <div class="static-routes mt-3">
         <h3 class="fs-6 mb-2">@(Language?["StaticRoutesHeading"] ?? "Routes and estimated departures")</h3>
-        <label class="form-label" for="static-provider-select">@(Language?["ProviderLabel"] ?? "Provider")</label>
+        <label class="form-label" for="static-date-input">@(Language?["ServiceDateLabel"] ?? "Date")</label>
+        <input id="static-date-input"
+               name="staticDate"
+               type="date"
+               class="form-input"
+               value="@SelectedDate"
+               @onchange="OnDateChanged" />
+        <label class="form-label mt-2" for="static-provider-select">@(Language?["ProviderLabel"] ?? "Provider")</label>
         <select id="static-provider-select" name="staticProvider" class="form-input" value="@SelectedProviderIndex" @onchange="OnProviderChanged">
             <option value="-1">@(Language?["ChooseProviderOption"] ?? "Choose a provider")</option>
             @for (var index = 0; index < TransportProviders.Count; index++)
@@ -55,6 +62,9 @@
     public string SelectedRouteId { get; set; } = string.Empty;
 
     [Parameter]
+    public string SelectedDate { get; set; } = string.Empty;
+
+    [Parameter]
     public IReadOnlyList<StaticRoute> Routes { get; set; } = [];
 
     [Parameter]
@@ -68,4 +78,7 @@
 
     [Parameter]
     public EventCallback<ChangeEventArgs> OnRouteChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<ChangeEventArgs> OnDateChanged { get; set; }
 }
