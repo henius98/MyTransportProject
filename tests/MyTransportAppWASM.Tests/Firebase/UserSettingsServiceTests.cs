@@ -161,6 +161,106 @@ public class UserSettingsServiceTests
     await Assert.ThrowsAsync<ObjectDisposedException>(() => h.Settings.GetSettingsAsync());
   }
 
+  [Fact]
+  public async Task FavoriteRoutes_PersistPerAccount_AndLoadOnSecondDevice()
+  {
+    var guestRoute = new FavoriteRoute
+    {
+      Id = "fav-guest",
+      Origin = "Pasar Seni",
+      Destination = "KLCC",
+      TravelMode = "TRANSIT",
+      LineSummary = "KJ",
+      BoardingStop = "Pasar Seni"
+    };
+    var aliceCloudRoute = new FavoriteRoute
+    {
+      Id = "fav-alice-1",
+      Origin = "KL Sentral",
+      Destination = "Mid Valley",
+      TravelMode = "TRANSIT",
+      LineSummary = "KTM",
+      BoardingStop = "KL Sentral"
+    };
+    var aliceNewRoute = new FavoriteRoute
+    {
+      Id = "fav-alice-2",
+      Origin = "UIAM Gombak",
+      Destination = "KLCC",
+      TravelMode = "TRANSIT",
+      LineSummary = "200 → KJ",
+      BoardingStop = "UIAM"
+    };
+
+    await using var deviceOne = new SettingsHarness(
+        uid: null,
+        cloud: [("alice", new() { Theme = "light", FavoriteRoutes = [aliceCloudRoute] })]);
+
+    await deviceOne.Settings.UpdateFavoriteRoutesAsync([guestRoute]);
+    Assert.Single((await deviceOne.Settings.GetSettingsAsync()).FavoriteRoutes!);
+
+    deviceOne.SetUser("alice");
+    var loadedAlice = await deviceOne.Settings.GetSettingsAsync();
+    Assert.Equal(["fav-alice-1"], loadedAlice.FavoriteRoutes!.Select(r => r.Id).ToArray());
+
+    await deviceOne.Settings.UpdateFavoriteRoutesAsync([aliceNewRoute, aliceCloudRoute]);
+    Assert.Equal("light", deviceOne.Js.Cloud["alice"].Theme);
+    Assert.Equal(["fav-alice-2", "fav-alice-1"], deviceOne.Js.Cloud["alice"].FavoriteRoutes!.Select(r => r.Id).ToArray());
+
+    // Simulate a second device signing in to the same account with an empty local cache.
+    await using var deviceTwo = new SettingsHarness(
+        uid: "alice",
+        cloud: [("alice", deviceOne.Js.Cloud["alice"])]);
+    var syncedOnDeviceTwo = await deviceTwo.Settings.GetSettingsAsync();
+    Assert.Equal(["fav-alice-2", "fav-alice-1"], syncedOnDeviceTwo.FavoriteRoutes!.Select(r => r.Id).ToArray());
+
+    deviceOne.SetUser(null);
+    var restoredGuest = await deviceOne.Settings.GetSettingsAsync();
+    Assert.Equal(["fav-guest"], restoredGuest.FavoriteRoutes!.Select(r => r.Id).ToArray());
+  }
+
+  [Fact]
+  public async Task UpdateFavoriteRoutesAsync_NormalizesDeduplicatesCapsAndReturnsDefensiveCopies()
+  {
+    await using var h = new SettingsHarness();
+    var inputs = new List<FavoriteRoute>
+    {
+      new() { Id = "", Origin = "A", Destination = "B" },
+      new() { Id = "fav-1", Origin = "  KL Sentral  ", Destination = "  KLCC ", TravelMode = "INVALID", LineSummary = "  KJ  ", BoardingStop = "   " },
+      new() { Id = "FAV-1", Origin = "Duplicate", Destination = "Ignored" },
+    };
+    for (var i = 2; i <= 15; i++)
+    {
+      inputs.Add(new FavoriteRoute
+      {
+        Id = $"fav-{i}",
+        Origin = $"Origin {i}",
+        Destination = $"Destination {i}",
+        TravelMode = "TRANSIT"
+      });
+    }
+
+    await h.Settings.UpdateFavoriteRoutesAsync(inputs);
+
+    var saved = await h.Settings.GetSettingsAsync();
+    Assert.NotNull(saved.FavoriteRoutes);
+    Assert.Equal(UserSettings.MaxFavoriteRoutes, saved.FavoriteRoutes!.Count);
+    Assert.Equal("fav-1", saved.FavoriteRoutes[0].Id);
+    Assert.Equal("KL Sentral", saved.FavoriteRoutes[0].Origin);
+    Assert.Equal("KLCC", saved.FavoriteRoutes[0].Destination);
+    Assert.Equal("TRANSIT", saved.FavoriteRoutes[0].TravelMode);
+    Assert.Equal("KJ", saved.FavoriteRoutes[0].LineSummary);
+    Assert.Null(saved.FavoriteRoutes[0].BoardingStop);
+
+    // Mutating the returned list or item must not corrupt cached settings.
+    saved.FavoriteRoutes[0].Origin = "Mutated";
+    saved.FavoriteRoutes.Clear();
+
+    var reloaded = await h.Settings.GetSettingsAsync();
+    Assert.Equal(UserSettings.MaxFavoriteRoutes, reloaded.FavoriteRoutes!.Count);
+    Assert.Equal("KL Sentral", reloaded.FavoriteRoutes[0].Origin);
+  }
+
   private sealed class SettingsHarness : IAsyncDisposable
   {
     private readonly FirebaseClientService _firebase;
@@ -264,14 +364,25 @@ public class UserSettingsServiceTests
           case "getUserSettings":
             if (owner.BeforeRead != null) await owner.BeforeRead(key);
             if (owner.FailReads) throw new JSException("Offline");
-            if (owner.Cloud.TryGetValue(key, out var settings)) result = settings with { };
+            if (owner.Cloud.TryGetValue(key, out var settings))
+            {
+              result = settings with
+              {
+                DefaultLocation = settings.DefaultLocation is { } loc ? loc with { } : null,
+                FavoriteRoutes = settings.FavoriteRoutes?.Select(r => r with { }).ToList()
+              };
+            }
             break;
           case "setUserSettings":
             if (owner.FailWrites) throw new JSException("Permission denied");
             owner.Writes.Add(key);
             if (args[1] is UserSettings fullSettings)
             {
-              owner.Cloud[key] = fullSettings with { };
+              owner.Cloud[key] = fullSettings with
+              {
+                DefaultLocation = fullSettings.DefaultLocation is { } loc ? loc with { } : null,
+                FavoriteRoutes = fullSettings.FavoriteRoutes?.Select(r => r with { }).ToList()
+              };
             }
             else
             {
@@ -285,6 +396,7 @@ public class UserSettingsServiceTests
                   "language" => saved with { Language = (string)fieldValue },
                   "hasSeenWelcome" => saved with { HasSeenWelcome = (bool)fieldValue },
                   "defaultLocation" => saved with { DefaultLocation = (UserLocation)fieldValue },
+                  "favoriteRoutes" => saved with { FavoriteRoutes = ((IReadOnlyList<FavoriteRoute>)fieldValue).Select(r => r with { }).ToList() },
                   _ => throw new InvalidOperationException(field)
                 };
               }
