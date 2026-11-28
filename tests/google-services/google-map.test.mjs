@@ -3787,3 +3787,884 @@ test("setMapTheme redraws cached non-transit route without recomputing Route.com
   assert.deepEqual(polylineSchemes, ["LIGHT", "DARK"]);
   assert.equal(fitBoundsCalls, 1);
 });
+
+function createRecordingMarkerClass(bucket) {
+  return class RecordingMarker {
+    constructor(opts) {
+      this.listeners = {};
+      Object.assign(this, opts);
+      bucket.push(this);
+    }
+    addEventListener(type, fn) {
+      this.listeners[type] = fn;
+    }
+    removeEventListener() {}
+  };
+}
+
+test("Route Planner renders START and END flag pills, merges round-trip endpoints, and clears on clearRoute", async () => {
+  const createdMarkers = [];
+  const RecordingMarker = createRecordingMarkerClass(createdMarkers);
+
+  let currentLegs = [
+    {
+      startLocation: { lat: 3.14, lng: 101.69 },
+      endLocation: { lat: 3.16, lng: 101.71 },
+      steps: [],
+    },
+  ];
+  const mock = createMockGoogleMaps({
+    routesResult: () => ({
+      routes: [
+        {
+          path: [
+            { lat: 3.14, lng: 101.69 },
+            { lat: 3.16, lng: 101.71 },
+          ],
+          durationMillis: 600000,
+          distanceMeters: 3000,
+          viewport: { north: 3.17, south: 3.13, east: 101.72, west: 101.68 },
+          createPolylines: () => [
+            { setMap() {}, setOptions() {}, addListener() {} },
+          ],
+          legs: currentLegs,
+        },
+      ],
+    }),
+  });
+  const origImport = mock.maps.importLibrary;
+  mock.maps.importLibrary = async (lib) => {
+    const mod = await origImport(lib);
+    if (lib === "marker") {
+      return { ...mod, AdvancedMarkerElement: RecordingMarker };
+    }
+    return mod;
+  };
+
+  const api = await loadMapModule(mock, {
+    createElement: createFakeElement,
+    createElementNS: (_ns, tag) => createFakeElement(tag),
+    getElementById: () => createFakeElement("div"),
+  });
+  await api.initGoogleMaps(
+    "map",
+    3.14,
+    101.69,
+    14,
+    "test-api-key",
+    null,
+    "LIGHT",
+    "Asia/Kuala_Lumpur",
+  );
+  createdMarkers.length = 0;
+
+  await api.showRouteByName("KL Sentral", "KLCC", "DRIVING");
+
+  const endpointMarkers = createdMarkers.filter((m) =>
+    m.content?.classList?.contains("route-endpoint-flag"),
+  );
+  assert.equal(endpointMarkers.length, 2);
+  assert.equal(endpointMarkers[0].title, "Start");
+  assert.equal(endpointMarkers[0].content.tagName, "div");
+  assert.equal(
+    endpointMarkers[0].content.getAttribute("data-endpoint-kind"),
+    "start",
+  );
+  assert.equal(
+    endpointMarkers[0].content.classList.contains("route-endpoint-flag--start"),
+    true,
+  );
+  assert.equal(
+    endpointMarkers[0].content.children[0].children[1].textContent,
+    "START",
+  );
+
+  assert.equal(endpointMarkers[1].title, "End");
+  assert.equal(
+    endpointMarkers[1].content.getAttribute("data-endpoint-kind"),
+    "end",
+  );
+  assert.equal(
+    endpointMarkers[1].content.classList.contains("route-endpoint-flag--end"),
+    true,
+  );
+  assert.equal(
+    endpointMarkers[1].content.children[0].children[1].textContent,
+    "END",
+  );
+
+  // clearRoute removes both flag markers.
+  api.clearRoute();
+  assert.equal(endpointMarkers[0].map, null);
+  assert.equal(endpointMarkers[1].map, null);
+
+  // Co-located origin and destination merge into a single START / END flag.
+  createdMarkers.length = 0;
+  currentLegs = [
+    {
+      startLocation: { lat: 3.14, lng: 101.69 },
+      endLocation: { lat: 3.14005, lng: 101.69005 },
+      steps: [],
+    },
+  ];
+  await api.showRouteByName("KL Sentral", "KL Sentral", "WALKING");
+
+  const mergedFlags = createdMarkers.filter((m) =>
+    m.content?.classList?.contains("route-endpoint-flag"),
+  );
+  assert.equal(mergedFlags.length, 1);
+  assert.equal(mergedFlags[0].title, "Start / End");
+  assert.equal(
+    mergedFlags[0].content.getAttribute("data-endpoint-kind"),
+    "both",
+  );
+  assert.equal(
+    mergedFlags[0].content.children[0].children[1].textContent,
+    "START / END",
+  );
+});
+
+test("showStaticRoute places clickable START/END flags on one-way stops, merges two-way and loop termini, handles MultiLineString, and skips multi-route overviews", async () => {
+  const createdMarkers = [];
+  const RecordingMarker = createRecordingMarkerClass(createdMarkers);
+  const openedInfo = [];
+  const createdMaps = [];
+  let closedCount = 0;
+
+  class RecordingMap {
+    constructor(_el, opts) {
+      this.opts = opts;
+      createdMaps.push(this);
+    }
+    getCenter() {
+      return this.opts.center;
+    }
+    getZoom() {
+      return this.opts.zoom;
+    }
+    addListener() {}
+    fitBounds() {}
+  }
+
+  class RecordingInfoWindow {
+    setContent(content) {
+      this.lastContent = content;
+    }
+    setPosition(position) {
+      this.lastPosition = position;
+    }
+    getPosition() {
+      return this.lastPosition;
+    }
+    open(opts) {
+      openedInfo.push({
+        map: opts?.map ?? null,
+        position: this.lastPosition ?? null,
+        content: this.lastContent,
+      });
+    }
+    close() {
+      closedCount++;
+    }
+  }
+
+  class MockDataLayer {
+    constructor(opts) {
+      this.map = opts?.map ?? null;
+      this.features = [];
+    }
+    setMap(m) {
+      this.map = m;
+    }
+    setStyle() {}
+    addListener() {}
+    addGeoJson(fc) {
+      const wrapped = fc.features.map((f) => ({
+        raw: f,
+        getProperty: (key) => f.properties?.[key],
+        forEachProperty: (cb) => {
+          for (const [k, v] of Object.entries(f.properties || {})) cb(v, k);
+        },
+        getGeometry: () => ({
+          get: () =>
+            f.geometry?.type === "Point"
+              ? {
+                  lat: () => f.geometry.coordinates[1],
+                  lng: () => f.geometry.coordinates[0],
+                }
+              : null,
+          forEachLatLng: (cb) => {
+            if (f.geometry?.type === "Point") {
+              cb({
+                lat: f.geometry.coordinates[1],
+                lng: f.geometry.coordinates[0],
+              });
+            }
+          },
+        }),
+      }));
+      this.features.push(...wrapped);
+      return wrapped;
+    }
+    forEach(cb) {
+      this.features.forEach(cb);
+    }
+    remove(f) {
+      this.features = this.features.filter((item) => item !== f);
+    }
+  }
+
+  const mock = createMockGoogleMaps();
+  mock.maps.Data = MockDataLayer;
+  mock.maps.SymbolPath = { CIRCLE: 0 };
+  const origImport = mock.maps.importLibrary;
+  mock.maps.importLibrary = async (lib) => {
+    const mod = await origImport(lib);
+    if (lib === "maps") {
+      return { ...mod, Map: RecordingMap, InfoWindow: RecordingInfoWindow };
+    }
+    if (lib === "marker") {
+      return { ...mod, AdvancedMarkerElement: RecordingMarker };
+    }
+    return mod;
+  };
+
+  const api = await loadMapModule(mock, {
+    createElement: createFakeElement,
+    createElementNS: (_ns, tag) => createFakeElement(tag),
+    getElementById: () => createFakeElement("div"),
+  });
+  await api.initGoogleMaps(
+    "map",
+    3.06,
+    101.6,
+    14,
+    "test-api-key",
+    null,
+    "DARK",
+    "Asia/Kuala_Lumpur",
+  );
+
+  // 1) One-way route snaps clickable START and END flags onto first and last stops.
+  createdMarkers.length = 0;
+  await api.showStaticRoute(
+    JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [101.59192, 3.05534],
+              [101.60121, 3.06542],
+              [101.61222, 3.08293],
+            ],
+          },
+          properties: { kind: "route", route_id: "B1000", route_color: "21618C" },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.59197, 3.05525] },
+          properties: {
+            kind: "stop",
+            route_id: "B1000",
+            stop_id: "S1",
+            stop_name: "STESEN BRT USJ7",
+            arrival_times: "06:00:00, 06:30:00",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.60121, 3.06542] },
+          properties: {
+            kind: "stop",
+            route_id: "B1000",
+            stop_id: "S2",
+            stop_name: "STESEN BRT SUNU-MONASH",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.61224, 3.08286] },
+          properties: {
+            kind: "stop",
+            route_id: "B1000",
+            stop_id: "S3",
+            stop_name: "STESEN BRT SETIA JAYA",
+          },
+        },
+      ],
+    }),
+  );
+
+  assert.equal(createdMarkers.length, 2);
+  const [startFlag, endFlag] = createdMarkers;
+  assert.equal(startFlag.title, "Start: STESEN BRT USJ7");
+  assert.equal(startFlag.content.tagName, "button");
+  assert.equal(startFlag.content.getAttribute("data-endpoint-kind"), "start");
+  assert.equal(startFlag.content.children[0].children[1].textContent, "START");
+  assert.deepEqual(plain(startFlag.position), { lat: 3.05525, lng: 101.59197 });
+
+  assert.equal(endFlag.title, "End: STESEN BRT SETIA JAYA");
+  assert.equal(endFlag.content.getAttribute("data-endpoint-kind"), "end");
+  assert.equal(endFlag.content.children[0].children[1].textContent, "END");
+  assert.deepEqual(plain(endFlag.position), { lat: 3.08286, lng: 101.61224 });
+
+  // Clicking the START flag opens the snapped stop's InfoWindow; second click closes it.
+  startFlag.listeners["gmp-click"]();
+  assert.equal(openedInfo.length, 1);
+  assert.equal(openedInfo[0].content.children[0].textContent, "STESEN BRT USJ7");
+  startFlag.listeners["gmp-click"]();
+  assert.equal(closedCount, 1);
+
+  // Theme switch re-attaches static endpoint flag markers to the recreated map.
+  await api.setMapTheme("LIGHT");
+  assert.equal(createdMaps.length, 2);
+  assert.equal(startFlag.map, createdMaps[1]);
+  assert.equal(endFlag.map, createdMaps[1]);
+
+  // 2) Two-way route merges bidirectional termini into START / END flags.
+  createdMarkers.length = 0;
+  await api.showStaticRoute(
+    JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [101.57461, 2.99665],
+              [101.72443, 3.23179],
+            ],
+          },
+          properties: { kind: "route", route_id: "KJ", shape_id: "shp_KJ_0" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [101.72443, 3.23179],
+              [101.57461, 2.99665],
+            ],
+          },
+          properties: { kind: "route", route_id: "KJ", shape_id: "shp_KJ_1" },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.57461, 2.99665] },
+          properties: {
+            kind: "stop",
+            route_id: "KJ",
+            stop_id: "KJ37",
+            stop_name: "PUTRA HEIGHTS",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.72443, 3.23179] },
+          properties: {
+            kind: "stop",
+            route_id: "KJ",
+            stop_id: "KJ1",
+            stop_name: "GOMBAK",
+          },
+        },
+      ],
+    }),
+  );
+
+  // Previous route flags were removed when replacing the static route.
+  assert.equal(startFlag.map, null);
+  assert.equal(endFlag.map, null);
+  assert.equal(createdMarkers.length, 2);
+  assert.deepEqual(
+    createdMarkers.map((m) => [
+      m.content.getAttribute("data-endpoint-kind"),
+      m.title,
+    ]),
+    [
+      ["both", "Start / End: PUTRA HEIGHTS"],
+      ["both", "Start / End: GOMBAK"],
+    ],
+  );
+
+  // 3) Loop route where start and end snap to the same hub collapses into one START / END flag.
+  createdMarkers.length = 0;
+  await api.showStaticRoute(
+    JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [101.59229, 3.14987],
+              [101.6, 3.155],
+              [101.59417, 3.14973],
+            ],
+          },
+          properties: { kind: "route", route_id: "T807" },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.5931, 3.1498] },
+          properties: {
+            kind: "stop",
+            route_id: "T807",
+            stop_id: "HUB",
+            stop_name: "MRT SURIAN PINTU B",
+          },
+        },
+      ],
+    }),
+  );
+  assert.equal(createdMarkers.length, 1);
+  assert.equal(createdMarkers[0].title, "Start / End: MRT SURIAN PINTU B");
+  assert.equal(
+    createdMarkers[0].content.getAttribute("data-endpoint-kind"),
+    "both",
+  );
+
+  // 4) MultiLineString route marks bidirectional terminal stations as START / END, ignoring intermediate joins.
+  createdMarkers.length = 0;
+  await api.showStaticRoute(
+    JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "MultiLineString",
+            coordinates: [
+              [
+                [100.42173, 5.3646],
+                [100.44799, 5.366],
+              ],
+              [
+                [100.3662, 5.39334],
+                [100.42173, 5.3646],
+              ],
+              [
+                [100.44799, 5.366],
+                [100.31951, 6.66221],
+              ],
+            ],
+          },
+          properties: { kind: "route", route_id: "KTMB_1" },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [100.3662, 5.39334] },
+          properties: {
+            kind: "stop",
+            route_id: "KTMB_1",
+            stop_id: "100",
+            stop_name: "BUTTERWORTH",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [100.42173, 5.3646] },
+          properties: {
+            kind: "stop",
+            route_id: "KTMB_1",
+            stop_id: "400",
+            stop_name: "BUKIT TENGAH",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [100.31951, 6.66221] },
+          properties: {
+            kind: "stop",
+            route_id: "KTMB_1",
+            stop_id: "47300",
+            stop_name: "PADANG BESAR",
+          },
+        },
+      ],
+    }),
+  );
+  assert.equal(createdMarkers.length, 2);
+  assert.deepEqual(
+    createdMarkers.map((m) => [
+      m.content.getAttribute("data-endpoint-kind"),
+      m.title,
+    ]),
+    [
+      ["both", "Start / End: BUTTERWORTH"],
+      ["both", "Start / End: PADANG BESAR"],
+    ],
+  );
+
+  // 5) MultiLineString with an express skip-stop chord still recovers both termini.
+  createdMarkers.length = 0;
+  await api.showStaticRoute(
+    JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "MultiLineString",
+            coordinates: [
+              [
+                [101.518, 3.685],
+                [101.56, 3.55],
+              ],
+              [
+                [101.56, 3.55],
+                [101.6, 3.3],
+              ],
+              // Express bypass edge raises Tanjong Malim from degree 1 to degree 2.
+              [
+                [101.518, 3.685],
+                [101.6, 3.3],
+              ],
+              [
+                [101.6, 3.3],
+                [101.392, 2.999],
+              ],
+            ],
+          },
+          properties: { kind: "route", route_id: "KA15_KD19" },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.518, 3.685] },
+          properties: {
+            kind: "stop",
+            route_id: "KA15_KD19",
+            stop_id: "TM",
+            stop_name: "TANJONG MALIM",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.392, 2.999] },
+          properties: {
+            kind: "stop",
+            route_id: "KA15_KD19",
+            stop_id: "PK",
+            stop_name: "PEL KLANG SEL",
+          },
+        },
+      ],
+    }),
+  );
+  assert.equal(createdMarkers.length, 2);
+  assert.deepEqual(
+    createdMarkers.map((m) => [
+      m.content.getAttribute("data-endpoint-kind"),
+      m.title,
+    ]),
+    [
+      ["both", "Start / End: PEL KLANG SEL"],
+      ["both", "Start / End: TANJONG MALIM"],
+    ],
+  );
+
+  // 6) Rail depot tail tracks (>150m past last station) still snap clickable flags onto terminal stops.
+  createdMarkers.length = 0;
+  await api.showStaticRoute(
+    JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [101.55, 3.198], // ~3.4 km depot tail past Kwasa Damansara
+              [101.572, 3.176],
+              [101.792, 2.982], // ~200 m tail past Kajang
+            ],
+          },
+          properties: { kind: "route", route_id: "KGL", shape_id: "shp_MRT_0" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [101.792, 2.982],
+              [101.572, 3.176],
+              [101.55, 3.198],
+            ],
+          },
+          properties: { kind: "route", route_id: "KGL", shape_id: "shp_MRT_1" },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.572, 3.176] },
+          properties: {
+            kind: "stop",
+            route_id: "KGL",
+            stop_id: "KG04",
+            stop_name: "KWASA DAMANSARA",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.7905, 2.983] },
+          properties: {
+            kind: "stop",
+            route_id: "KGL",
+            stop_id: "KG35",
+            stop_name: "KAJANG",
+          },
+        },
+      ],
+    }),
+  );
+  assert.equal(createdMarkers.length, 2);
+  assert.deepEqual(
+    createdMarkers.map((m) => [
+      m.content.getAttribute("data-endpoint-kind"),
+      m.title,
+      m.content.tagName,
+      plain(m.position),
+    ]),
+    [
+      [
+        "both",
+        "Start / End: KWASA DAMANSARA",
+        "button",
+        { lat: 3.176, lng: 101.572 },
+      ],
+      ["both", "Start / End: KAJANG", "button", { lat: 2.983, lng: 101.7905 }],
+    ],
+  );
+
+  // 7) Partial stop data covering >50% of a route still refuses to mis-snap the missing end.
+  createdMarkers.length = 0;
+  await api.showStaticRoute(
+    JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [101.6, 3.1],
+              [101.654, 3.1], // ~6 km route
+            ],
+          },
+          properties: { kind: "route", route_id: "PARTIAL" },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.6, 3.1] },
+          properties: {
+            kind: "stop",
+            route_id: "PARTIAL",
+            stop_id: "P1",
+            stop_name: "START STOP",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.6315, 3.1] }, // ~3.5 km along (~58% of route)
+          properties: {
+            kind: "stop",
+            route_id: "PARTIAL",
+            stop_id: "P2",
+            stop_name: "MID STOP",
+          },
+        },
+      ],
+    }),
+  );
+  assert.equal(createdMarkers.length, 2);
+  assert.equal(createdMarkers[0].title, "Start: START STOP");
+  assert.equal(createdMarkers[1].title, "End");
+  assert.equal(createdMarkers[1].content.tagName, "div");
+  assert.deepEqual(plain(createdMarkers[1].position), { lat: 3.1, lng: 101.654 });
+
+  // 8) Partial stop data on a MultiLineString also refuses to mis-snap the missing end.
+  createdMarkers.length = 0;
+  await api.showStaticRoute(
+    JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "MultiLineString",
+            coordinates: [
+              [
+                [101.6, 3.1],
+                [101.6315, 3.1],
+              ],
+              [
+                [101.6315, 3.1],
+                [101.654, 3.1],
+              ],
+            ],
+          },
+          properties: { kind: "route", route_id: "PARTIAL_ML" },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.6, 3.1] },
+          properties: {
+            kind: "stop",
+            route_id: "PARTIAL_ML",
+            stop_id: "PM1",
+            stop_name: "ML START",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.6315, 3.1] },
+          properties: {
+            kind: "stop",
+            route_id: "PARTIAL_ML",
+            stop_id: "PM2",
+            stop_name: "ML MID",
+          },
+        },
+      ],
+    }),
+  );
+  assert.equal(createdMarkers.length, 2);
+  assert.equal(createdMarkers[0].title, "Start / End: ML START");
+  assert.equal(createdMarkers[1].title, "Start / End");
+  assert.equal(createdMarkers[1].content.tagName, "div");
+
+  // 9) Loop route with >= 2 stops and a hub > 150m away still merges both ends onto the hub.
+  createdMarkers.length = 0;
+  await api.showStaticRoute(
+    JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [101.6, 3.1],
+              [101.63, 3.1], // ~3.3 km loop span -> 15% tail snap = ~500 m
+              [101.6004, 3.1003],
+            ],
+          },
+          properties: { kind: "route", route_id: "LOOP_OFFSET" },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.602, 3.1005] }, // ~220 m from start, ~180 m from end
+          properties: {
+            kind: "stop",
+            route_id: "LOOP_OFFSET",
+            stop_id: "L1",
+            stop_name: "OFFSET HUB",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [101.63, 3.1] },
+          properties: {
+            kind: "stop",
+            route_id: "LOOP_OFFSET",
+            stop_id: "L2",
+            stop_name: "FAR STOP",
+          },
+        },
+      ],
+    }),
+  );
+  assert.equal(createdMarkers.length, 1);
+  assert.equal(createdMarkers[0].title, "Start / End: OFFSET HUB");
+  assert.equal(
+    createdMarkers[0].content.getAttribute("data-endpoint-kind"),
+    "both",
+  );
+
+  // 10) Multi-route network overview ("All routes") skips endpoint flags.
+  createdMarkers.length = 0;
+  await api.showStaticRoute(
+    JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [101.68, 3.13],
+              [101.7, 3.15],
+            ],
+          },
+          properties: { kind: "route", route_id: "R1" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [101.65, 3.11],
+              [101.72, 3.17],
+            ],
+          },
+          properties: { kind: "route", route_id: "R2" },
+        },
+      ],
+    }),
+  );
+  assert.equal(createdMarkers.length, 0);
+
+  api.clearStaticRoute();
+});
+
+test("legacy google.maps.Marker fallback sets clickable: false for non-clickable Route Planner flags", async () => {
+  const legacyMarkers = [];
+  class RecordingLegacyMarker {
+    constructor(opts) {
+      Object.assign(this, opts);
+      legacyMarkers.push(this);
+    }
+    setMap(m) {
+      this.map = m;
+    }
+    addListener() {}
+  }
+
+  const mock = createMockGoogleMaps();
+  mock.maps.Marker = RecordingLegacyMarker;
+  const origImport = mock.maps.importLibrary;
+  mock.maps.importLibrary = async (lib) => {
+    const mod = await origImport(lib);
+    if (lib === "marker") return {};
+    return mod;
+  };
+
+  const api = await loadMapModule(mock, {
+    createElement: createFakeElement,
+    createElementNS: (_ns, tag) => createFakeElement(tag),
+    getElementById: () => createFakeElement("div"),
+  });
+  await api.initGoogleMaps(
+    "map",
+    3.14,
+    101.69,
+    14,
+    "test-api-key",
+    null,
+    "LIGHT",
+    "Asia/Kuala_Lumpur",
+  );
+  legacyMarkers.length = 0;
+
+  await api.showRouteByName("KL Sentral", "KLCC", "DRIVING");
+
+  assert.equal(legacyMarkers.length, 2);
+  assert.equal(legacyMarkers[0].label, "S");
+  assert.equal(legacyMarkers[0].clickable, false);
+  assert.equal(legacyMarkers[1].label, "E");
+  assert.equal(legacyMarkers[1].clickable, false);
+});

@@ -785,7 +785,8 @@
   .directions-swap-btn,
   .planner-search-summary__expand,
   ::deep .route-option,
-  ::deep .route-option__details-btn {
+  ::deep .route-option__details-btn,
+  ::deep .route-endpoint-flag__badge {
     transition: none;
   }
 
@@ -794,7 +795,8 @@
   .directions-swap-btn:is(:hover, :active),
   .planner-search-summary__expand:is(:hover, :active),
   ::deep .route-option:hover,
-  ::deep .route-option__details-btn:is(:hover, :active) {
+  ::deep .route-option__details-btn:is(:hover, :active),
+  ::deep .route-endpoint-flag--clickable:is(:hover, :active) .route-endpoint-flag__badge {
     transform: none;
   }
 }
@@ -1060,14 +1062,99 @@
   display: none !important;
 }
 
-/* Google Maps route origin dot and floating duration callout pills */
-::deep .route-origin-dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--surface-subtle);
-  border: 2.5px solid var(--border-color);
+/* Route and static stop start/end flag signs and floating duration callout pills */
+::deep .route-endpoint-flag {
+  --endpoint-flag-bg: var(--accent-sage);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1E1E1C;
+  user-select: none;
+  pointer-events: none;
+}
+
+::deep .route-endpoint-flag--start {
+  --endpoint-flag-bg: var(--accent-sage);
+}
+
+::deep .route-endpoint-flag--end {
+  --endpoint-flag-bg: var(--accent-coral);
+}
+
+::deep .route-endpoint-flag--both {
+  --endpoint-flag-bg: var(--accent-peach);
+}
+
+::deep .route-endpoint-flag--clickable {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+::deep .route-endpoint-flag__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  border: var(--border-crisp);
+  background: var(--endpoint-flag-bg);
+  color: #1E1E1C;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
   box-shadow: var(--shadow-control);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+::deep .route-endpoint-flag--clickable:hover .route-endpoint-flag__badge {
+  transform: translateY(1px);
+  box-shadow: var(--shadow-press);
+}
+
+::deep .route-endpoint-flag--clickable:active .route-endpoint-flag__badge {
+  transform: translateY(2px);
+  box-shadow: var(--shadow-none);
+}
+
+::deep .route-endpoint-flag--clickable:focus-visible .route-endpoint-flag__badge {
+  outline: 2.5px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+::deep .route-endpoint-flag__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+::deep .route-endpoint-flag__stem {
+  position: relative;
+  display: block;
+  width: 2px;
+  height: 7px;
+  background: var(--border-color);
+  margin-bottom: 4px;
+}
+
+::deep .route-endpoint-flag__stem::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 8px;
+  height: 8px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: var(--endpoint-flag-bg);
+  border: 1.5px solid var(--border-color);
 }
 
 ::deep .route-callout-pill {
