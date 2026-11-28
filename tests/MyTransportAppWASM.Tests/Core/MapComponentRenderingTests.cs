@@ -198,6 +198,7 @@ public class MapComponentRenderingTests
                 [nameof(StaticRoutePanel.SelectedProviderIndex)] = 0,
                 [nameof(StaticRoutePanel.HasSelectedStaticData)] = true,
                 [nameof(StaticRoutePanel.SelectedRouteId)] = "route-1",
+                [nameof(StaticRoutePanel.SelectedDate)] = "2026-11-28",
                 [nameof(StaticRoutePanel.Routes)] = routes,
                 [nameof(StaticRoutePanel.Status)] = "Select a stop on the map for details."
               }));
@@ -208,6 +209,10 @@ public class MapComponentRenderingTests
     Assert.DoesNotContain("value=\"1\">KTMB", html);
     Assert.Contains("All routes", html);
     Assert.Contains("R1 (Route One)", html);
+    Assert.Contains("id=\"static-date-input\"", html);
+    Assert.Contains("type=\"date\"", html);
+    Assert.Contains("value=\"2026-11-28\"", html);
+    Assert.True(html.IndexOf("id=\"static-date-input\"", StringComparison.Ordinal) < html.IndexOf("id=\"static-provider-select\"", StringComparison.Ordinal));
     Assert.Contains("Select a stop on the map for details.", html);
     Assert.DoesNotContain("tracker-status--error", html);
   }
@@ -390,7 +395,7 @@ public class MapComponentRenderingTests
     var staticData = new Mock<ITransportStaticDataService>();
     staticData.Setup(s => s.GetRoutesAsync(staticSource, It.IsAny<CancellationToken>()))
         .ReturnsAsync([new StaticRoute("30000019", "401"), new StaticRoute("U4200", "420")]);
-    staticData.Setup(s => s.GetMapAsync(staticSource, It.IsAny<string>(), null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(staticSource, It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
         .ReturnsAsync("""{"type":"FeatureCollection","features":[]}""");
 
     var location = new Mock<ILocationService>();
@@ -438,18 +443,30 @@ public class MapComponentRenderingTests
 
       var selectProvider = typeof(MapPage).GetMethod("SelectStaticProvider", BindingFlags.Instance | BindingFlags.NonPublic)!;
       var selectRoute = typeof(MapPage).GetMethod("SelectStaticRoute", BindingFlags.Instance | BindingFlags.NonPublic)!;
+      var selectDate = typeof(MapPage).GetMethod("SelectStaticDate", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
       await (Task)selectProvider.Invoke(mapComponent, [new ChangeEventArgs { Value = "0" }])!;
       Assert.NotNull(syncedVehicles);
       Assert.Equal(3, syncedVehicles!.Count);
 
+      // Picking a date before selecting a route updates the session date without calling GetMapAsync.
+      await (Task)selectDate.Invoke(mapComponent, [new ChangeEventArgs { Value = "2026-12-03" }])!;
+      Assert.Equal("2026-12-03", session.SelectedStaticDate);
+      staticData.Verify(s => s.GetMapAsync(staticSource, It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+
       await (Task)selectRoute.Invoke(mapComponent, [new ChangeEventArgs { Value = "30000019" }])!;
       Assert.NotNull(syncedVehicles);
       Assert.Equal(["kl-401"], syncedVehicles!.Select(v => v.VehicleId ?? "").ToArray());
+      staticData.Verify(s => s.GetMapAsync(staticSource, "30000019", "2026-12-03", It.IsAny<CancellationToken>()), Times.Once);
+
+      // Changing the date while a route is active reloads the map with the new date parameter.
+      await (Task)selectDate.Invoke(mapComponent, [new ChangeEventArgs { Value = "2026-12-04" }])!;
+      staticData.Verify(s => s.GetMapAsync(staticSource, "30000019", "2026-12-04", It.IsAny<CancellationToken>()), Times.Once);
 
       await (Task)selectRoute.Invoke(mapComponent, [new ChangeEventArgs { Value = "" }])!;
       Assert.NotNull(syncedVehicles);
       Assert.Equal(3, syncedVehicles!.Count);
+      staticData.Verify(s => s.GetMapAsync(staticSource, "", "2026-12-04", It.IsAny<CancellationToken>()), Times.Once);
     });
 
     session.Dispose();
@@ -477,7 +494,7 @@ public class MapComponentRenderingTests
     var staticData = new Mock<ITransportStaticDataService>();
     staticData.Setup(s => s.GetRoutesAsync(staticSource, It.IsAny<CancellationToken>()))
         .ReturnsAsync([new StaticRoute("30000019", "401"), new StaticRoute("U4200", "420")]);
-    staticData.Setup(s => s.GetMapAsync(staticSource, "U4200", null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(staticSource, "U4200", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
         .ReturnsAsync("""{"type":"FeatureCollection","features":[]}""");
 
     var location = new Mock<ILocationService>();
@@ -601,7 +618,7 @@ public class MapComponentRenderingTests
     var staticData = new Mock<ITransportStaticDataService>();
     staticData.Setup(s => s.GetRoutesAsync(staticSource, It.IsAny<CancellationToken>()))
       .ReturnsAsync([new StaticRoute("30000019", "401"), new StaticRoute("U4200", "420")]);
-    staticData.Setup(s => s.GetMapAsync(staticSource, "U4200", null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(staticSource, "U4200", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync("""{"type":"FeatureCollection","features":[]}""");
 
     var location = new Mock<ILocationService>();

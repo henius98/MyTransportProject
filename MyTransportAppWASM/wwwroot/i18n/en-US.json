@@ -96,6 +96,7 @@
   "ProviderLabel": "Provider",
   "ChooseProviderOption": "Choose a provider",
   "RouteLabel": "Route",
+  "ServiceDateLabel": "Date",
   "AllRoutesOption": "All routes",
   "TimeUnavailable": "Time unavailable",
   "LiveRouteOptionsHeading": "Live Route Options",

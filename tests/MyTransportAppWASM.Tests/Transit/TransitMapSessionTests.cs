@@ -265,11 +265,11 @@ public class TransitMapSessionTests
         new StaticRoute("30000019", "401", "401"),
         new StaticRoute("30000009", null, "T808")
       ]);
-    staticData.Setup(s => s.GetMapAsync(StaticSource, "U4200", null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "U4200", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync("""{"route":"U4200"}""");
-    staticData.Setup(s => s.GetMapAsync(StaticSource, "30000019", null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "30000019", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync("""{"route":"30000019"}""");
-    staticData.Setup(s => s.GetMapAsync(StaticSource, "30000009", null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "30000009", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync("""{"route":"30000009"}""");
 
     var noStaticProvider = new TransportProvider("Rapid Kuantan", "https://feed.test/kuantan", 3.8, 103.3, 40, "Bus");
@@ -325,9 +325,9 @@ public class TransitMapSessionTests
         new StaticRoute("30000019", "401", "401"),
         new StaticRoute("30000009", null, "T808")
       ]);
-    staticData.Setup(s => s.GetMapAsync(StaticSource, "30000019", null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "30000019", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync("""{"route":"30000019"}""");
-    staticData.Setup(s => s.GetMapAsync(StaticSource, "30000009", null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "30000009", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync("""{"route":"30000009"}""");
 
     using var session = CreateSession(staticData: staticData);
@@ -355,9 +355,9 @@ public class TransitMapSessionTests
     var firstGate = new TaskCompletionSource<string>();
     staticData.Setup(s => s.GetRoutesAsync(StaticSource, It.IsAny<CancellationToken>()))
       .ReturnsAsync([new StaticRoute("R1", "Route 1"), new StaticRoute("R2", "Route 2")]);
-    staticData.Setup(s => s.GetMapAsync(StaticSource, "R1", null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "R1", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .Returns(() => firstGate.Task);
-    staticData.Setup(s => s.GetMapAsync(StaticSource, "R2", null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "R2", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync("""{"route":"R2"}""");
 
     using var session = CreateSession(staticData: staticData);
@@ -384,7 +384,7 @@ public class TransitMapSessionTests
     var staticData = new Mock<ITransportStaticDataService>();
     staticData.Setup(s => s.GetRoutesAsync(StaticSource, It.IsAny<CancellationToken>()))
       .ReturnsAsync([new StaticRoute("30000019", "401"), new StaticRoute("U4200", "420")]);
-    staticData.Setup(s => s.GetMapAsync(StaticSource, It.IsAny<string>(), null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(StaticSource, It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync("""{"type":"FeatureCollection","features":[]}""");
 
     var tracking = new Mock<ITransitTrackingService>();
@@ -431,7 +431,7 @@ public class TransitMapSessionTests
     var staticData = new Mock<ITransportStaticDataService>();
     staticData.Setup(s => s.GetRoutesAsync(StaticSource, It.IsAny<CancellationToken>()))
       .ReturnsAsync([new StaticRoute("R1", "Route 1")]);
-    staticData.SetupSequence(s => s.GetMapAsync(StaticSource, "R1", null, It.IsAny<CancellationToken>()))
+    staticData.SetupSequence(s => s.GetMapAsync(StaticSource, "R1", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("503"))
       .ReturnsAsync((string)null!)
       .ReturnsAsync("   ")
@@ -472,7 +472,7 @@ public class TransitMapSessionTests
     var staticData = new Mock<ITransportStaticDataService>();
     staticData.Setup(s => s.GetRoutesAsync(StaticSource, It.IsAny<CancellationToken>()))
       .ReturnsAsync([new StaticRoute("30000019", "401"), new StaticRoute("U4200", "420")]);
-    staticData.Setup(s => s.GetMapAsync(StaticSource, "U4200", null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "U4200", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .Returns(() => mapGate.Task);
 
     var tracking = new Mock<ITransitTrackingService>();
@@ -507,7 +507,7 @@ public class TransitMapSessionTests
     var staticData = new Mock<ITransportStaticDataService>();
     staticData.Setup(s => s.GetRoutesAsync(StaticSource, It.IsAny<CancellationToken>()))
       .ReturnsAsync([new StaticRoute("30000019", "401"), new StaticRoute("U4200", "420")]);
-    staticData.Setup(s => s.GetMapAsync(StaticSource, "U4200", null, It.IsAny<CancellationToken>()))
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "U4200", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync("""{"route":"U4200"}""");
 
     var route = new EnrichedRoute
@@ -675,5 +675,95 @@ public class TransitMapSessionTests
     Assert.Equal("KJ", features[0].GetProperty("properties").GetProperty("route_id").GetString());
     Assert.Equal("Select a stop on the map for details.", session.StaticStatus);
     Assert.False(session.IsStaticErrorStatus);
+  }
+
+  [Fact]
+  public async Task SelectStaticDateAsync_PassesPickedDateToWorkerAndReloadsActiveRoute()
+  {
+    var staticData = new Mock<ITransportStaticDataService>();
+    staticData.Setup(s => s.GetRoutesAsync(StaticSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new StaticRoute("U4200", "420")]);
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "U4200", "2026-12-01", It.IsAny<CancellationToken>()))
+      .ReturnsAsync("""{"date":"2026-12-01"}""");
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "U4200", "2026-12-02", It.IsAny<CancellationToken>()))
+      .ReturnsAsync("""{"date":"2026-12-02"}""");
+    staticData.Setup(s => s.GetMapAsync(StaticSource, "U4200", null, It.IsAny<CancellationToken>()))
+      .ReturnsAsync("""{"date":"default"}""");
+
+    using var session = CreateSession(staticData: staticData);
+    var defaultDate = session.SelectedStaticDate;
+    Assert.Matches(@"^\d{4}-\d{2}-\d{2}$", defaultDate);
+
+    await session.SelectStaticProviderAsync(0);
+
+    // Changing date before a route map is loaded updates state without fetching /map.
+    Assert.Null(await session.SelectStaticDateAsync("2026-12-01"));
+    Assert.Equal("2026-12-01", session.SelectedStaticDate);
+    Assert.False(session.HasLoadedStaticMap);
+    staticData.Verify(s => s.GetMapAsync(It.IsAny<TransportStaticData>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+
+    // Selecting a route uses the picked date.
+    Assert.Equal("""{"date":"2026-12-01"}""", await session.SelectStaticRouteAsync("U4200"));
+    Assert.True(session.HasLoadedStaticMap);
+
+    // Changing date after a route map is loaded immediately reloads that route with the new date.
+    Assert.Equal("""{"date":"2026-12-02"}""", await session.SelectStaticDateAsync("2026-12-02"));
+    Assert.Equal("2026-12-02", session.SelectedStaticDate);
+
+    // Invalid or unchanged dates do not alter state or trigger a request.
+    Assert.False(session.TrySetStaticDate("not-a-date"));
+    Assert.Equal("2026-12-02", session.SelectedStaticDate);
+    Assert.Null(await session.SelectStaticDateAsync("2026-12-02"));
+
+    // Clearing the date omits the query parameter (null serviceDate) for non-frequency providers.
+    Assert.Equal("""{"date":"default"}""", await session.SelectStaticDateAsync(""));
+    Assert.Equal(string.Empty, session.SelectedStaticDate);
+
+    // ClearAllRoutes restores the default Malaysia service date.
+    session.ClearAllRoutes();
+    Assert.False(session.HasLoadedStaticMap);
+    Assert.Matches(@"^\d{4}-\d{2}-\d{2}$", session.SelectedStaticDate);
+
+    staticData.Verify(s => s.GetMapAsync(StaticSource, "U4200", "2026-12-01", It.IsAny<CancellationToken>()), Times.Once);
+    staticData.Verify(s => s.GetMapAsync(StaticSource, "U4200", "2026-12-02", It.IsAny<CancellationToken>()), Times.Once);
+    staticData.Verify(s => s.GetMapAsync(StaticSource, "U4200", null, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task SelectStaticDateAsync_ReloadsFrequencyEnrichedRailMapWithSelectedDate()
+  {
+    var railSource = new TransportStaticData(
+      "https://worker.example/rapid-rail-kl",
+      "/data/routes",
+      "/map",
+      "/data/frequencies");
+    var providers = new[]
+    {
+      new TransportProvider("Rapid Rail KL", "", 3.139, 101.6869, 60, "Rail", railSource)
+    };
+    const string railMapGeoJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          { "type": "Feature", "geometry": { "type": "Point", "coordinates": [101.68, 3.13] }, "properties": { "kind": "stop", "route_id": "KJ", "stop_id": "KJ1" } }
+        ]
+      }
+      """;
+
+    var staticData = new Mock<ITransportStaticDataService>();
+    staticData.Setup(s => s.GetRoutesAsync(railSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new StaticRoute("KJ", "KJL", "Kelana Jaya Line")]);
+    staticData.Setup(s => s.GetMapAsync(railSource, string.Empty, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(railMapGeoJson);
+    staticData.Setup(s => s.GetFrequenciesAsync(railSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([]);
+
+    using var session = CreateSession(staticData: staticData, providers: providers);
+    await session.SelectStaticProviderAsync(0);
+    await session.SelectStaticRouteAsync("KJ");
+
+    var updated = await session.SelectStaticDateAsync("2026-12-05");
+    Assert.NotNull(updated);
+    staticData.Verify(s => s.GetMapAsync(railSource, string.Empty, "2026-12-05", It.IsAny<CancellationToken>()), Times.Once);
   }
 }

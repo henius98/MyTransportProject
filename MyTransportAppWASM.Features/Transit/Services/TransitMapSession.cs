@@ -47,6 +47,8 @@ public sealed class TransitMapSession : IDisposable
 
   public int SelectedStaticProviderIndex { get; private set; } = -1;
   public string SelectedStaticRouteId { get; private set; } = string.Empty;
+  public string SelectedStaticDate { get; private set; } = DefaultStaticDate();
+  public bool HasLoadedStaticMap { get; private set; }
   public List<StaticRoute> StaticRoutes { get; private set; } = [];
   public string StaticStatus { get; private set; } = string.Empty;
   public bool IsStaticErrorStatus { get; private set; }
@@ -158,6 +160,7 @@ public sealed class TransitMapSession : IDisposable
 
     SelectedStaticProviderIndex = index;
     SelectedStaticRouteId = string.Empty;
+    HasLoadedStaticMap = false;
     IsStaticRouteVehicleFilterActive = false;
     StaticRoutes = [];
 
@@ -205,6 +208,7 @@ public sealed class TransitMapSession : IDisposable
     if (source == null)
     {
       SelectedStaticRouteId = string.Empty;
+      HasLoadedStaticMap = false;
       IsStaticRouteVehicleFilterActive = false;
       SetStaticStatus(string.Empty);
       return null;
@@ -213,6 +217,7 @@ public sealed class TransitMapSession : IDisposable
     if (string.IsNullOrWhiteSpace(routeId))
     {
       SelectedStaticRouteId = string.Empty;
+      HasLoadedStaticMap = true;
       IsStaticRouteVehicleFilterActive = false;
       return await LoadStaticRouteMapAsync(source, string.Empty, providerSeq, routeSeq, cancellationToken);
     }
@@ -221,16 +226,57 @@ public sealed class TransitMapSession : IDisposable
     if (string.IsNullOrEmpty(resolvedRouteId))
     {
       SelectedStaticRouteId = string.Empty;
+      HasLoadedStaticMap = false;
       IsStaticRouteVehicleFilterActive = false;
       SetStaticStatus("Static route map unavailable.", isError: true);
       return null;
     }
 
     SelectedStaticRouteId = resolvedRouteId;
+    HasLoadedStaticMap = true;
     IsStaticRouteVehicleFilterActive = true;
     IsRouteVehicleFilterActive = false;
 
     return await LoadStaticRouteMapAsync(source, resolvedRouteId, providerSeq, routeSeq, cancellationToken);
+  }
+
+  public bool TrySetStaticDate(string? serviceDate)
+  {
+    if (!TryNormalizeStaticDate(serviceDate, out var normalized))
+    {
+      return false;
+    }
+
+    if (string.Equals(SelectedStaticDate, normalized, StringComparison.Ordinal))
+    {
+      return false;
+    }
+
+    SelectedStaticDate = normalized;
+    return true;
+  }
+
+  public Task<string?> SelectStaticDateAsync(string? serviceDate, CancellationToken cancellationToken = default)
+  {
+    if (!TrySetStaticDate(serviceDate) || !HasLoadedStaticMap)
+    {
+      return Task.FromResult<string?>(null);
+    }
+
+    return ReloadStaticRouteAsync(cancellationToken);
+  }
+
+  public async Task<string?> ReloadStaticRouteAsync(CancellationToken cancellationToken = default)
+  {
+    var source = SelectedStaticData;
+    if (_disposed || source == null || !HasLoadedStaticMap)
+    {
+      return null;
+    }
+
+    var providerSeq = Volatile.Read(ref _staticProviderSeq);
+    var routeSeq = Interlocked.Increment(ref _staticRouteSeq);
+    return await LoadStaticRouteMapAsync(source, SelectedStaticRouteId, providerSeq, routeSeq, cancellationToken);
   }
 
   public async Task<string?> SelectVehicleRouteAsync(
@@ -255,6 +301,7 @@ public sealed class TransitMapSession : IDisposable
 
       SelectedStaticProviderIndex = providerIndex;
       SelectedStaticRouteId = string.Empty;
+      HasLoadedStaticMap = false;
       IsStaticRouteVehicleFilterActive = false;
       StaticRoutes = [];
     }
@@ -267,6 +314,7 @@ public sealed class TransitMapSession : IDisposable
     var source = SelectedStaticData;
     if (source == null)
     {
+      HasLoadedStaticMap = false;
       IsStaticRouteVehicleFilterActive = false;
       SetStaticStatus(string.Empty);
       return null;
@@ -286,12 +334,14 @@ public sealed class TransitMapSession : IDisposable
       if (string.IsNullOrEmpty(resolvedRouteId))
       {
         SelectedStaticRouteId = string.Empty;
+        HasLoadedStaticMap = false;
         IsStaticRouteVehicleFilterActive = false;
         SetStaticStatus("Static route map unavailable.", isError: true);
         return null;
       }
 
       SelectedStaticRouteId = resolvedRouteId;
+      HasLoadedStaticMap = true;
       IsStaticRouteVehicleFilterActive = true;
       IsRouteVehicleFilterActive = false;
       return await LoadStaticRouteMapAsync(source, resolvedRouteId, providerSeq, routeSeq, cancellationToken);
@@ -323,6 +373,7 @@ public sealed class TransitMapSession : IDisposable
     Interlocked.Increment(ref _staticRouteSeq);
 
     SelectedStaticRouteId = string.Empty;
+    HasLoadedStaticMap = false;
     IsStaticRouteVehicleFilterActive = false;
 
     if (SelectedStaticData == null)
@@ -356,7 +407,9 @@ public sealed class TransitMapSession : IDisposable
       string geoJson;
       if (!string.IsNullOrWhiteSpace(source.FrequenciesPath))
       {
-        var serviceDate = MalaysiaTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var serviceDate = string.IsNullOrEmpty(SelectedStaticDate)
+          ? DefaultStaticDate()
+          : SelectedStaticDate;
         // Request the daily network map without route_id so worker responses include trip_ids and share TransitTrackingService's cache.
         var mapTask = _staticData.GetMapAsync(source, string.Empty, serviceDate, cancellationToken);
         var frequenciesTask = FetchFrequenciesOrEmptyAsync(source, cancellationToken);
@@ -370,7 +423,8 @@ public sealed class TransitMapSession : IDisposable
       }
       else
       {
-        geoJson = await _staticData.GetMapAsync(source, routeId, cancellationToken: cancellationToken);
+        var serviceDate = string.IsNullOrEmpty(SelectedStaticDate) ? null : SelectedStaticDate;
+        geoJson = await _staticData.GetMapAsync(source, routeId, serviceDate, cancellationToken);
       }
 
       if (IsStaleStaticRouteSelection(providerSeq, routeSeq)) return null;
@@ -549,10 +603,33 @@ public sealed class TransitMapSession : IDisposable
 
     SelectedStaticProviderIndex = -1;
     SelectedStaticRouteId = string.Empty;
+    SelectedStaticDate = DefaultStaticDate();
+    HasLoadedStaticMap = false;
     StaticRoutes = [];
     SetStaticStatus(string.Empty);
 
     ClearRoutes(announce);
+  }
+
+  private static string DefaultStaticDate() =>
+    MalaysiaTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+  private static bool TryNormalizeStaticDate(string? serviceDate, out string normalized)
+  {
+    if (string.IsNullOrWhiteSpace(serviceDate))
+    {
+      normalized = string.Empty;
+      return true;
+    }
+
+    if (DateOnly.TryParseExact(serviceDate.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+    {
+      normalized = parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+      return true;
+    }
+
+    normalized = string.Empty;
+    return false;
   }
 
   private IReadOnlyList<BusLocation> FilterDisplayedVehicles(IReadOnlyList<BusLocation> vehicles)

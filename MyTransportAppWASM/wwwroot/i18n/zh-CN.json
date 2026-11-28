@@ -96,6 +96,7 @@
   "ProviderLabel": "运营商",
   "ChooseProviderOption": "选择运营商",
   "RouteLabel": "路线",
+  "ServiceDateLabel": "日期",
   "AllRoutesOption": "全部路线",
   "TimeUnavailable": "暂无时间",
   "LiveRouteOptionsHeading": "实时路线方案",

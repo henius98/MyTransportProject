@@ -244,6 +244,16 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     return UpdateStaticOverlayAsync(() => Session.SelectStaticRouteAsync(routeId, _cts.Token));
   }
 
+  private Task SelectStaticDate(ChangeEventArgs args)
+  {
+    if (!Session.TrySetStaticDate(args.Value?.ToString()) || !Session.HasLoadedStaticMap)
+    {
+      return Task.CompletedTask;
+    }
+
+    return UpdateStaticOverlayAsync(() => Session.ReloadStaticRouteAsync(_cts.Token));
+  }
+
   private int _staticOverlaySeq;
 
   private async Task UpdateStaticOverlayAsync(Func<Task<string?>> loadGeoJsonAsync, bool preserveSelectedVehicle = false)

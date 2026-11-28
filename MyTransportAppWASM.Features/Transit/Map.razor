@@ -80,11 +80,13 @@
                                   SelectedProviderIndex="Session.SelectedStaticProviderIndex"
                                   HasSelectedStaticData="@(Session.SelectedStaticData != null)"
                                   SelectedRouteId="@Session.SelectedStaticRouteId"
+                                  SelectedDate="@Session.SelectedStaticDate"
                                   Routes="Session.StaticRoutes"
                                   Status="@Session.StaticStatus"
                                   IsErrorStatus="Session.IsStaticErrorStatus"
                                   OnProviderChanged="SelectStaticProvider"
-                                  OnRouteChanged="SelectStaticRoute" />
+                                  OnRouteChanged="SelectStaticRoute"
+                                  OnDateChanged="SelectStaticDate" />
             </div>
 
             <div id="panel-planner"
