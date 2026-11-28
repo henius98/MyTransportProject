@@ -44,6 +44,16 @@
                     <span aria-hidden="true">🗺️</span>
                     <span>@Language["RoutePlannerTab"]</span>
                 </button>
+                <button type="button"
+                        id="tab-favorites"
+                        role="tab"
+                        class="overlay-tab @(activeTab == "favorites" ? "overlay-tab--active" : "")"
+                        aria-selected="@(activeTab == "favorites" ? "true" : "false")"
+                        aria-controls="panel-favorites"
+                        @onclick='() => SelectTab("favorites")'>
+                    <span aria-hidden="true">⭐</span>
+                    <span>@Language["FavoriteRoutesTab"]</span>
+                </button>
             </div>
 
             <div id="panel-tracker"
@@ -183,9 +193,36 @@
                     <span>@(string.IsNullOrEmpty(Session.LocationStatus) ? Language["MapStatusReady"] : Language[Session.LocationStatus])</span>
                 </div>
 
+                @if (!string.IsNullOrEmpty(favoriteStatusMessage))
+                {
+                    <div class="tracker-status @(isFavoriteErrorStatus ? "tracker-status--error" : "") mt-2"
+                         role="@(isFavoriteErrorStatus ? "alert" : "status")"
+                         aria-live="@(isFavoriteErrorStatus ? "assertive" : "polite")">
+                        <span class="pulse-dot @(isFavoriteErrorStatus ? "pulse-dot--error" : "")" aria-hidden="true"></span>
+                        <span>@favoriteStatusMessage</span>
+                    </div>
+                }
+
                 <LiveRouteOptionsList RouteOptions="Session.RouteOptions"
                                       ActiveRouteId="Session.ActiveRouteId"
-                                      OnSelectRoute="SelectRoute" />
+                                      IsFavoriteRoute="IsRouteFavorited"
+                                      OnSelectRoute="SelectRoute"
+                                      OnToggleFavorite="ToggleFavoriteRouteAsync" />
+            </div>
+
+            <div id="panel-favorites"
+                 class="overlay-tab-panel"
+                 role="tabpanel"
+                 aria-labelledby="tab-favorites"
+                 hidden="@(activeTab != "favorites")">
+                <FavoriteRoutesPanel FavoriteRoutes="favoriteRoutes"
+                                     IsAuthenticated="@(AuthState?.IsAuthenticated == true)"
+                                     SyncError="@UserSettings.SyncError"
+                                     StatusMessage="@favoriteStatusMessage"
+                                     IsErrorStatus="isFavoriteErrorStatus"
+                                     OnSelectFavorite="SelectFavoriteRouteAsync"
+                                     OnRemoveFavorite="RemoveFavoriteRouteAsync"
+                                     OnOpenPlanner='() => SelectTab("planner")' />
             </div>
         </div>
     </div>

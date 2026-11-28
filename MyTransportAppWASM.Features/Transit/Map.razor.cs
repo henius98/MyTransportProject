@@ -9,7 +9,9 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   [Inject] private IConfiguration Config { get; set; } = default!;
   [CascadingParameter] private ThemeService Theme { get; set; } = default!;
   [CascadingParameter] private LanguageService Language { get; set; } = default!;
+  [CascadingParameter] private AuthSessionState? AuthState { get; set; }
   [Inject] private ILocationService LocationService { get; set; } = default!;
+  [Inject] private IUserSettingsService UserSettings { get; set; } = default!;
   [Inject] private ILogger<Map> Logger { get; set; } = NullLogger<Map>.Instance;
 
   private TransitMapSession Session => GetFeatureService<TransitMapSession>();
@@ -20,10 +22,19 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   private readonly CancellationTokenSource _cts = new();
   private string origin = "";
   private string destination = "";
+  private string plannedOrigin = "";
+  private string plannedDestination = "";
   private string mode = "TRANSIT";
   private string departureMode = "now";
   private DateTime departureDateTime = MalaysiaTime.Now.DateTime;
   private string activeTab = "tracker";
+  private List<FavoriteRoute> favoriteRoutes = [];
+  private HashSet<string> favoriteRouteIds = new(StringComparer.OrdinalIgnoreCase);
+  private string favoriteStatusMessage = "";
+  private bool isFavoriteErrorStatus;
+  private int _favoritesLoadSeq;
+  private bool _hasLoadedFavorites;
+  private string? _loadedFavoritesUserId;
   private bool _isDisposed;
   private bool isCollapsed;
   private bool isSearchPanelCollapsed;
@@ -44,7 +55,145 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private void ToggleCollapse() => isCollapsed = !isCollapsed;
   private void ExpandSearchPanel() => isSearchPanelCollapsed = false;
-  private void SelectTab(string tab) => activeTab = tab;
+  private void SelectTab(string tab)
+  {
+    activeTab = tab;
+    ClearFavoriteStatus();
+  }
+
+  private void ClearFavoriteStatus()
+  {
+    favoriteStatusMessage = "";
+    isFavoriteErrorStatus = false;
+  }
+
+  private string EffectivePlannedOrigin =>
+      !string.IsNullOrWhiteSpace(plannedOrigin) ? plannedOrigin : origin;
+
+  private string EffectivePlannedDestination =>
+      !string.IsNullOrWhiteSpace(plannedDestination) ? plannedDestination : destination;
+
+  private void SetFavoriteRoutes(IReadOnlyList<FavoriteRoute>? routes)
+  {
+    favoriteRoutes = routes is null
+        ? []
+        : routes.Select(route => route with { }).ToList();
+    favoriteRouteIds = new HashSet<string>(
+        favoriteRoutes.Select(route => route.Id),
+        StringComparer.OrdinalIgnoreCase);
+  }
+
+  private bool IsRouteFavorited(EnrichedRoute route)
+  {
+    var effectiveOrigin = EffectivePlannedOrigin;
+    var effectiveDestination = EffectivePlannedDestination;
+    if (string.IsNullOrWhiteSpace(effectiveOrigin) || string.IsNullOrWhiteSpace(effectiveDestination))
+    {
+      return false;
+    }
+
+    var candidate = FavoriteRouteHelper.Create(effectiveOrigin, effectiveDestination, route, "TRANSIT");
+    return favoriteRouteIds.Contains(candidate.Id);
+  }
+
+  private async Task ToggleFavoriteRouteAsync(EnrichedRoute route)
+  {
+    if (_isDisposed) return;
+
+    var effectiveOrigin = EffectivePlannedOrigin;
+    var effectiveDestination = EffectivePlannedDestination;
+    if (string.IsNullOrWhiteSpace(effectiveOrigin) || string.IsNullOrWhiteSpace(effectiveDestination))
+    {
+      return;
+    }
+
+    var candidate = FavoriteRouteHelper.Create(effectiveOrigin, effectiveDestination, route, "TRANSIT");
+    if (favoriteRouteIds.Contains(candidate.Id))
+    {
+      var remaining = favoriteRoutes
+          .Where(item => !string.Equals(item.Id, candidate.Id, StringComparison.OrdinalIgnoreCase))
+          .ToList();
+      ClearFavoriteStatus();
+      await PersistFavoriteRoutesAsync(remaining);
+      return;
+    }
+
+    if (favoriteRoutes.Count >= MyTransportAppWASM.Core.Auth.UserSettings.MaxFavoriteRoutes)
+    {
+      var format = Language["FavoriteRoutesLimitReachedFormat"];
+      if (string.Equals(format, "FavoriteRoutesLimitReachedFormat", StringComparison.Ordinal))
+      {
+        format = "You can save up to {0} favorite routes. Remove one to add another.";
+      }
+
+      favoriteStatusMessage = string.Format(format, MyTransportAppWASM.Core.Auth.UserSettings.MaxFavoriteRoutes);
+      isFavoriteErrorStatus = true;
+      StateHasChanged();
+      return;
+    }
+
+    var updated = new List<FavoriteRoute>(favoriteRoutes.Count + 1) { candidate };
+    updated.AddRange(favoriteRoutes);
+    ClearFavoriteStatus();
+    await PersistFavoriteRoutesAsync(updated);
+  }
+
+  private async Task RemoveFavoriteRouteAsync(FavoriteRoute favorite)
+  {
+    if (_isDisposed || favorite is null) return;
+
+    var remaining = favoriteRoutes
+        .Where(item => !string.Equals(item.Id, favorite.Id, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+    ClearFavoriteStatus();
+    await PersistFavoriteRoutesAsync(remaining);
+  }
+
+  private async Task SelectFavoriteRouteAsync(FavoriteRoute favorite)
+  {
+    if (_isDisposed || favorite is null) return;
+
+    origin = favorite.Origin;
+    destination = favorite.Destination;
+    mode = string.IsNullOrWhiteSpace(favorite.TravelMode) ? "TRANSIT" : favorite.TravelMode;
+    departureMode = "now";
+    activeTab = "planner";
+    isSearchPanelCollapsed = false;
+    ClearFavoriteStatus();
+
+    if (mapModule != null && !_isDisposed)
+    {
+      try
+      {
+        await Task.WhenAll(
+            mapModule.InvokeVoidAsync("setAutocompleteValue", "origin-input", origin).AsTask(),
+            mapModule.InvokeVoidAsync("setAutocompleteValue", "destination-input", destination).AsTask());
+      }
+      catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
+      {
+        if (!_isDisposed) Logger.LogDebug("Autocomplete sync for favorite route failed: {Message}", ex.Message);
+      }
+    }
+
+    await ShowRouteCoreAsync(favorite);
+  }
+
+  private async Task PersistFavoriteRoutesAsync(List<FavoriteRoute> updatedRoutes)
+  {
+    SetFavoriteRoutes(updatedRoutes);
+    if (!_isDisposed) StateHasChanged();
+
+    try
+    {
+      await UserSettings.UpdateFavoriteRoutesAsync(updatedRoutes);
+    }
+    catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
+    {
+      if (!_isDisposed) Logger.LogWarning("Saving favorite routes failed: {Message}", ex.Message);
+    }
+
+    if (!_isDisposed) StateHasChanged();
+  }
 
   private string SearchSummaryText
   {
@@ -156,8 +305,57 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       Theme.OnThemeChanged += OnThemeChanged;
     }
 
+    if (UserSettings != null)
+    {
+      UserSettings.SyncStatusChanged += OnSettingsSyncStatusChanged;
+    }
+
     // Fortune data is optional route decoration and must not delay the map's first render.
     return Task.CompletedTask;
+  }
+
+  protected override async Task OnParametersSetAsync()
+  {
+    if (_isDisposed) return;
+    if (AuthState is { IsInitialized: false }) return;
+
+    var currentUserId = AuthState?.UserId;
+    if (_hasLoadedFavorites && string.Equals(_loadedFavoritesUserId, currentUserId, StringComparison.Ordinal))
+    {
+      return;
+    }
+
+    await LoadFavoriteRoutesAsync(currentUserId);
+  }
+
+  private async Task LoadFavoriteRoutesAsync(string? userId)
+  {
+    var seq = ++_favoritesLoadSeq;
+    try
+    {
+      var settings = await UserSettings.GetSettingsAsync();
+      if (_isDisposed || seq != _favoritesLoadSeq) return;
+
+      _hasLoadedFavorites = true;
+      _loadedFavoritesUserId = userId;
+      SetFavoriteRoutes(settings?.FavoriteRoutes);
+      ClearFavoriteStatus();
+    }
+    catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
+    {
+      if (!_isDisposed)
+      {
+        Logger.LogDebug("Could not load favorite routes: {Message}", ex.Message);
+      }
+    }
+  }
+
+  private void OnSettingsSyncStatusChanged()
+  {
+    if (!_isDisposed)
+    {
+      _ = InvokeAsync(StateHasChanged);
+    }
   }
 
   private void OnThemeChanged()
@@ -490,16 +688,22 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     }
   }
 
-  private async Task ShowRoute()
+  private Task ShowRoute() => ShowRouteCoreAsync(preferredFavorite: null);
+
+  private async Task ShowRouteCoreAsync(FavoriteRoute? preferredFavorite)
   {
     if (mapModule == null || _isDisposed) return;
 
+    ClearFavoriteStatus();
     var wasFiltered = Session.HasActiveVehicleFilter;
     if (!Session.TryBeginRouteCalculation(origin, destination))
     {
       StateHasChanged();
       return;
     }
+
+    var requestOrigin = origin.Trim();
+    var requestDestination = destination.Trim();
 
     try
     {
@@ -511,6 +715,8 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
       if (!string.Equals(mode, "TRANSIT", StringComparison.Ordinal))
       {
+        plannedOrigin = "";
+        plannedDestination = "";
         var routeFound = await mapModule.InvokeAsync<bool>("showRouteByName", origin, destination, mode);
         Session.ApplyNonTransitRouteResult(mode, routeFound);
         StateHasChanged();
@@ -527,8 +733,20 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       var options = await Session.EnrichTransitRoutesAsync(googleRoutes, _cts.Token);
       if (_isDisposed) return;
 
+      plannedOrigin = requestOrigin;
+      plannedDestination = requestDestination;
+
       if (options.Count > 0)
       {
+        var matchedFavorite = preferredFavorite is not null
+          ? FavoriteRouteHelper.FindMatchingRoute(options, preferredFavorite)
+          : null;
+        if (matchedFavorite is not null)
+        {
+          Session.SetActiveRoute(matchedFavorite.OriginalRoute.RouteId, announceRoute: true, filterVehicles: true);
+          isSearchPanelCollapsed = true;
+        }
+
         var routeData = options.Select(r => new RenderedRouteSummary(
           Id: r.OriginalRoute.RouteId,
           Path: r.OriginalRoute.EncodedPolyline,
@@ -538,6 +756,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
           HeadwayMinutes: r.OriginalRoute.HeadwayMinutes)).ToList();
 
         await mapModule.InvokeVoidAsync("drawMultipleRoutes", routeData, Session.ActiveRouteId, objRef);
+        if (matchedFavorite is not null)
+        {
+          await SyncMarkersFromCacheAsync();
+        }
       }
 
       StateHasChanged();
@@ -580,6 +802,9 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     if (mapModule == null || _isDisposed) return;
 
     Session.ClearRoutes();
+    plannedOrigin = "";
+    plannedDestination = "";
+    ClearFavoriteStatus();
     isSearchPanelCollapsed = false;
     await TryInvokeMapCleanupAsync("clearRoute", "Clear route failed");
     if (_isDisposed) return;
@@ -594,6 +819,9 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     var wasFiltered = Session.HasActiveVehicleFilter;
     _staticOverlaySeq++;
     Session.ClearAllRoutes(announce: false);
+    plannedOrigin = "";
+    plannedDestination = "";
+    ClearFavoriteStatus();
     isSearchPanelCollapsed = false;
 
     await TryInvokeMapCleanupAsync("clearStaticRoute", "Refresh buses static route reset failed");
@@ -629,6 +857,11 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     if (Theme != null)
     {
       Theme.OnThemeChanged -= OnThemeChanged;
+    }
+
+    if (UserSettings != null)
+    {
+      UserSettings.SyncStatusChanged -= OnSettingsSyncStatusChanged;
     }
 
     await _cts.CancelAsync();

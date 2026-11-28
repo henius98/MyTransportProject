@@ -7,6 +7,7 @@
       var r = route.OriginalRoute;
       var isActive = r.RouteId == ActiveRouteId;
       var isExpanded = expandedRouteIds.Contains(r.RouteId);
+      var isFavorite = IsFavoriteRoute?.Invoke(route) == true;
       var hasTimes = !string.IsNullOrWhiteSpace(r.DepartureTimeText) && !string.IsNullOrWhiteSpace(r.ArrivalTimeText);
       var durationLabel = !string.IsNullOrWhiteSpace(r.LocalizedDuration)
           ? r.LocalizedDuration
@@ -122,16 +123,31 @@ firstTransit.DepartureStopName)
               </div>
             </button>
 
-            @if (r.Segments.Count > 0)
+            @if (r.Segments.Count > 0 || OnToggleFavorite.HasDelegate)
             {
               <div class="route-option__footer">
-                <button type="button" class="route-option__details-btn" aria-expanded="@isExpanded.ToString().ToLowerInvariant()"
-                        @onclick="() => ToggleDetails(r.RouteId)">
-                  @(isExpanded ? T("RouteDetailsHide", "Hide details") : T("RouteDetailsShow", "Details"))
-                </button>
+                @if (r.Segments.Count > 0)
+                {
+                  <button type="button" class="route-option__details-btn" aria-expanded="@isExpanded.ToString().ToLowerInvariant()"
+                          @onclick="() => ToggleDetails(r.RouteId)">
+                    @(isExpanded ? T("RouteDetailsHide", "Hide details") : T("RouteDetailsShow", "Details"))
+                  </button>
+                }
+                @if (OnToggleFavorite.HasDelegate)
+                {
+                  <button type="button"
+                          class="route-option__favorite-btn @(isFavorite ? "route-option__favorite-btn--saved" : "")"
+                          aria-pressed="@isFavorite.ToString().ToLowerInvariant()"
+                          aria-label="@(isFavorite ? T("RemoveFavoriteRoute", "Remove favorite") : T("SaveFavoriteRoute", "Save favorite"))"
+                          title="@(isFavorite ? T("RemoveFavoriteRoute", "Remove favorite") : T("SaveFavoriteRoute", "Save favorite"))"
+                          @onclick="() => OnToggleFavorite.InvokeAsync(route)">
+                    <span aria-hidden="true">@(isFavorite ? "★" : "☆")</span>
+                    <span>@(isFavorite ? T("FavoriteRouteSaved", "Saved") : T("SaveFavoriteBtn", "Save"))</span>
+                  </button>
+                }
               </div>
 
-              @if (isExpanded)
+              @if (r.Segments.Count > 0 && isExpanded)
               {
                 <ol class="route-option__details">
                   @foreach (var seg in r.Segments)
@@ -191,6 +207,12 @@ firstTransit.DepartureStopName)
 
   [Parameter]
   public EventCallback<EnrichedRoute> OnSelectRoute { get; set; }
+
+  [Parameter]
+  public Func<EnrichedRoute, bool>? IsFavoriteRoute { get; set; }
+
+  [Parameter]
+  public EventCallback<EnrichedRoute> OnToggleFavorite { get; set; }
 
   private void ToggleDetails(int routeId)
   {

@@ -1,0 +1,123 @@
+<div class="favorite-routes">
+  @if (!string.IsNullOrEmpty(StatusMessage))
+  {
+    <div class="tracker-status @(IsErrorStatus ? "tracker-status--error" : "") mb-2"
+         role="@(IsErrorStatus ? "alert" : "status")"
+         aria-live="@(IsErrorStatus ? "assertive" : "polite")">
+      <span class="pulse-dot @(IsErrorStatus ? "pulse-dot--error" : "")" aria-hidden="true"></span>
+      <span>@StatusMessage</span>
+    </div>
+  }
+
+  @if (FavoriteRoutes.Count == 0)
+  {
+    <div class="favorite-routes__empty">
+      <p class="favorite-routes__empty-title mb-1">@T("FavoriteRoutesEmptyTitle", "No favorite routes yet")</p>
+      <p class="favorite-routes__empty-desc small mb-2">@T("FavoriteRoutesEmptyDesc", "Plan a transit trip and save a route option to quickly check it again.")</p>
+      @if (OnOpenPlanner.HasDelegate)
+      {
+        <button type="button" class="btn btn--secondary btn--sm" @onclick="OnOpenPlanner">
+          🗺️ @T("RoutePlannerTab", "Route Planner")
+        </button>
+      }
+    </div>
+  }
+  else
+  {
+    <div class="favorite-routes__list">
+      @foreach (var favorite in FavoriteRoutes)
+      {
+        var lines = FavoriteRouteHelper.SplitLineSummary(favorite.LineSummary);
+        <div @key="favorite.Id" class="favorite-route-card card mb-2 shadow-sm">
+          <button type="button"
+                  class="favorite-route-card__select"
+                  @onclick="() => OnSelectFavorite.InvokeAsync(favorite)">
+            <div class="favorite-route-card__places">
+              <strong class="favorite-route-card__origin">@favorite.Origin</strong>
+              <span class="favorite-route-card__arrow" aria-hidden="true">→</span>
+              <strong class="favorite-route-card__dest">@favorite.Destination</strong>
+            </div>
+
+            @if (lines.Count > 0)
+            {
+              <div class="route-option__segments">
+                @for (var i = 0; i < lines.Count; i++)
+                {
+                  if (i > 0)
+                  {
+                    <span class="route-step-chevron" aria-hidden="true">›</span>
+                  }
+                  <span class="route-line-badge favorite-route-card__badge">@lines[i]</span>
+                }
+              </div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(favorite.BoardingStop))
+            {
+              <div class="favorite-route-card__stop small">
+                @favorite.BoardingStop
+              </div>
+            }
+          </button>
+
+          <button type="button"
+                  class="favorite-route-card__remove"
+                  aria-label="@string.Format(T("RemoveFavoriteRouteFormat", "Remove favorite {0} to {1}"), favorite.Origin, favorite.Destination)"
+                  title="@T("RemoveFavoriteRoute", "Remove favorite")"
+                  @onclick="() => OnRemoveFavorite.InvokeAsync(favorite)">
+            <i class="bi bi-trash" aria-hidden="true"></i>
+          </button>
+        </div>
+      }
+    </div>
+  }
+
+  @if (!IsAuthenticated)
+  {
+    <p class="favorite-routes__hint small mb-0 mt-2">
+      @T("FavoriteRoutesSignInHint", "Sign in with Google to sync favorite routes across devices.")
+    </p>
+  }
+  else if (!string.IsNullOrWhiteSpace(SyncError))
+  {
+    <p class="favorite-routes__sync-warning small mb-0 mt-2" role="status" aria-live="polite">
+      @SyncError
+    </p>
+  }
+</div>
+
+@code {
+  [CascadingParameter]
+  private LanguageService? Language { get; set; }
+
+  [Parameter, EditorRequired]
+  public IReadOnlyList<FavoriteRoute> FavoriteRoutes { get; set; } = [];
+
+  [Parameter]
+  public bool IsAuthenticated { get; set; }
+
+  [Parameter]
+  public string? SyncError { get; set; }
+
+  [Parameter]
+  public string? StatusMessage { get; set; }
+
+  [Parameter]
+  public bool IsErrorStatus { get; set; }
+
+  [Parameter]
+  public EventCallback<FavoriteRoute> OnSelectFavorite { get; set; }
+
+  [Parameter]
+  public EventCallback<FavoriteRoute> OnRemoveFavorite { get; set; }
+
+  [Parameter]
+  public EventCallback OnOpenPlanner { get; set; }
+
+  private string T(string key, string fallback)
+  {
+    if (Language is null) return fallback;
+    var localized = Language[key];
+    return string.Equals(localized, key, StringComparison.Ordinal) ? fallback : localized;
+  }
+}

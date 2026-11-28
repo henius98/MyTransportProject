@@ -41,7 +41,11 @@ namespace MyTransportAppWASM.Core.Auth
       try
       {
         var (_, settings) = await LoadCurrentSettingsAsync();
-        return settings with { DefaultLocation = settings.DefaultLocation is { } location ? location with { } : null };
+        return settings with
+        {
+          DefaultLocation = settings.DefaultLocation is { } location ? location with { } : null,
+          FavoriteRoutes = settings.FavoriteRoutes?.Select(route => route with { }).ToList()
+        };
       }
       finally
       {
@@ -141,6 +145,68 @@ namespace MyTransportAppWASM.Core.Auth
     {
       await UpdateSettingsAsync(settings => settings with { HasSeenWelcome = hasSeen }, "hasSeenWelcome", hasSeen);
     }
+
+    public async Task UpdateFavoriteRoutesAsync(IReadOnlyList<FavoriteRoute> favoriteRoutes)
+    {
+      ArgumentNullException.ThrowIfNull(favoriteRoutes);
+      var normalized = NormalizeFavoriteRoutes(favoriteRoutes);
+      await UpdateSettingsAsync(
+          settings => settings with { FavoriteRoutes = normalized },
+          "favoriteRoutes",
+          normalized);
+    }
+
+    private static List<FavoriteRoute> NormalizeFavoriteRoutes(IReadOnlyList<FavoriteRoute> favoriteRoutes)
+    {
+      var result = new List<FavoriteRoute>(Math.Min(favoriteRoutes.Count, UserSettings.MaxFavoriteRoutes));
+      var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+      foreach (var route in favoriteRoutes)
+      {
+        if (result.Count >= UserSettings.MaxFavoriteRoutes) break;
+        if (route is null) continue;
+
+        var id = NormalizeRequiredText(route.Id, FavoriteRoute.MaxIdLength);
+        var origin = NormalizeRequiredText(route.Origin, FavoriteRoute.MaxPlaceLength);
+        var destination = NormalizeRequiredText(route.Destination, FavoriteRoute.MaxPlaceLength);
+        if (id is null || origin is null || destination is null || !seenIds.Add(id)) continue;
+
+        result.Add(new FavoriteRoute
+        {
+          Id = id,
+          Origin = origin,
+          Destination = destination,
+          TravelMode = NormalizeTravelMode(route.TravelMode),
+          LineSummary = NormalizeOptionalText(route.LineSummary, FavoriteRoute.MaxDetailLength),
+          BoardingStop = NormalizeOptionalText(route.BoardingStop, FavoriteRoute.MaxDetailLength)
+        });
+      }
+
+      return result;
+    }
+
+    private static string? NormalizeRequiredText(string? value, int maxLength)
+    {
+      if (string.IsNullOrWhiteSpace(value)) return null;
+      var trimmed = value.Trim();
+      return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
+    }
+
+    private static string? NormalizeOptionalText(string? value, int maxLength)
+    {
+      if (string.IsNullOrWhiteSpace(value)) return null;
+      var trimmed = value.Trim();
+      return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
+    }
+
+    private static string NormalizeTravelMode(string? travelMode) =>
+        travelMode?.Trim().ToUpperInvariant() switch
+        {
+          "DRIVING" => "DRIVING",
+          "WALKING" => "WALKING",
+          "BICYCLING" => "BICYCLING",
+          _ => "TRANSIT"
+        };
 
     private async Task UpdateSettingsAsync(Func<UserSettings, UserSettings> update, string field, object value)
     {

@@ -304,16 +304,18 @@ public class MapComponentRenderingTests
         .Returns(ValueTask.FromResult<object>(null!));
 
     var activator = new MapActivator();
+    var userSettings = CreateUserSettingsMock();
     var services = new ServiceCollection()
         .AddLogging()
         .AddSingleton(js.Object)
         .AddSingleton(session)
         .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
         .AddSingleton(location.Object)
+        .AddSingleton(userSettings.Object)
         .AddSingleton(new Mock<IPlaceResolutionService>().Object)
         .AddSingleton<IComponentActivator>(activator)
         .AddCascadingValue(_ => new LanguageService(new HttpClient()))
-        .AddCascadingValue(_ => new ThemeService(js.Object, new Mock<IUserSettingsService>().Object))
+        .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
         .BuildServiceProvider();
 
     await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
@@ -411,16 +413,18 @@ public class MapComponentRenderingTests
         .Returns(ValueTask.FromResult<object>(null!));
 
     var activator = new MapActivator();
+    var userSettings = CreateUserSettingsMock();
     var services = new ServiceCollection()
         .AddLogging()
         .AddSingleton(js.Object)
         .AddSingleton(session)
         .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
         .AddSingleton(location.Object)
+        .AddSingleton(userSettings.Object)
         .AddSingleton(new Mock<IPlaceResolutionService>().Object)
         .AddSingleton<IComponentActivator>(activator)
         .AddCascadingValue(_ => new LanguageService(new HttpClient()))
-        .AddCascadingValue(_ => new ThemeService(js.Object, new Mock<IUserSettingsService>().Object))
+        .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
         .BuildServiceProvider();
 
     await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
@@ -514,16 +518,18 @@ public class MapComponentRenderingTests
         .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
 
     var activator = new MapActivator();
+    var userSettings = CreateUserSettingsMock();
     var services = new ServiceCollection()
         .AddLogging()
         .AddSingleton(js.Object)
         .AddSingleton(session)
         .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
         .AddSingleton(location.Object)
+        .AddSingleton(userSettings.Object)
         .AddSingleton(new Mock<IPlaceResolutionService>().Object)
         .AddSingleton<IComponentActivator>(activator)
         .AddCascadingValue(_ => new LanguageService(new HttpClient()))
-        .AddCascadingValue(_ => new ThemeService(js.Object, new Mock<IUserSettingsService>().Object))
+        .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
         .BuildServiceProvider();
 
     await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
@@ -632,16 +638,18 @@ public class MapComponentRenderingTests
       .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
 
     var activator = new MapActivator();
+    var userSettings = CreateUserSettingsMock();
     var services = new ServiceCollection()
       .AddLogging()
       .AddSingleton(js.Object)
       .AddSingleton(session)
       .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
       .AddSingleton(location.Object)
+      .AddSingleton(userSettings.Object)
       .AddSingleton(new Mock<IPlaceResolutionService>().Object)
       .AddSingleton<IComponentActivator>(activator)
       .AddCascadingValue(_ => new LanguageService(new HttpClient()))
-      .AddCascadingValue(_ => new ThemeService(js.Object, new Mock<IUserSettingsService>().Object))
+      .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
       .BuildServiceProvider();
 
     await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
@@ -698,16 +706,18 @@ public class MapComponentRenderingTests
     var js = new Mock<IJSRuntime>();
     var mapModule = new Mock<IJSObjectReference>();
     var activator = new MapActivator();
+    var userSettings = CreateUserSettingsMock();
     var services = new ServiceCollection()
       .AddLogging()
       .AddSingleton(js.Object)
       .AddSingleton(session)
       .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
       .AddSingleton(location.Object)
+      .AddSingleton(userSettings.Object)
       .AddSingleton(new Mock<IPlaceResolutionService>().Object)
       .AddSingleton<IComponentActivator>(activator)
       .AddCascadingValue(_ => new LanguageService(new HttpClient()))
-      .AddCascadingValue(_ => new ThemeService(js.Object, new Mock<IUserSettingsService>().Object))
+      .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
       .BuildServiceProvider();
 
     await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
@@ -786,16 +796,18 @@ public class MapComponentRenderingTests
       .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
 
     var activator = new MapActivator();
+    var userSettings = CreateUserSettingsMock();
     var services = new ServiceCollection()
       .AddLogging()
       .AddSingleton(js.Object)
       .AddSingleton(session)
       .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
       .AddSingleton(location.Object)
+      .AddSingleton(userSettings.Object)
       .AddSingleton(new Mock<IPlaceResolutionService>().Object)
       .AddSingleton<IComponentActivator>(activator)
       .AddCascadingValue(_ => new LanguageService(new HttpClient()))
-      .AddCascadingValue(_ => new ThemeService(js.Object, new Mock<IUserSettingsService>().Object))
+      .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
       .BuildServiceProvider();
 
     await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
@@ -838,6 +850,283 @@ public class MapComponentRenderingTests
       .SetValue(map, services);
 
     await map.DisposeAsync();
+  }
+
+  [Fact]
+  public async Task LiveRouteOptionsList_RendersSaveAndSavedButtons_WhenOnToggleFavoriteProvided()
+  {
+    var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+    await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+
+    var savedRoute = new EnrichedRoute
+    {
+      OriginalRoute = new GoogleRoute { RouteId = 0, DurationSeconds = 900 }
+    };
+    var unsavedRoute = new EnrichedRoute
+    {
+      OriginalRoute = new GoogleRoute { RouteId = 1, DurationSeconds = 1200 }
+    };
+
+    var html = await renderer.Dispatcher.InvokeAsync(async () =>
+    {
+      var component = await renderer.RenderComponentAsync<LiveRouteOptionsList>(
+          ParameterView.FromDictionary(new Dictionary<string, object?>
+          {
+            [nameof(LiveRouteOptionsList.RouteOptions)] = new List<EnrichedRoute> { savedRoute, unsavedRoute },
+            [nameof(LiveRouteOptionsList.ActiveRouteId)] = 0,
+            [nameof(LiveRouteOptionsList.IsFavoriteRoute)] = (Func<EnrichedRoute, bool>)(r => r.OriginalRoute.RouteId == 0),
+            [nameof(LiveRouteOptionsList.OnToggleFavorite)] = EventCallback.Factory.Create<EnrichedRoute>(this, _ => Task.CompletedTask)
+          }));
+      return component.ToHtmlString();
+    });
+
+    Assert.Contains("route-option__favorite-btn--saved", html);
+    Assert.Contains("Saved", html);
+    Assert.Contains("Save", html);
+    Assert.Contains("aria-pressed=\"true\"", html);
+    Assert.Contains("aria-pressed=\"false\"", html);
+  }
+
+  [Fact]
+  public async Task FavoriteRoutesPanel_RendersEmptyAndSavedStates()
+  {
+    var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+    await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+
+    var emptyHtml = await renderer.Dispatcher.InvokeAsync(async () =>
+    {
+      var component = await renderer.RenderComponentAsync<FavoriteRoutesPanel>(
+          ParameterView.FromDictionary(new Dictionary<string, object?>
+          {
+            [nameof(FavoriteRoutesPanel.FavoriteRoutes)] = (IReadOnlyList<FavoriteRoute>)Array.Empty<FavoriteRoute>(),
+            [nameof(FavoriteRoutesPanel.IsAuthenticated)] = false
+          }));
+      return component.ToHtmlString();
+    });
+
+    Assert.Contains("No favorite routes yet", emptyHtml);
+    Assert.Contains("Sign in with Google to sync favorite routes across devices.", emptyHtml);
+
+    var savedHtml = await renderer.Dispatcher.InvokeAsync(async () =>
+    {
+      var component = await renderer.RenderComponentAsync<FavoriteRoutesPanel>(
+          ParameterView.FromDictionary(new Dictionary<string, object?>
+          {
+            [nameof(FavoriteRoutesPanel.FavoriteRoutes)] = new List<FavoriteRoute>
+            {
+              new()
+              {
+                Id = "fav-1",
+                Origin = "KL Sentral",
+                Destination = "KLCC",
+                TravelMode = "TRANSIT",
+                LineSummary = "KJ → 400",
+                BoardingStop = "KL Sentral Station"
+              }
+            },
+            [nameof(FavoriteRoutesPanel.IsAuthenticated)] = true,
+            [nameof(FavoriteRoutesPanel.SyncError)] = "Cloud sync failed."
+          }));
+      return component.ToHtmlString();
+    });
+
+    Assert.Contains("KL Sentral", savedHtml);
+    Assert.Contains("KLCC", savedHtml);
+    Assert.Contains("KJ", savedHtml);
+    Assert.Contains("400", savedHtml);
+    Assert.Contains("KL Sentral Station", savedHtml);
+    Assert.Contains("Cloud sync failed.", savedHtml);
+    Assert.DoesNotContain("Sign in with Google", savedHtml);
+  }
+
+  [Fact]
+  public void FavoriteRouteHelper_CreatesDeterministicIdsAndMatchesPreferredOption()
+  {
+    var optionA = new EnrichedRoute
+    {
+      OriginalRoute = new GoogleRoute
+      {
+        RouteId = 0,
+        Segments =
+        [
+          new RouteSegment { TravelMode = "WALKING", DurationSeconds = 180 },
+          new RouteSegment { TravelMode = "TRANSIT", LineShortName = "400", DepartureStopName = "Maluri" }
+        ]
+      }
+    };
+    var optionB = new EnrichedRoute
+    {
+      OriginalRoute = new GoogleRoute
+      {
+        RouteId = 1,
+        Segments =
+        [
+          new RouteSegment { TravelMode = "TRANSIT", LineShortName = "KJ", DepartureStopName = "KL Sentral" },
+          new RouteSegment { TravelMode = "TRANSIT", LineShortName = "T801", DepartureStopName = "KLCC" }
+        ]
+      }
+    };
+
+    var fav1 = FavoriteRouteHelper.Create("  KL Sentral ", "KLCC", optionB);
+    var fav2 = FavoriteRouteHelper.Create("kl   sentral", "klcc", optionB);
+
+    Assert.Equal(fav1.Id, fav2.Id);
+    Assert.Equal("KJ → T801", fav1.LineSummary);
+    Assert.Equal("KL Sentral", fav1.BoardingStop);
+
+    var matched = FavoriteRouteHelper.FindMatchingRoute([optionA, optionB], fav1);
+    Assert.Same(optionB, matched);
+
+    // Line-only fallback matches when boarding stop name changes slightly.
+    var shiftedStopFavorite = fav1 with { BoardingStop = "KL Sentral Platform 2" };
+    var fallbackMatched = FavoriteRouteHelper.FindMatchingRoute([optionA, optionB], shiftedStopFavorite);
+    Assert.Same(optionB, fallbackMatched);
+  }
+
+  [Fact]
+  public async Task Map_SaveSelectAndRemoveFavoriteRoute_PersistsAndAutoSelectsMatchingOption()
+  {
+    var vehicles = new List<BusLocation>
+    {
+      new() { VehicleId = "bus-400", RouteId = "400", TransportType = "Bus" },
+      new() { VehicleId = "lrt-kj", RouteId = "KJ", TransportType = "LRT" }
+    };
+    var route400 = new GoogleRoute
+    {
+      RouteId = 0,
+      DurationSeconds = 1800,
+      EncodedPolyline = "poly-400",
+      Segments = [new RouteSegment { TravelMode = "TRANSIT", LineShortName = "400", DepartureStopName = "Pasar Seni" }]
+    };
+    var routeKj = new GoogleRoute
+    {
+      RouteId = 1,
+      DurationSeconds = 1200,
+      EncodedPolyline = "poly-kj",
+      Segments = [new RouteSegment { TravelMode = "TRANSIT", LineShortName = "KJ", DepartureStopName = "KL Sentral" }]
+    };
+    var enriched400 = new EnrichedRoute { OriginalRoute = route400, LiveTotalDurationSeconds = 1800 };
+    var enrichedKj = new EnrichedRoute { OriginalRoute = routeKj, LiveTotalDurationSeconds = 1200 };
+
+    var tracking = new Mock<ITransitTrackingService>();
+    tracking.Setup(t => t.CachedVehicles).Returns(vehicles);
+    tracking.Setup(t => t.EnrichRoutesAsync(It.IsAny<List<GoogleRoute>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync([enriched400, enrichedKj]);
+
+    using var session = new TransitMapSession(
+      tracking.Object,
+      new Mock<ITransportStaticDataService>().Object,
+      new Mock<ILocationService>().Object,
+      Options.Create(new TransitOptions()),
+      Options.Create(new DefaultLocationOptions { Latitude = 3.139, Longitude = 101.6869 }));
+
+    IReadOnlyList<FavoriteRoute> persistedFavorites = [];
+    var userSettings = new Mock<IUserSettingsService>();
+    userSettings.Setup(s => s.GetSettingsAsync())
+      .ReturnsAsync(() => new UserSettings { FavoriteRoutes = persistedFavorites.Select(r => r with { }).ToList() });
+    userSettings.Setup(s => s.UpdateFavoriteRoutesAsync(It.IsAny<IReadOnlyList<FavoriteRoute>>()))
+      .Callback<IReadOnlyList<FavoriteRoute>>(routes => persistedFavorites = routes.Select(r => r with { }).ToList())
+      .Returns(Task.CompletedTask);
+
+    var js = new Mock<IJSRuntime>();
+    var mapModule = new Mock<IJSObjectReference>();
+    IReadOnlyList<BusLocation>? syncedVehicles = null;
+    var autocompleteCalls = new List<(string Id, string Value)>();
+    int? drawnActiveRouteId = null;
+
+    mapModule
+      .Setup(m => m.InvokeAsync<IJSVoidResult>("setAutocompleteValue", It.IsAny<object?[]?>()))
+      .Callback<string, object?[]?>((_, args) =>
+      {
+        autocompleteCalls.Add(((string)args![0]!, (string)args[1]!));
+      })
+      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+    mapModule
+      .Setup(m => m.InvokeAsync<List<GoogleRoute>>("getTransitRoutes", It.IsAny<object?[]?>()))
+      .ReturnsAsync([route400, routeKj]);
+    mapModule
+      .Setup(m => m.InvokeAsync<IJSVoidResult>("drawMultipleRoutes", It.IsAny<object?[]?>()))
+      .Callback<string, object?[]?>((_, args) =>
+      {
+        drawnActiveRouteId = (int)args![1]!;
+      })
+      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+    mapModule
+      .Setup(m => m.InvokeAsync<IJSVoidResult>("syncMarkers", It.IsAny<object?[]?>()))
+      .Callback<string, object?[]?>((_, args) =>
+      {
+        syncedVehicles = args?[0] as IReadOnlyList<BusLocation>;
+      })
+      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+
+    var authState = new AuthSessionState(new FirebaseUser { Uid = "alice", DisplayName = "Alice" }, IsInitialized: true);
+    var activator = new MapActivator();
+    var services = new ServiceCollection()
+      .AddLogging()
+      .AddSingleton(js.Object)
+      .AddSingleton(session)
+      .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+      .AddSingleton(new Mock<ILocationService>().Object)
+      .AddSingleton(userSettings.Object)
+      .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+      .AddSingleton<IComponentActivator>(activator)
+      .AddCascadingValue(_ => new LanguageService(new HttpClient()))
+      .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
+      .AddCascadingValue(_ => authState)
+      .BuildServiceProvider();
+
+    await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+
+    await renderer.Dispatcher.InvokeAsync(async () =>
+    {
+      var root = await renderer.RenderComponentAsync<MapPage>();
+      var mapComponent = activator.Component!;
+      typeof(MapPage).GetField("mapModule", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .SetValue(mapComponent, mapModule.Object);
+      typeof(MapPage).GetField("origin", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .SetValue(mapComponent, "KL Sentral");
+      typeof(MapPage).GetField("destination", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .SetValue(mapComponent, "KLCC");
+
+      Assert.Contains("tab-favorites", root.ToHtmlString());
+
+      var showRoute = typeof(MapPage).GetMethod("ShowRoute", BindingFlags.Instance | BindingFlags.NonPublic)!;
+      await (Task)showRoute.Invoke(mapComponent, null)!;
+
+      var toggleFavorite = typeof(MapPage).GetMethod("ToggleFavoriteRouteAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+      await (Task)toggleFavorite.Invoke(mapComponent, [enrichedKj])!;
+
+      Assert.Single(persistedFavorites);
+      var savedFavorite = persistedFavorites[0];
+      Assert.Equal("KL Sentral", savedFavorite.Origin);
+      Assert.Equal("KLCC", savedFavorite.Destination);
+      Assert.Equal("KJ", savedFavorite.LineSummary);
+      Assert.Equal("KL Sentral", savedFavorite.BoardingStop);
+
+      var selectFavorite = typeof(MapPage).GetMethod("SelectFavoriteRouteAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+      await (Task)selectFavorite.Invoke(mapComponent, [savedFavorite])!;
+
+      Assert.Contains(("origin-input", "KL Sentral"), autocompleteCalls);
+      Assert.Contains(("destination-input", "KLCC"), autocompleteCalls);
+      Assert.Equal(1, session.ActiveRouteId);
+      Assert.Equal(1, drawnActiveRouteId);
+      Assert.NotNull(syncedVehicles);
+      Assert.Equal(["lrt-kj"], syncedVehicles!.Select(v => v.VehicleId ?? "").ToArray());
+      Assert.Contains("planner-search-collapsed", root.ToHtmlString());
+
+      var removeFavorite = typeof(MapPage).GetMethod("RemoveFavoriteRouteAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+      await (Task)removeFavorite.Invoke(mapComponent, [savedFavorite])!;
+
+      Assert.Empty(persistedFavorites);
+    });
+  }
+
+  private static Mock<IUserSettingsService> CreateUserSettingsMock()
+  {
+    var mock = new Mock<IUserSettingsService>();
+    mock.Setup(s => s.GetSettingsAsync()).ReturnsAsync(new UserSettings());
+    mock.Setup(s => s.UpdateFavoriteRoutesAsync(It.IsAny<IReadOnlyList<FavoriteRoute>>())).Returns(Task.CompletedTask);
+    return mock;
   }
 
   private sealed class MapActivator : IComponentActivator

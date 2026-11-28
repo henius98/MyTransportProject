@@ -84,8 +84,56 @@ test("optional preference fields can be omitted or null", async () => {
       language: null,
       hasSeenWelcome: null,
       defaultLocation: null,
+      favoriteRoutes: null,
     }),
   );
+});
+
+test("favoriteRoutes enforces schema and max 10 routes", async () => {
+  const ref = settings(environment.authenticatedContext("alice").firestore());
+  const validRoute = (i) => ({
+    id: `fav-${i}`,
+    origin: "KL Sentral",
+    destination: "KLCC",
+    travelMode: "TRANSIT",
+    lineSummary: "KJ",
+    boardingStop: "KL Sentral",
+  });
+
+  await assertSucceeds(
+    setDoc(ref, {
+      favoriteRoutes: Array.from({ length: 10 }, (_, i) => validRoute(i)),
+    }, { merge: true }),
+  );
+  await assertSucceeds(
+    setDoc(ref, {
+      favoriteRoutes: [
+        {
+          id: "fav-min",
+          origin: "Origin",
+          destination: "Destination",
+          travelMode: "TRANSIT",
+          lineSummary: null,
+          boardingStop: null,
+        },
+      ],
+    }, { merge: true }),
+  );
+  await assertSucceeds(setDoc(ref, { favoriteRoutes: [] }, { merge: true }));
+
+  for (const invalid of [
+    { favoriteRoutes: "not-a-list" },
+    { favoriteRoutes: Array.from({ length: 11 }, (_, i) => validRoute(i)) },
+    { favoriteRoutes: [{ ...validRoute(0), id: "" }] },
+    { favoriteRoutes: [{ ...validRoute(0), origin: "" }] },
+    { favoriteRoutes: [{ ...validRoute(0), destination: "" }] },
+    { favoriteRoutes: [{ ...validRoute(0), travelMode: "FLYING" }] },
+    { favoriteRoutes: [{ ...validRoute(0), extra: true }] },
+    { favoriteRoutes: [{ id: "fav-missing-dest", origin: "A", travelMode: "TRANSIT" }] },
+    { favoriteRoutes: [{ ...validRoute(0), lineSummary: 123 }] },
+  ]) {
+    await assertFails(setDoc(ref, invalid, { merge: true }));
+  }
 });
 
 test("taskExtensions enforces max 20 task dependency references", async () => {
