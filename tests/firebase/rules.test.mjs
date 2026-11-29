@@ -102,6 +102,10 @@ test("favoriteRoutes enforces schema and max 10 routes", async () => {
 
   await assertSucceeds(
     setDoc(ref, {
+      theme: "dark",
+      language: "ms-MY",
+      hasSeenWelcome: true,
+      defaultLocation: { latitude: 3.139, longitude: 101.6869 },
       favoriteRoutes: Array.from({ length: 10 }, (_, i) => validRoute(i)),
     }, { merge: true }),
   );
@@ -125,12 +129,15 @@ test("favoriteRoutes enforces schema and max 10 routes", async () => {
     { favoriteRoutes: "not-a-list" },
     { favoriteRoutes: Array.from({ length: 11 }, (_, i) => validRoute(i)) },
     { favoriteRoutes: [{ ...validRoute(0), id: "" }] },
+    { favoriteRoutes: [{ ...validRoute(0), id: "a".repeat(129) }] },
     { favoriteRoutes: [{ ...validRoute(0), origin: "" }] },
     { favoriteRoutes: [{ ...validRoute(0), destination: "" }] },
     { favoriteRoutes: [{ ...validRoute(0), travelMode: "FLYING" }] },
+    { favoriteRoutes: [{ ...validRoute(0), travelMode: "TRANSIT_EXTRA" }] },
     { favoriteRoutes: [{ ...validRoute(0), extra: true }] },
     { favoriteRoutes: [{ id: "fav-missing-dest", origin: "A", travelMode: "TRANSIT" }] },
     { favoriteRoutes: [{ ...validRoute(0), lineSummary: 123 }] },
+    { favoriteRoutes: [{ ...validRoute(0), lineSummary: "a".repeat(201) }] },
   ]) {
     await assertFails(setDoc(ref, invalid, { merge: true }));
   }

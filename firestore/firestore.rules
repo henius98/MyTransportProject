@@ -14,39 +14,34 @@ service cloud.firestore {
         return request.auth != null && request.auth.uid == uid;
       }
 
-      function validText(value, maxLen) {
-        return value is string && value.size() > 0 && value.size() <= maxLen;
-      }
-
-      function validOptionalText(value, maxLen) {
-        return value == null || (value is string && value.size() <= maxLen);
-      }
-
-      function validFavoriteRoute(route) {
+      function validFavoriteRoute(route, allowedKeys) {
+        let ls = route.get('lineSummary', null);
+        let bs = route.get('boardingStop', null);
         return route is map
-          && route.keys().hasOnly(['id', 'origin', 'destination', 'travelMode', 'lineSummary', 'boardingStop'])
-          && route.keys().hasAll(['id', 'origin', 'destination', 'travelMode'])
-          && validText(route.id, 128)
-          && validText(route.origin, 300)
-          && validText(route.destination, 300)
-          && route.travelMode in ['TRANSIT', 'DRIVING', 'WALKING', 'BICYCLING']
-          && validOptionalText(route.get('lineSummary', null), 200)
-          && validOptionalText(route.get('boardingStop', null), 200);
+          && route.keys().hasOnly(allowedKeys)
+          && route.id.matches('(?s).{1,128}')
+          && route.origin.matches('(?s).{1,300}')
+          && route.destination.matches('(?s).{1,300}')
+          && route.travelMode.matches('^(TRANSIT|DRIVING|WALKING|BICYCLING)$')
+          && (ls == null || ls.matches('(?s).{0,200}'))
+          && (bs == null || bs.matches('(?s).{0,200}'));
       }
 
       function validFavoriteRoutes(routes) {
-        return routes is list
-          && routes.size() <= 10
-          && (routes.size() <= 0 || validFavoriteRoute(routes[0]))
-          && (routes.size() <= 1 || validFavoriteRoute(routes[1]))
-          && (routes.size() <= 2 || validFavoriteRoute(routes[2]))
-          && (routes.size() <= 3 || validFavoriteRoute(routes[3]))
-          && (routes.size() <= 4 || validFavoriteRoute(routes[4]))
-          && (routes.size() <= 5 || validFavoriteRoute(routes[5]))
-          && (routes.size() <= 6 || validFavoriteRoute(routes[6]))
-          && (routes.size() <= 7 || validFavoriteRoute(routes[7]))
-          && (routes.size() <= 8 || validFavoriteRoute(routes[8]))
-          && (routes.size() <= 9 || validFavoriteRoute(routes[9]));
+        let count = routes is list ? routes.size() : -1;
+        let allowedKeys = ['id', 'origin', 'destination', 'travelMode', 'lineSummary', 'boardingStop'];
+        return count >= 0
+          && count <= 10
+          && (count <= 0 || validFavoriteRoute(routes[0], allowedKeys))
+          && (count <= 1 || validFavoriteRoute(routes[1], allowedKeys))
+          && (count <= 2 || validFavoriteRoute(routes[2], allowedKeys))
+          && (count <= 3 || validFavoriteRoute(routes[3], allowedKeys))
+          && (count <= 4 || validFavoriteRoute(routes[4], allowedKeys))
+          && (count <= 5 || validFavoriteRoute(routes[5], allowedKeys))
+          && (count <= 6 || validFavoriteRoute(routes[6], allowedKeys))
+          && (count <= 7 || validFavoriteRoute(routes[7], allowedKeys))
+          && (count <= 8 || validFavoriteRoute(routes[8], allowedKeys))
+          && (count <= 9 || validFavoriteRoute(routes[9], allowedKeys));
       }
 
       function validSettings() {
