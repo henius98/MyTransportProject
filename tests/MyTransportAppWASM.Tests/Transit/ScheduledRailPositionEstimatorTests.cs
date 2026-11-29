@@ -445,4 +445,211 @@ public sealed class ScheduledRailPositionEstimatorTests
     Assert.Equal(1, kjFeatures.GetArrayLength());
     Assert.Equal("KJ", kjFeatures[0].GetProperty("properties").GetProperty("route_id").GetString());
   }
+
+  [Fact]
+  public void EnrichMapGeoJsonWithFrequencies_SeparatesTwoDirectionsAndMarksTerminus()
+  {
+    const string mapGeoJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": { "type": "LineString", "coordinates": [[101.76, 3.15], [101.71, 3.13], [101.69, 3.18]] },
+            "properties": {
+              "kind": "route", "route_id": "AG", "shape_id": "shp_AG_0",
+              "trip_ids": ["AGL_Sun_0"], "route_short_name": "AGL"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "LineString", "coordinates": [[101.69, 3.18], [101.71, 3.13], [101.76, 3.15]] },
+            "properties": {
+              "kind": "route", "route_id": "AG", "shape_id": "shp_AG_1",
+              "trip_ids": ["AGL_Sun_1"], "route_short_name": "AGL"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.76, 3.15] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG18", "stop_name": "AMPANG",
+              "trip_ids": ["AGL_Sun_0", "AGL_Sun_1"],
+              "arrival_times": "06:00:00, 06:28:00"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.71, 3.13] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG10", "stop_name": "PUDU",
+              "trip_ids": ["AGL_Sun_0", "AGL_Sun_1"],
+              "arrival_times": "06:14:00, 06:14:00"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.69, 3.18] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG1", "stop_name": "SENTUL TIMUR",
+              "trip_ids": ["AGL_Sun_0", "AGL_Sun_1"],
+              "arrival_times": "06:28:00, 06:00:00"
+            }
+          }
+        ]
+      }
+      """;
+
+    IReadOnlyList<StaticFrequency> frequencies =
+    [
+      new("AGL_Sun_0", "6:00:00", "23:25:00", 300),
+      new("AGL_Sun_1", "6:00:00", "23:25:00", 300)
+    ];
+
+    var enriched = ScheduledRailMapEnricher.Enrich(mapGeoJson, frequencies, "AG");
+    using var doc = System.Text.Json.JsonDocument.Parse(enriched);
+    var features = doc.RootElement.GetProperty("features");
+
+    // AMPANG (AG18): outbound direction 0 first, terminus arrival direction 1 second.
+    var ampangWindows = features[2].GetProperty("properties").GetProperty("frequency_arrivals");
+    Assert.Equal(2, ampangWindows.GetArrayLength());
+    Assert.Equal(0, ampangWindows[0].GetProperty("direction").GetInt32());
+    Assert.Equal("SENTUL TIMUR", ampangWindows[0].GetProperty("endpoint").GetString());
+    Assert.False(ampangWindows[0].GetProperty("is_terminus").GetBoolean());
+    Assert.Equal(21600, ampangWindows[0].GetProperty("start").GetInt32());
+    Assert.Equal(84000, ampangWindows[0].GetProperty("end").GetInt32());
+
+    Assert.Equal(1, ampangWindows[1].GetProperty("direction").GetInt32());
+    Assert.Equal("SENTUL TIMUR", ampangWindows[1].GetProperty("endpoint").GetString());
+    Assert.True(ampangWindows[1].GetProperty("is_terminus").GetBoolean());
+    Assert.Equal(23280, ampangWindows[1].GetProperty("start").GetInt32());
+    Assert.Equal(85680, ampangWindows[1].GetProperty("end").GetInt32());
+
+    // PUDU (AG10): midpoint keeps both directions distinct even with identical arrival windows.
+    var puduWindows = features[3].GetProperty("properties").GetProperty("frequency_arrivals");
+    Assert.Equal(2, puduWindows.GetArrayLength());
+    Assert.Equal(0, puduWindows[0].GetProperty("direction").GetInt32());
+    Assert.Equal("SENTUL TIMUR", puduWindows[0].GetProperty("endpoint").GetString());
+    Assert.False(puduWindows[0].GetProperty("is_terminus").GetBoolean());
+    Assert.Equal(1, puduWindows[1].GetProperty("direction").GetInt32());
+    Assert.Equal("AMPANG", puduWindows[1].GetProperty("endpoint").GetString());
+    Assert.False(puduWindows[1].GetProperty("is_terminus").GetBoolean());
+
+    // SENTUL TIMUR (AG1): outbound direction 1 sorted before terminus arrival direction 0.
+    var sentulWindows = features[4].GetProperty("properties").GetProperty("frequency_arrivals");
+    Assert.Equal(2, sentulWindows.GetArrayLength());
+    Assert.Equal(1, sentulWindows[0].GetProperty("direction").GetInt32());
+    Assert.Equal("AMPANG", sentulWindows[0].GetProperty("endpoint").GetString());
+    Assert.False(sentulWindows[0].GetProperty("is_terminus").GetBoolean());
+    Assert.Equal(0, sentulWindows[1].GetProperty("direction").GetInt32());
+    Assert.Equal("AMPANG", sentulWindows[1].GetProperty("endpoint").GetString());
+    Assert.True(sentulWindows[1].GetProperty("is_terminus").GetBoolean());
+  }
+
+  [Fact]
+  public void EnrichMapGeoJsonWithFrequencies_FallsBackToStopIdWhenStopNameIsBlank()
+  {
+    const string mapGeoJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.76, 3.15] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG18", "stop_name": "   ",
+              "trip_ids": ["AGL_Sun_0"],
+              "arrival_times": "06:00:00"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.69, 3.18] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG1", "stop_name": "",
+              "trip_ids": ["AGL_Sun_0"],
+              "arrival_times": "06:28:00"
+            }
+          }
+        ]
+      }
+      """;
+
+    IReadOnlyList<StaticFrequency> frequencies =
+    [
+      new("AGL_Sun_0", "6:00:00", "7:00:00", 300)
+    ];
+
+    var enriched = ScheduledRailMapEnricher.Enrich(mapGeoJson, frequencies, "AG");
+    using var doc = System.Text.Json.JsonDocument.Parse(enriched);
+    var features = doc.RootElement.GetProperty("features");
+
+    var originWindow = features[0].GetProperty("properties").GetProperty("frequency_arrivals")[0];
+    Assert.Equal("AG1", originWindow.GetProperty("endpoint").GetString());
+    Assert.False(originWindow.GetProperty("is_terminus").GetBoolean());
+
+    var terminusWindow = features[1].GetProperty("properties").GetProperty("frequency_arrivals")[0];
+    Assert.Equal("AG18", terminusWindow.GetProperty("endpoint").GetString());
+    Assert.True(terminusWindow.GetProperty("is_terminus").GetBoolean());
+  }
+
+  [Fact]
+  public void EnrichMapGeoJsonWithFrequencies_MarksOnlyFinalStopAsTerminusOnTimestampTie()
+  {
+    const string mapGeoJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.76, 3.15] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG18", "stop_name": "AMPANG",
+              "trip_ids": ["AGL_Sun_0"],
+              "arrival_times": "06:00:00"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.70, 3.17] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG2", "stop_name": "SENTUL",
+              "trip_ids": ["AGL_Sun_0"],
+              "arrival_times": "06:28:00"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.69, 3.18] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG1", "stop_name": "SENTUL TIMUR",
+              "trip_ids": ["AGL_Sun_0"],
+              "arrival_times": "06:28:00"
+            }
+          }
+        ]
+      }
+      """;
+
+    IReadOnlyList<StaticFrequency> frequencies =
+    [
+      new("AGL_Sun_0", "6:00:00", "7:00:00", 300)
+    ];
+
+    var enriched = ScheduledRailMapEnricher.Enrich(mapGeoJson, frequencies, "AG");
+    using var doc = System.Text.Json.JsonDocument.Parse(enriched);
+    var features = doc.RootElement.GetProperty("features");
+
+    var originWindow = features[0].GetProperty("properties").GetProperty("frequency_arrivals")[0];
+    Assert.Equal("SENTUL TIMUR", originWindow.GetProperty("endpoint").GetString());
+    Assert.False(originWindow.GetProperty("is_terminus").GetBoolean());
+
+    var penultimateWindow = features[1].GetProperty("properties").GetProperty("frequency_arrivals")[0];
+    Assert.Equal("SENTUL TIMUR", penultimateWindow.GetProperty("endpoint").GetString());
+    Assert.False(penultimateWindow.GetProperty("is_terminus").GetBoolean());
+
+    var terminusWindow = features[2].GetProperty("properties").GetProperty("frequency_arrivals")[0];
+    Assert.Equal("AMPANG", terminusWindow.GetProperty("endpoint").GetString());
+    Assert.True(terminusWindow.GetProperty("is_terminus").GetBoolean());
+  }
 }

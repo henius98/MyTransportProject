@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 
 namespace MyTransportAppWASM.Features.Transit.Services;
@@ -12,18 +11,6 @@ internal sealed class ScheduledRailDayNetwork(IReadOnlyList<CompiledScheduledTri
 internal sealed record CompiledPolyline(
   (double Lat, double Lng)[] Points,
   double[] CumulativeMeters);
-
-internal sealed record CompiledFrequencyWindow(
-  int StartSecs,
-  int EndSecs,
-  int HeadwaySecs);
-
-internal readonly record struct StopScheduleFeature(
-  int FeatureIndex,
-  string RouteId,
-  List<string>? TripIds,
-  string ArrivalsRaw,
-  JsonElement? Geometry);
 
 internal sealed record CompiledStopPoint(
   int ArrivalOffsetSecs,
@@ -59,7 +46,7 @@ internal static class ScheduledRailPositionEstimator
       return ScheduledRailDayNetwork.Empty;
     }
 
-    var freqByTrip = IndexFrequenciesByTrip(frequencies);
+    var freqByTrip = ScheduledRailMapParser.IndexFrequenciesByTrip(frequencies);
     if (freqByTrip.Count == 0)
     {
       return ScheduledRailDayNetwork.Empty;
@@ -132,7 +119,7 @@ internal static class ScheduledRailPositionEstimator
       foreach (var freq in trip.Frequencies)
       {
         // Match GTFS / worker half-open window [start_secs, end_secs).
-        var lastWindowDep = ComputeLastWindowDeparture(freq);
+        var lastWindowDep = ScheduledRailMapParser.ComputeLastWindowDeparture(freq);
         var rangeStart = Math.Max(freq.StartSecs, minActiveDep);
         var rangeEnd = Math.Min(lastWindowDep, nowSecs);
         if (rangeStart > rangeEnd)
@@ -173,119 +160,6 @@ internal static class ScheduledRailPositionEstimator
     return vehicles;
   }
 
-  internal static int CompareFrequencyWindows(CompiledFrequencyWindow a, CompiledFrequencyWindow b)
-  {
-    var cmp = a.StartSecs.CompareTo(b.StartSecs);
-    if (cmp != 0) return cmp;
-    cmp = a.EndSecs.CompareTo(b.EndSecs);
-    return cmp != 0 ? cmp : a.HeadwaySecs.CompareTo(b.HeadwaySecs);
-  }
-
-  internal static Dictionary<string, List<CompiledFrequencyWindow>> IndexFrequenciesByTrip(
-    IReadOnlyList<StaticFrequency> frequencies)
-  {
-    var byTrip = new Dictionary<string, List<CompiledFrequencyWindow>>(StringComparer.Ordinal);
-    foreach (var freq in frequencies)
-    {
-      if (string.IsNullOrWhiteSpace(freq.TripId) || freq.HeadwaySecs <= 0)
-      {
-        continue;
-      }
-
-      if (!TryParseGtfsTimeSecs(freq.StartTime, out var startSecs) ||
-          !TryParseGtfsTimeSecs(freq.EndTime, out var endSecs) ||
-          endSecs <= startSecs)
-      {
-        continue;
-      }
-
-      var tripId = freq.TripId.Trim();
-      if (!byTrip.TryGetValue(tripId, out var list))
-      {
-        list = [];
-        byTrip[tripId] = list;
-      }
-      list.Add(new CompiledFrequencyWindow(startSecs, endSecs, freq.HeadwaySecs));
-    }
-
-    foreach (var list in byTrip.Values)
-    {
-      list.Sort(CompareFrequencyWindows);
-    }
-
-    return byTrip;
-  }
-
-  internal static void ScanMapFeatures(
-    JsonElement features,
-    string? routeIdFilter,
-    bool collectSchedules,
-    Dictionary<string, SortedSet<string>> routeTripIds,
-    List<StopScheduleFeature> pendingStops,
-    HashSet<int>? includedFeatures = null,
-    Action<string, JsonElement, JsonElement, List<string>?>? onRouteFeature = null)
-  {
-    var hasRouteFilter = !string.IsNullOrEmpty(routeIdFilter);
-    var featureIndex = 0;
-
-    foreach (var feature in features.EnumerateArray())
-    {
-      if (feature.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Object)
-      {
-        var routeId = ReadString(props, "route_id");
-        if (hasRouteFilter && !string.Equals(routeId, routeIdFilter, StringComparison.OrdinalIgnoreCase))
-        {
-          featureIndex++;
-          continue;
-        }
-
-        includedFeatures?.Add(featureIndex);
-
-        if (collectSchedules)
-        {
-          var hasGeometry = feature.TryGetProperty("geometry", out var geometry);
-          var kind = ReadString(props, "kind");
-          if (string.Equals(kind, "route", StringComparison.OrdinalIgnoreCase))
-          {
-            var featureTripIds = ReadStringArray(props, "trip_ids");
-            if (!string.IsNullOrWhiteSpace(routeId) && featureTripIds != null)
-            {
-              if (!routeTripIds.TryGetValue(routeId, out var set))
-              {
-                set = new SortedSet<string>(StringComparer.Ordinal);
-                routeTripIds[routeId] = set;
-              }
-              foreach (var tripId in featureTripIds)
-              {
-                set.Add(tripId);
-              }
-            }
-
-            if (hasGeometry && onRouteFeature != null && !string.IsNullOrWhiteSpace(routeId))
-            {
-              onRouteFeature(routeId, props, geometry, featureTripIds);
-            }
-          }
-          else if (string.Equals(kind, "stop", StringComparison.OrdinalIgnoreCase))
-          {
-            var arrivalsRaw = ReadString(props, "arrival_times");
-            if (!string.IsNullOrWhiteSpace(routeId) && !string.IsNullOrWhiteSpace(arrivalsRaw))
-            {
-              pendingStops.Add(new StopScheduleFeature(
-                featureIndex,
-                routeId,
-                ReadStringArray(props, "trip_ids"),
-                arrivalsRaw,
-                hasGeometry ? geometry : null));
-            }
-          }
-        }
-      }
-
-      featureIndex++;
-    }
-  }
-
   private static void ParseMapGeoJson(
     string mapGeoJson,
     Dictionary<string, List<CompiledFrequencyWindow>> freqByTrip,
@@ -304,23 +178,22 @@ internal static class ScheduledRailPositionEstimator
 
     var pendingStops = new List<StopScheduleFeature>();
 
-    ScanMapFeatures(
+    ScheduledRailMapParser.ScanMapFeatures(
       features,
       routeIdFilter: null,
       collectSchedules: true,
       routeTripIds,
       pendingStops,
-      onRouteFeature: (routeId, props, geometry, featureTripIds) =>
+      onRouteFeature: (routeId, shapeId, props, geometry, featureTripIds) =>
       {
-        var shortName = ReadString(props, "route_short_name");
+        var shortName = ScheduledRailMapParser.ReadString(props, "route_short_name");
         if (!string.IsNullOrWhiteSpace(shortName))
         {
           routeShortNames.TryAdd(routeId, shortName);
         }
 
-        var shapeId = ReadString(props, "shape_id");
         if (!string.IsNullOrWhiteSpace(shapeId) && !shapes.ContainsKey(shapeId) &&
-            string.Equals(ReadString(geometry, "type"), "LineString", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(ScheduledRailMapParser.ReadString(geometry, "type"), "LineString", StringComparison.OrdinalIgnoreCase) &&
             geometry.TryGetProperty("coordinates", out var coords) &&
             coords.ValueKind == JsonValueKind.Array)
         {
@@ -343,7 +216,7 @@ internal static class ScheduledRailPositionEstimator
         {
           foreach (var tripId in featureTripIds)
           {
-            tripMeta.TryAdd(tripId, new TripMeta(routeId, shapeId, InferDirectionId(tripId, shapeId)));
+            tripMeta.TryAdd(tripId, new TripMeta(routeId, shapeId, ScheduledRailMapParser.InferDirectionId(tripId, shapeId)));
           }
         }
       });
@@ -353,14 +226,14 @@ internal static class ScheduledRailPositionEstimator
     foreach (var stop in pendingStops)
     {
       if (stop.Geometry is not { } geometry ||
-          !string.Equals(ReadString(geometry, "type"), "Point", StringComparison.OrdinalIgnoreCase) ||
+          !string.Equals(ScheduledRailMapParser.ReadString(geometry, "type"), "Point", StringComparison.OrdinalIgnoreCase) ||
           !geometry.TryGetProperty("coordinates", out var coord) ||
           !TryReadGeoJsonCoordinate(coord, out var lat, out var lng))
       {
         continue;
       }
 
-      if (!TryResolveStopTripArrivals(
+      if (!ScheduledRailMapParser.TryResolveStopTripArrivals(
             stop.ArrivalsRaw,
             stop.TripIds,
             stop.RouteId,
@@ -375,13 +248,13 @@ internal static class ScheduledRailPositionEstimator
       for (var i = 0; i < alignedTripIds.Count; i++)
       {
         var tripId = alignedTripIds[i];
-        if (!freqByTrip.ContainsKey(tripId) || !TryParseGtfsTimeSecs(arrivals[i], out var arrSecs))
+        if (!freqByTrip.ContainsKey(tripId) || !ScheduledRailMapParser.TryParseGtfsTimeSecs(arrivals[i], out var arrSecs))
         {
           continue;
         }
 
         // Register trip metadata even for unshaped routes when stop trip_ids are present.
-        tripMeta.TryAdd(tripId, new TripMeta(stop.RouteId, null, InferDirectionId(tripId, null)));
+        tripMeta.TryAdd(tripId, new TripMeta(stop.RouteId, null, ScheduledRailMapParser.InferDirectionId(tripId, null)));
 
         if (!tripStops.TryGetValue(tripId, out var list))
         {
@@ -391,52 +264,6 @@ internal static class ScheduledRailPositionEstimator
         list.Add(new RawTripStop(lat, lng, arrSecs));
       }
     }
-  }
-
-  internal static int ComputeLastWindowDeparture(CompiledFrequencyWindow freq) =>
-    freq.StartSecs + ((freq.EndSecs - freq.StartSecs - 1) / freq.HeadwaySecs) * freq.HeadwaySecs;
-
-  internal static bool TryResolveStopTripArrivals(
-    string arrivalsRaw,
-    List<string>? stopTripIds,
-    string routeId,
-    Dictionary<string, SortedSet<string>> routeTripIds,
-    ref Dictionary<string, string[]>? sortedRouteTrips,
-    out IReadOnlyList<string> alignedTripIds,
-    out string[] arrivals)
-  {
-    alignedTripIds = [];
-    arrivals = arrivalsRaw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-    if (arrivals.Length == 0)
-    {
-      return false;
-    }
-
-    // Prefer explicit per-stop trip_ids (supports asymmetric/express trips); fall back to sorted route trip_ids when symmetric.
-    if (stopTripIds != null && stopTripIds.Count == arrivals.Length)
-    {
-      alignedTripIds = stopTripIds;
-      return true;
-    }
-
-    if (stopTripIds == null)
-    {
-      sortedRouteTrips ??= new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-      if (!sortedRouteTrips.TryGetValue(routeId, out var fallbackTripIds) &&
-          routeTripIds.TryGetValue(routeId, out var set))
-      {
-        fallbackTripIds = set.ToArray();
-        sortedRouteTrips[routeId] = fallbackTripIds;
-      }
-
-      if (fallbackTripIds != null && fallbackTripIds.Length == arrivals.Length)
-      {
-        alignedTripIds = fallbackTripIds;
-        return true;
-      }
-    }
-
-    return false;
   }
 
   private static (double Lat, double Lng, double Bearing, double SpeedMps) InterpolatePosition(
@@ -630,60 +457,6 @@ internal static class ScheduledRailPositionEstimator
     return new CompiledPolyline(arr, cum);
   }
 
-  internal static bool TryParseGtfsTimeSecs(string? raw, out int seconds)
-  {
-    seconds = 0;
-    if (string.IsNullOrWhiteSpace(raw))
-    {
-      return false;
-    }
-
-    var trimmed = raw.AsSpan().Trim();
-    var firstColon = trimmed.IndexOf(':');
-    if (firstColon <= 0)
-    {
-      return false;
-    }
-
-    var rest = trimmed[(firstColon + 1)..];
-    var secondColon = rest.IndexOf(':');
-    if (secondColon <= 0)
-    {
-      return false;
-    }
-
-    if (!int.TryParse(trimmed[..firstColon], NumberStyles.None, CultureInfo.InvariantCulture, out var hours) ||
-        !int.TryParse(rest[..secondColon], NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) ||
-        !int.TryParse(rest[(secondColon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var secs) ||
-        minutes is < 0 or >= 60 ||
-        secs is < 0 or >= 60)
-    {
-      return false;
-    }
-
-    seconds = hours * 3600 + minutes * 60 + secs;
-    return true;
-  }
-
-  private static int InferDirectionId(string tripId, string? shapeId)
-  {
-    if (TryReadTrailingDigit(tripId, out var tripDir)) return tripDir;
-    if (!string.IsNullOrEmpty(shapeId) && TryReadTrailingDigit(shapeId, out var shapeDir)) return shapeDir;
-    return 0;
-  }
-
-  private static bool TryReadTrailingDigit(string value, out int digit)
-  {
-    digit = 0;
-    var sep = value.LastIndexOf('_');
-    if (sep >= 0 && sep == value.Length - 2 && value[^1] is '0' or '1')
-    {
-      digit = value[^1] - '0';
-      return true;
-    }
-    return false;
-  }
-
   private static bool TryReadGeoJsonCoordinate(JsonElement coord, out double lat, out double lng)
   {
     lat = 0;
@@ -743,32 +516,5 @@ internal static class ScheduledRailPositionEstimator
     var y = Math.Sin(dLon) * Math.Cos(phi2);
     var x = Math.Cos(phi1) * Math.Sin(phi2) - Math.Sin(phi1) * Math.Cos(phi2) * Math.Cos(dLon);
     return (double.RadiansToDegrees(Math.Atan2(y, x)) + 360.0) % 360.0;
-  }
-
-  private static string? ReadString(JsonElement element, string property) =>
-    element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
-      ? value.GetString()?.Trim()
-      : null;
-
-  private static List<string>? ReadStringArray(JsonElement element, string property)
-  {
-    if (!element.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.Array)
-    {
-      return null;
-    }
-
-    var list = new List<string>(value.GetArrayLength());
-    foreach (var item in value.EnumerateArray())
-    {
-      if (item.ValueKind == JsonValueKind.String)
-      {
-        var text = item.GetString()?.Trim();
-        if (!string.IsNullOrEmpty(text))
-        {
-          list.Add(text);
-        }
-      }
-    }
-    return list;
   }
 }

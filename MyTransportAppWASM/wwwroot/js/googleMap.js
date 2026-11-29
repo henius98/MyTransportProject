@@ -3409,6 +3409,7 @@ function formatStopPropertyValue(value) {
 const STOP_TIME_INLINE_LIMIT = 4;
 const STOP_TIME_NEXT_LIMIT = 4;
 const MAX_FREQUENCY_EXPANSION_STEPS = 2000;
+let stopTabGroupSeq = 0;
 
 function recordStopTimeEntry(unique, hours, minutes, seconds) {
   const display = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
@@ -3451,6 +3452,65 @@ function expandFrequencyWindows(windows) {
     }
   }
   return sortStopTimeEntries(unique);
+}
+
+function expandFrequencyGroups(windows) {
+  if (!Array.isArray(windows) || windows.length === 0) return [];
+
+  const buckets = new Map();
+  for (const w of windows) {
+    if (!w || typeof w !== "object") continue;
+    const direction =
+      typeof w.direction === "number" && Number.isFinite(w.direction)
+        ? w.direction
+        : null;
+    const endpoint = typeof w.endpoint === "string" ? w.endpoint.trim() : "";
+    const isTerminus = w.is_terminus === true;
+    const key = `${isTerminus ? "1" : "0"}|${direction ?? ""}|${endpoint}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { direction, endpoint, isTerminus, windows: [] };
+      buckets.set(key, bucket);
+    }
+    bucket.windows.push(w);
+  }
+
+  const groups = [];
+  for (const bucket of buckets.values()) {
+    const entries = expandFrequencyWindows(bucket.windows);
+    if (entries.length === 0) continue;
+    groups.push({
+      direction: bucket.direction,
+      endpoint: bucket.endpoint,
+      isTerminus: bucket.isTerminus,
+      entries,
+    });
+  }
+
+  groups.sort(
+    (a, b) =>
+      Number(a.isTerminus) - Number(b.isTerminus) ||
+      (a.direction ?? Number.MAX_SAFE_INTEGER) -
+        (b.direction ?? Number.MAX_SAFE_INTEGER) ||
+      a.endpoint.localeCompare(b.endpoint),
+  );
+  return groups;
+}
+
+function formatDirectionGroupLabels(group) {
+  const dirNumber =
+    group.direction !== null ? String(group.direction + 1) : "All";
+  if (group.isTerminus) {
+    return group.endpoint
+      ? { prefix: "Terminus \u00b7 From", name: group.endpoint }
+      : {
+          prefix: "Terminus",
+          name: group.direction !== null ? `Direction ${dirNumber}` : "All",
+        };
+  }
+  return group.endpoint
+    ? { prefix: "Towards", name: group.endpoint }
+    : { prefix: "Direction", name: dirNumber };
 }
 
 function parseStopTimeList(rawValue) {
@@ -3515,23 +3575,14 @@ function createStopTimeGrid(entries, nextDisplay, scrollable = false) {
   return grid;
 }
 
-function appendStopScheduleBlock(container, label, entries, nowSeconds) {
-  const block = document.createElement("div");
-  block.className = "bus-info-schedule";
-
-  const heading = document.createElement("b");
-  heading.className = "bus-info-schedule-label";
-  heading.textContent = label;
-  block.appendChild(heading);
-
+function appendStopScheduleEntries(container, entries, nowSeconds) {
   const upcoming = entries.filter(
     (entry) => Number.isFinite(entry.seconds) && entry.seconds >= nowSeconds,
   );
   const nextDisplay = upcoming[0]?.display ?? null;
 
   if (entries.length <= STOP_TIME_INLINE_LIMIT) {
-    block.appendChild(createStopTimeGrid(entries, nextDisplay, false));
-    container.appendChild(block);
+    container.appendChild(createStopTimeGrid(entries, nextDisplay, false));
     return;
   }
 
@@ -3556,7 +3607,7 @@ function appendStopScheduleBlock(container, label, entries, nowSeconds) {
     empty.textContent = "None left today";
     nextRow.appendChild(empty);
   }
-  block.appendChild(nextRow);
+  container.appendChild(nextRow);
 
   const details = document.createElement("details");
   details.className = "bus-info-schedule-details";
@@ -3565,8 +3616,109 @@ function appendStopScheduleBlock(container, label, entries, nowSeconds) {
   summary.textContent = `All ${entries.length} times (${entries[0].display} \u2013 ${entries[entries.length - 1].display})`;
   details.appendChild(summary);
   details.appendChild(createStopTimeGrid(entries, nextDisplay, true));
-  block.appendChild(details);
+  container.appendChild(details);
+}
 
+function appendStopScheduleBlock(container, label, groups, nowSeconds) {
+  const block = document.createElement("div");
+  block.className = "bus-info-schedule";
+
+  const heading = document.createElement("b");
+  heading.className = "bus-info-schedule-label";
+  heading.textContent = label;
+  block.appendChild(heading);
+
+  if (groups.length === 1) {
+    const group = groups[0];
+    if (group.endpoint || group.isTerminus) {
+      const { prefix, name } = formatDirectionGroupLabels(group);
+      const note = document.createElement("div");
+      note.className = group.isTerminus
+        ? "bus-info-direction-note is-terminus"
+        : "bus-info-direction-note";
+      note.textContent = `${prefix} ${name}`;
+      block.appendChild(note);
+    }
+    appendStopScheduleEntries(block, group.entries, nowSeconds);
+    container.appendChild(block);
+    return;
+  }
+
+  const tabGroupId = ++stopTabGroupSeq;
+  const tabList = document.createElement("div");
+  tabList.className = "bus-info-dir-tabs";
+  tabList.setAttribute("role", "tablist");
+  tabList.setAttribute("aria-label", "Direction");
+
+  const tabs = [];
+  const panels = [];
+  const selectTab = (activeIdx, moveFocus = false) => {
+    tabs.forEach((tab, idx) => {
+      const active = idx === activeIdx;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", active ? "true" : "false");
+      tab.tabIndex = active ? 0 : -1;
+      if (active && moveFocus && typeof tab.focus === "function") {
+        tab.focus();
+      }
+    });
+    panels.forEach((panel, idx) => {
+      panel.hidden = idx !== activeIdx;
+    });
+  };
+
+  groups.forEach((group, idx) => {
+    const tabId = `stop-dir-tab-${tabGroupId}-${idx}`;
+    const panelId = `stop-dir-panel-${tabGroupId}-${idx}`;
+    const { prefix, name } = formatDirectionGroupLabels(group);
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.id = tabId;
+    tab.className = group.isTerminus
+      ? "bus-info-dir-tab is-terminus"
+      : "bus-info-dir-tab";
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", panelId);
+
+    const prefixEl = document.createElement("span");
+    prefixEl.className = "bus-info-dir-tab-prefix";
+    prefixEl.textContent = prefix;
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "bus-info-dir-tab-name";
+    nameEl.textContent = name;
+
+    tab.append(prefixEl, nameEl);
+    tab.addEventListener("click", () => selectTab(idx));
+    tab.addEventListener("keydown", (event) => {
+      let nextIdx = null;
+      if (event.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+      else if (event.key === "ArrowLeft")
+        nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") nextIdx = 0;
+      else if (event.key === "End") nextIdx = tabs.length - 1;
+      if (nextIdx !== null) {
+        event.preventDefault?.();
+        selectTab(nextIdx, true);
+      }
+    });
+    tabList.appendChild(tab);
+    tabs.push(tab);
+
+    const panel = document.createElement("div");
+    panel.id = panelId;
+    panel.className = "bus-info-dir-panel";
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tabId);
+    appendStopScheduleEntries(panel, group.entries, nowSeconds);
+    panels.push(panel);
+  });
+
+  block.appendChild(tabList);
+  for (const panel of panels) {
+    block.appendChild(panel);
+  }
+  selectTab(0);
   container.appendChild(block);
 }
 
@@ -3584,13 +3736,18 @@ function buildStopInfoContent(feature) {
   content.appendChild(header);
 
   const routeShortName = formatStopPropertyValue(props.route_short_name);
-  const expandedArrivals = expandFrequencyWindows(props.frequency_arrivals);
-  const arrivalEntries =
-    expandedArrivals.length > 0
-      ? expandedArrivals
-      : parseStopTimeList(props.arrival_times);
+  const expandedGroups = expandFrequencyGroups(props.frequency_arrivals);
+  let arrivalGroups = expandedGroups;
+  if (arrivalGroups.length === 0) {
+    const fallbackEntries = parseStopTimeList(props.arrival_times);
+    if (fallbackEntries.length > 0) {
+      arrivalGroups = [
+        { direction: null, endpoint: "", isTerminus: false, entries: fallbackEntries },
+      ];
+    }
+  }
   const nowSeconds =
-    arrivalEntries.length > 0 ? getCurrentTimeOfDaySeconds() : 0;
+    arrivalGroups.length > 0 ? getCurrentTimeOfDaySeconds() : 0;
 
   const seen = new Set([
     "kind",
@@ -3602,7 +3759,7 @@ function buildStopInfoContent(feature) {
     ...STOP_PROPERTY_ORDER.filter(
       (key) =>
         Object.hasOwn(props, key) ||
-        (key === "arrival_times" && arrivalEntries.length > 0),
+        (key === "arrival_times" && arrivalGroups.length > 0),
     ),
     ...Object.keys(props).filter(
       (key) => !seen.has(key) && !STOP_PROPERTY_ORDER.includes(key),
@@ -3613,11 +3770,11 @@ function buildStopInfoContent(feature) {
     if (seen.has(key)) continue;
     seen.add(key);
     if (key === "arrival_times") {
-      if (arrivalEntries.length > 0) {
+      if (arrivalGroups.length > 0) {
         appendStopScheduleBlock(
           content,
           formatStopPropertyLabel(key),
-          arrivalEntries,
+          arrivalGroups,
           nowSeconds,
         );
       }

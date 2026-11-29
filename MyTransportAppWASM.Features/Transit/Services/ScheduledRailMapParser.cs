@@ -1,0 +1,267 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace MyTransportAppWASM.Features.Transit.Services;
+
+internal sealed record CompiledFrequencyWindow(
+  int StartSecs,
+  int EndSecs,
+  int HeadwaySecs);
+
+internal readonly record struct StopScheduleFeature(
+  int FeatureIndex,
+  string RouteId,
+  string? StopName,
+  List<string>? TripIds,
+  string ArrivalsRaw,
+  JsonElement? Geometry);
+
+internal static class ScheduledRailMapParser
+{
+  public static int CompareFrequencyWindows(CompiledFrequencyWindow a, CompiledFrequencyWindow b)
+  {
+    var cmp = a.StartSecs.CompareTo(b.StartSecs);
+    if (cmp != 0) return cmp;
+    cmp = a.EndSecs.CompareTo(b.EndSecs);
+    return cmp != 0 ? cmp : a.HeadwaySecs.CompareTo(b.HeadwaySecs);
+  }
+
+  public static Dictionary<string, List<CompiledFrequencyWindow>> IndexFrequenciesByTrip(
+    IReadOnlyList<StaticFrequency> frequencies)
+  {
+    var byTrip = new Dictionary<string, List<CompiledFrequencyWindow>>(StringComparer.Ordinal);
+    foreach (var freq in frequencies)
+    {
+      if (string.IsNullOrWhiteSpace(freq.TripId) || freq.HeadwaySecs <= 0)
+      {
+        continue;
+      }
+
+      if (!TryParseGtfsTimeSecs(freq.StartTime, out var startSecs) ||
+          !TryParseGtfsTimeSecs(freq.EndTime, out var endSecs) ||
+          endSecs <= startSecs)
+      {
+        continue;
+      }
+
+      var tripId = freq.TripId.Trim();
+      if (!byTrip.TryGetValue(tripId, out var list))
+      {
+        list = [];
+        byTrip[tripId] = list;
+      }
+      list.Add(new CompiledFrequencyWindow(startSecs, endSecs, freq.HeadwaySecs));
+    }
+
+    foreach (var list in byTrip.Values)
+    {
+      list.Sort(CompareFrequencyWindows);
+    }
+
+    return byTrip;
+  }
+
+  public static int ComputeLastWindowDeparture(CompiledFrequencyWindow freq) =>
+    freq.StartSecs + ((freq.EndSecs - freq.StartSecs - 1) / freq.HeadwaySecs) * freq.HeadwaySecs;
+
+  public static void ScanMapFeatures(
+    JsonElement features,
+    string? routeIdFilter,
+    bool collectSchedules,
+    Dictionary<string, SortedSet<string>> routeTripIds,
+    List<StopScheduleFeature> pendingStops,
+    HashSet<int>? includedFeatures = null,
+    Action<string, string?, JsonElement, JsonElement, List<string>?>? onRouteFeature = null)
+  {
+    var hasRouteFilter = !string.IsNullOrEmpty(routeIdFilter);
+    var featureIndex = 0;
+
+    foreach (var feature in features.EnumerateArray())
+    {
+      if (feature.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Object)
+      {
+        var routeId = ReadString(props, "route_id");
+        if (hasRouteFilter && !string.Equals(routeId, routeIdFilter, StringComparison.OrdinalIgnoreCase))
+        {
+          featureIndex++;
+          continue;
+        }
+
+        includedFeatures?.Add(featureIndex);
+
+        if (collectSchedules)
+        {
+          var hasGeometry = feature.TryGetProperty("geometry", out var geometry);
+          var kind = ReadString(props, "kind");
+          if (string.Equals(kind, "route", StringComparison.OrdinalIgnoreCase))
+          {
+            var featureTripIds = ReadStringArray(props, "trip_ids");
+            if (!string.IsNullOrWhiteSpace(routeId) && featureTripIds != null)
+            {
+              if (!routeTripIds.TryGetValue(routeId, out var set))
+              {
+                set = new SortedSet<string>(StringComparer.Ordinal);
+                routeTripIds[routeId] = set;
+              }
+              foreach (var tripId in featureTripIds)
+              {
+                set.Add(tripId);
+              }
+            }
+
+            if (hasGeometry && onRouteFeature != null && !string.IsNullOrWhiteSpace(routeId))
+            {
+              onRouteFeature(routeId, ReadString(props, "shape_id"), props, geometry, featureTripIds);
+            }
+          }
+          else if (string.Equals(kind, "stop", StringComparison.OrdinalIgnoreCase))
+          {
+            var arrivalsRaw = ReadString(props, "arrival_times");
+            if (!string.IsNullOrWhiteSpace(routeId) && !string.IsNullOrWhiteSpace(arrivalsRaw))
+            {
+              pendingStops.Add(new StopScheduleFeature(
+                featureIndex,
+                routeId,
+                ReadString(props, "stop_name") ?? ReadString(props, "stop_id"),
+                ReadStringArray(props, "trip_ids"),
+                arrivalsRaw,
+                hasGeometry ? geometry : null));
+            }
+          }
+        }
+      }
+
+      featureIndex++;
+    }
+  }
+
+  public static bool TryResolveStopTripArrivals(
+    string arrivalsRaw,
+    List<string>? stopTripIds,
+    string routeId,
+    Dictionary<string, SortedSet<string>> routeTripIds,
+    ref Dictionary<string, string[]>? sortedRouteTrips,
+    out IReadOnlyList<string> alignedTripIds,
+    out string[] arrivals)
+  {
+    alignedTripIds = [];
+    arrivals = arrivalsRaw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    if (arrivals.Length == 0)
+    {
+      return false;
+    }
+
+    // Prefer explicit per-stop trip_ids (supports asymmetric/express trips); fall back to sorted route trip_ids when symmetric.
+    if (stopTripIds != null && stopTripIds.Count == arrivals.Length)
+    {
+      alignedTripIds = stopTripIds;
+      return true;
+    }
+
+    if (stopTripIds == null)
+    {
+      sortedRouteTrips ??= new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+      if (!sortedRouteTrips.TryGetValue(routeId, out var fallbackTripIds) &&
+          routeTripIds.TryGetValue(routeId, out var set))
+      {
+        fallbackTripIds = set.ToArray();
+        sortedRouteTrips[routeId] = fallbackTripIds;
+      }
+
+      if (fallbackTripIds != null && fallbackTripIds.Length == arrivals.Length)
+      {
+        alignedTripIds = fallbackTripIds;
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  public static bool TryParseGtfsTimeSecs(string? raw, out int seconds)
+  {
+    seconds = 0;
+    if (string.IsNullOrWhiteSpace(raw))
+    {
+      return false;
+    }
+
+    var trimmed = raw.AsSpan().Trim();
+    var firstColon = trimmed.IndexOf(':');
+    if (firstColon <= 0)
+    {
+      return false;
+    }
+
+    var rest = trimmed[(firstColon + 1)..];
+    var secondColon = rest.IndexOf(':');
+    if (secondColon <= 0)
+    {
+      return false;
+    }
+
+    if (!int.TryParse(trimmed[..firstColon], NumberStyles.None, CultureInfo.InvariantCulture, out var hours) ||
+        !int.TryParse(rest[..secondColon], NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) ||
+        !int.TryParse(rest[(secondColon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var secs) ||
+        minutes is < 0 or >= 60 ||
+        secs is < 0 or >= 60)
+    {
+      return false;
+    }
+
+    seconds = hours * 3600 + minutes * 60 + secs;
+    return true;
+  }
+
+  public static int InferDirectionId(string tripId, string? shapeId)
+  {
+    if (TryReadTrailingDigit(tripId, out var tripDir)) return tripDir;
+    if (!string.IsNullOrEmpty(shapeId) && TryReadTrailingDigit(shapeId, out var shapeDir)) return shapeDir;
+    return 0;
+  }
+
+  private static bool TryReadTrailingDigit(string value, out int digit)
+  {
+    digit = 0;
+    var sep = value.LastIndexOf('_');
+    if (sep >= 0 && sep == value.Length - 2 && value[^1] is '0' or '1')
+    {
+      digit = value[^1] - '0';
+      return true;
+    }
+    return false;
+  }
+
+  public static string? ReadString(JsonElement element, string property)
+  {
+    if (!element.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.String)
+    {
+      return null;
+    }
+
+    var trimmed = value.GetString()?.Trim();
+    return string.IsNullOrEmpty(trimmed) ? null : trimmed;
+  }
+
+  public static List<string>? ReadStringArray(JsonElement element, string property)
+  {
+    if (!element.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.Array)
+    {
+      return null;
+    }
+
+    var list = new List<string>(value.GetArrayLength());
+    foreach (var item in value.EnumerateArray())
+    {
+      if (item.ValueKind == JsonValueKind.String)
+      {
+        var text = item.GetString()?.Trim();
+        if (!string.IsNullOrEmpty(text))
+        {
+          list.Add(text);
+        }
+      }
+    }
+    return list;
+  }
+}

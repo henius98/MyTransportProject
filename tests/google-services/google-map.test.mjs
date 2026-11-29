@@ -874,7 +874,10 @@ function createFakeElement(tagName = "div") {
       element.children.push(node);
       return node;
     },
-    addEventListener: () => {},
+    listeners: {},
+    addEventListener(type, fn) {
+      element.listeners[type] = fn;
+    },
   };
   return element;
 }
@@ -2691,6 +2694,227 @@ test("clicking a static stop toggles an InfoWindow with GeoJSON properties witho
   assert.deepEqual(
     freqDetails.children[1].children.map((pill) => pill.textContent),
     ["06:03", "06:13", "06:23", "06:33", "24:00", "24:10"],
+  );
+
+  const createFakeStopFeature = (props, lat, lng) => ({
+    getProperty: (key) => props[key],
+    forEachProperty: (cb) => {
+      for (const [k, v] of Object.entries(props)) cb(v, k);
+    },
+    getGeometry: () => ({
+      get: () => ({ lat: () => lat, lng: () => lng }),
+    }),
+  });
+
+  // Clicking a two-direction rail stop renders tabs, puts outbound before terminus, and switches panels on click and arrow keys.
+  const twoDirStop = createFakeStopFeature(
+    {
+      kind: "stop",
+      stop_id: "AG18",
+      stop_name: "AMPANG",
+      route_id: "AG",
+      arrival_times: "06:00:00, 06:28:00",
+      frequency_arrivals: [
+        {
+          start: 23280,
+          end: 24480,
+          headway: 300,
+          direction: 1,
+          endpoint: "SENTUL TIMUR",
+          is_terminus: true,
+        },
+        {
+          start: 21600,
+          end: 22800,
+          headway: 300,
+          direction: 0,
+          endpoint: "SENTUL TIMUR",
+          is_terminus: false,
+        },
+      ],
+    },
+    3.15,
+    101.76,
+  );
+  dataClickListener({ feature: twoDirStop });
+  const twoDirCard = openedInfo.at(-1).content;
+  const twoDirSchedules = twoDirCard.children.filter(
+    (child) => child.className === "bus-info-schedule",
+  );
+  assert.equal(twoDirSchedules.length, 1);
+  const tabList = twoDirSchedules[0].children[1];
+  assert.equal(tabList.className, "bus-info-dir-tabs");
+  assert.equal(tabList.getAttribute("role"), "tablist");
+  assert.equal(tabList.children.length, 2);
+
+  const outboundTab = tabList.children[0];
+  const terminusTab = tabList.children[1];
+  const outboundPanel = twoDirSchedules[0].children[2];
+  const terminusPanel = twoDirSchedules[0].children[3];
+
+  assert.equal(outboundTab.children[0].textContent, "Towards");
+  assert.equal(outboundTab.children[1].textContent, "SENTUL TIMUR");
+  assert.equal(outboundTab.getAttribute("aria-selected"), "true");
+  assert.equal(outboundTab.getAttribute("aria-controls"), outboundPanel.id);
+  assert.equal(outboundPanel.getAttribute("aria-labelledby"), outboundTab.id);
+  assert.equal(outboundTab.tabIndex, 0);
+  assert.equal(outboundTab.classList.contains("is-active"), true);
+  assert.equal(outboundTab.classList.contains("is-terminus"), false);
+
+  assert.equal(terminusTab.children[0].textContent, "Terminus \u00b7 From");
+  assert.equal(terminusTab.children[1].textContent, "SENTUL TIMUR");
+  assert.equal(terminusTab.getAttribute("aria-selected"), "false");
+  assert.equal(terminusTab.getAttribute("aria-controls"), terminusPanel.id);
+  assert.equal(terminusPanel.getAttribute("aria-labelledby"), terminusTab.id);
+  assert.equal(terminusTab.tabIndex, -1);
+  assert.equal(terminusTab.classList.contains("is-terminus"), true);
+
+  assert.equal(outboundPanel.hidden, false);
+  assert.equal(terminusPanel.hidden, true);
+  assert.equal(
+    outboundPanel.children[1].children[0].textContent,
+    "All 5 times (06:00 \u2013 06:20)",
+  );
+  assert.equal(
+    terminusPanel.children[1].children[0].textContent,
+    "All 5 times (06:28 \u2013 06:48)",
+  );
+
+  // Switch to the terminus tab by click, then back by ArrowLeft key.
+  terminusTab.listeners.click();
+  assert.equal(outboundTab.getAttribute("aria-selected"), "false");
+  assert.equal(outboundTab.tabIndex, -1);
+  assert.equal(outboundTab.classList.contains("is-active"), false);
+  assert.equal(terminusTab.getAttribute("aria-selected"), "true");
+  assert.equal(terminusTab.tabIndex, 0);
+  assert.equal(terminusTab.classList.contains("is-active"), true);
+  assert.equal(outboundPanel.hidden, true);
+  assert.equal(terminusPanel.hidden, false);
+
+  let focusedOutbound = false;
+  outboundTab.focus = () => {
+    focusedOutbound = true;
+  };
+  terminusTab.listeners.keydown({ key: "ArrowLeft" });
+  assert.equal(outboundTab.getAttribute("aria-selected"), "true");
+  assert.equal(outboundPanel.hidden, false);
+  assert.equal(terminusPanel.hidden, true);
+  assert.equal(focusedOutbound, true);
+
+  // Clicking a single-direction labeled stop renders a direction note without tabs.
+  dataClickListener({
+    feature: createFakeStopFeature(
+      {
+        kind: "stop",
+        stop_id: "AG17",
+        stop_name: "CAHAYA",
+        route_id: "AG",
+        frequency_arrivals: [
+          {
+            start: 21600,
+            end: 22200,
+            headway: 300,
+            direction: 0,
+            endpoint: "SENTUL TIMUR",
+            is_terminus: false,
+          },
+        ],
+      },
+      3.14,
+      101.75,
+    ),
+  });
+  const singleDirSchedule = openedInfo
+    .at(-1)
+    .content.children.find((child) => child.className === "bus-info-schedule");
+  assert.equal(singleDirSchedule.children[1].className, "bus-info-direction-note");
+  assert.equal(singleDirSchedule.children[1].textContent, "Towards SENTUL TIMUR");
+  assert.equal(singleDirSchedule.children[2].className, "bus-info-time-grid");
+
+  // Single-direction terminus without endpoint renders a terminus note without duplicating "Direction".
+  dataClickListener({
+    feature: createFakeStopFeature(
+      {
+        kind: "stop",
+        stop_id: "AG1",
+        stop_name: "SENTUL TIMUR",
+        route_id: "AG",
+        frequency_arrivals: [
+          {
+            start: 23280,
+            end: 23880,
+            headway: 300,
+            direction: 1,
+            is_terminus: true,
+          },
+        ],
+      },
+      3.18,
+      101.69,
+    ),
+  });
+  const singleTerminusSchedule = openedInfo
+    .at(-1)
+    .content.children.find((child) => child.className === "bus-info-schedule");
+  assert.equal(
+    singleTerminusSchedule.children[1].className,
+    "bus-info-direction-note is-terminus",
+  );
+  assert.equal(
+    singleTerminusSchedule.children[1].textContent,
+    "Terminus Direction 2",
+  );
+
+  // Two-direction stop without endpoint labels tabs "Direction / 1" and "Direction / 2",
+  // and ignores non-numeric direction strings instead of coercing "" to 0.
+  dataClickListener({
+    feature: createFakeStopFeature(
+      {
+        kind: "stop",
+        stop_id: "AG10",
+        stop_name: "PUDU",
+        route_id: "AG",
+        frequency_arrivals: [
+          { start: 21600, end: 21900, headway: 300, direction: 0, is_terminus: false },
+          { start: 22200, end: 22500, headway: 300, direction: 1, is_terminus: false },
+        ],
+      },
+      3.13,
+      101.71,
+    ),
+  });
+  const unnamedTabs = openedInfo
+    .at(-1)
+    .content.children.find((child) => child.className === "bus-info-schedule")
+    .children[1].children;
+  assert.equal(unnamedTabs[0].children[0].textContent, "Direction");
+  assert.equal(unnamedTabs[0].children[1].textContent, "1");
+  assert.equal(unnamedTabs[1].children[0].textContent, "Direction");
+  assert.equal(unnamedTabs[1].children[1].textContent, "2");
+
+  dataClickListener({
+    feature: createFakeStopFeature(
+      {
+        kind: "stop",
+        stop_id: "AG11",
+        stop_name: "HANG TUAH",
+        route_id: "AG",
+        frequency_arrivals: [
+          { start: 21600, end: 21900, headway: 300, direction: "" },
+          { start: 22200, end: 22500, headway: 300 },
+        ],
+      },
+      3.14,
+      101.7,
+    ),
+  });
+  const emptyDirSchedule = openedInfo
+    .at(-1)
+    .content.children.find((child) => child.className === "bus-info-schedule");
+  assert.equal(emptyDirSchedule.children[1].className, "bus-info-time-grid");
+  assert.deepEqual(
+    emptyDirSchedule.children[1].children.map((pill) => pill.textContent),
+    ["06:00", "06:05", "06:10", "06:15"],
   );
 
   // Clicking the map closes the open stop InfoWindow.
