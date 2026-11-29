@@ -743,11 +743,13 @@
 
 ::deep .favorite-route-card {
   display: flex;
+  flex-direction: row;
   align-items: stretch;
+  padding: 0;
   background: var(--surface-subtle);
-  border: var(--border-crisp) !important;
+  border: var(--border-crisp);
   border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-control) !important;
+  box-shadow: var(--shadow-control);
   color: var(--text-color);
   overflow: hidden;
   transition:
@@ -759,7 +761,7 @@
 ::deep .favorite-route-card:hover {
   background: var(--surface-parchment-hover);
   transform: translateY(1px);
-  box-shadow: var(--shadow-press) !important;
+  box-shadow: var(--shadow-press);
 }
 
 ::deep .favorite-route-card__select {
@@ -799,11 +801,12 @@
 }
 
 ::deep .favorite-route-card__remove {
-  flex: 0 0 40px;
+  flex: 0 0 44px;
   border: 0;
   border-left: var(--hairline-dashed);
   background: transparent;
   color: var(--text-dim);
+  font-size: 0.95rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;

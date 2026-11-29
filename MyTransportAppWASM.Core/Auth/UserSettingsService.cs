@@ -7,13 +7,47 @@ namespace MyTransportAppWASM.Core.Auth
 {
   public sealed class UserSettingsService : IUserSettingsService, IDisposable
   {
+    private const string ConnectivityModulePath = "./js/browser-connectivity.js";
+    private const string CloudReadUnavailableError =
+        "Cloud preferences are unavailable. Using settings saved on this device.";
+    private const string CloudWriteFailedError =
+        "Preferences saved on this device. Cloud sync failed; changes will sync automatically when connected.";
+
+    private sealed record SyncField(
+        Func<UserSettings, bool> HasValue,
+        Func<UserSettings, UserSettings, UserSettings> ApplyFrom,
+        Func<UserSettings, object?> ReadPatchValue);
+
+    private static readonly Dictionary<string, SyncField> SyncFields = new(StringComparer.Ordinal)
+    {
+      ["theme"] = new(
+          s => s.Theme is not null,
+          (target, source) => target with { Theme = source.Theme },
+          s => s.Theme),
+      ["language"] = new(
+          s => s.Language is not null,
+          (target, source) => target with { Language = source.Language },
+          s => s.Language),
+      ["hasSeenWelcome"] = new(
+          s => s.HasSeenWelcome is not null,
+          (target, source) => target with { HasSeenWelcome = source.HasSeenWelcome },
+          s => s.HasSeenWelcome),
+      ["favoriteRoutes"] = new(
+          s => s.FavoriteRoutes is not null,
+          (target, source) => target with { FavoriteRoutes = CloneFavoriteRoutes(source.FavoriteRoutes) },
+          s => CloneFavoriteRoutes(s.FavoriteRoutes))
+    };
+
     private readonly IBrowserStorageService _localStorage;
     private readonly IAuthSessionService _authSession;
     private readonly FirebaseClientService _firebase;
+    private readonly JsModuleLoader _connectivityModule;
     private readonly ILogger<UserSettingsService> _logger;
 
     private UserSettings? _cachedSettings;
     private string? _cachedUserId;
+    private DotNetObjectReference<UserSettingsService>? _onlineDotNetRef;
+    private bool _onlineListenerAttached;
     private readonly SemaphoreSlim _settingsLock = new(1, 1);
     private readonly CancellationTokenSource _disposeCts = new();
     private int _disposed;
@@ -25,11 +59,13 @@ namespace MyTransportAppWASM.Core.Auth
         IBrowserStorageService localStorage,
         IAuthSessionService authSession,
         FirebaseClientService firebase,
+        IJSRuntime jsRuntime,
         ILogger<UserSettingsService>? logger = null)
     {
       _localStorage = localStorage;
       _authSession = authSession;
       _firebase = firebase;
+      _connectivityModule = new JsModuleLoader(jsRuntime, ConnectivityModulePath);
       _logger = logger ?? NullLogger<UserSettingsService>.Instance;
       _authSession.StateChanged += HandleAuthStateChanged;
     }
@@ -41,16 +77,41 @@ namespace MyTransportAppWASM.Core.Auth
       try
       {
         var (_, settings) = await LoadCurrentSettingsAsync();
-        return settings with
-        {
-          DefaultLocation = settings.DefaultLocation is { } location ? location with { } : null,
-          FavoriteRoutes = settings.FavoriteRoutes?.Select(route => route with { }).ToList()
-        };
+        return CloneSettings(settings);
       }
       finally
       {
         ReleaseLockSafely();
       }
+    }
+
+    [JSInvokable]
+    public void OnBrowserOnline()
+    {
+      if (Volatile.Read(ref _disposed) != 0) return;
+      _ = RunSerializedBackgroundAsync(SyncPendingChangesCoreAsync);
+    }
+
+    private async Task SyncPendingChangesCoreAsync()
+    {
+      var uid = await GetUserIdAsync();
+      if (string.IsNullOrEmpty(uid))
+      {
+        await DetachOnlineListenerAsync();
+        return;
+      }
+
+      var pendingFields = await GetPendingFieldsAsync(uid);
+      if (pendingFields.Count == 0)
+      {
+        await DetachOnlineListenerAsync();
+        return;
+      }
+
+      // Force a fresh cloud read + pending-field merge + flush for the active account.
+      _cachedSettings = null;
+      _cachedUserId = null;
+      await LoadCurrentSettingsAsync();
     }
 
     private async Task<string?> GetUserIdAsync()
@@ -80,48 +141,84 @@ namespace MyTransportAppWASM.Core.Auth
 
       if (!string.IsNullOrEmpty(uid))
       {
+        var pendingFields = await GetPendingFieldsAsync(uid);
+
         try
         {
           var firestoreSettings = await _firebase.GetUserSettingsAsync(uid, TimeSpan.FromSeconds(10));
 
+          if (pendingFields.Count > 0)
+          {
+            if (await ResolvePendingLocalSettingsAsync(uid, pendingFields) is { } localSettings)
+            {
+              var merged = firestoreSettings != null
+                  ? ApplyPendingFields(firestoreSettings, localSettings, pendingFields)
+                  : localSettings;
+
+              await SyncToLocalStorage(uid, merged);
+              await TryFlushPendingAsync(uid, merged, pendingFields);
+              return merged;
+            }
+
+            // Local settings are missing or corrupt; clear orphaned pending markers
+            // instead of overwriting cloud preferences with nulls.
+            await SavePendingFieldsAsync(uid, []);
+          }
+
           if (firestoreSettings != null)
           {
             await SyncToLocalStorage(uid, firestoreSettings);
-            SetSyncError(null);
+            await DetachOnlineListenerAsync();
+            if (uid == await GetUserIdAsync()) SetSyncError(null);
             return firestoreSettings;
           }
 
-          SetSyncError(null);
+          await DetachOnlineListenerAsync();
+          if (uid == await GetUserIdAsync()) SetSyncError(null);
         }
         catch (Exception ex) when (ex is JSException or OperationCanceledException)
         {
           // A failed read must not be treated as a missing document, otherwise stale
           // local settings could overwrite a user's Firestore settings.
           _logger.LogDebug("Could not load cloud settings; using this device's settings: {Message}", ex.Message);
-          SetSyncError("Cloud preferences are unavailable. Using settings saved on this device.");
+          if (pendingFields.Count > 0)
+          {
+            await EnsureOnlineListenerAsync();
+          }
+
+          if (string.Equals(uid, await GetUserIdAsync(), StringComparison.Ordinal))
+            SetSyncError(CloudReadUnavailableError);
         }
+      }
+      else
+      {
+        await DetachOnlineListenerAsync();
       }
 
       return await GetLocalSettingsAsync(uid);
     }
 
-    private async Task SaveSettingsForUserAsync(string? uid, UserSettings settings, object? changes = null)
+    private async Task SaveSettingsForUserAsync(string? uid, UserSettings settings, string editedField)
     {
+      HashSet<string>? pendingFields = null;
+
+      if (!string.IsNullOrEmpty(uid))
+      {
+        pendingFields = await GetPendingFieldsAsync(uid);
+        pendingFields.Remove(editedField);
+        if (await ResolvePendingLocalSettingsAsync(uid, pendingFields) is { } localSettings)
+        {
+          settings = ApplyPendingFields(settings, localSettings, pendingFields);
+        }
+      }
+
       await SyncToLocalStorage(uid, settings);
 
       if (!string.IsNullOrEmpty(uid))
       {
-        try
-        {
-          await _firebase.SetUserSettingsAsync(uid, changes ?? settings, TimeSpan.FromSeconds(10));
-          if (uid == await GetUserIdAsync()) SetSyncError(null);
-        }
-        catch (Exception ex) when (ex is JSException or OperationCanceledException)
-        {
-          _logger.LogWarning("Settings were saved on this device but not synced: {Message}", ex.Message);
-          if (uid == await GetUserIdAsync())
-            SetSyncError("Preferences saved on this device. Cloud sync failed; try changing the preference again when connected.");
-        }
+        pendingFields!.Add(editedField);
+        await SavePendingFieldsAsync(uid, pendingFields);
+        await TryFlushPendingAsync(uid, settings, pendingFields);
       }
 
       if (uid == await GetUserIdAsync())
@@ -131,19 +228,44 @@ namespace MyTransportAppWASM.Core.Auth
       }
     }
 
+    private async Task TryFlushPendingAsync(string uid, UserSettings settings, HashSet<string> pendingFields)
+    {
+      if (pendingFields.Count == 0) return;
+
+      try
+      {
+        if (!string.Equals(uid, await GetUserIdAsync(), StringComparison.Ordinal)) return;
+
+        var patch = BuildPatch(settings, pendingFields);
+        await _firebase.SetUserSettingsAsync(uid, patch, TimeSpan.FromSeconds(10));
+        await SavePendingFieldsAsync(uid, []);
+        await DetachOnlineListenerAsync();
+        if (uid == await GetUserIdAsync()) SetSyncError(null);
+      }
+      catch (Exception ex) when (ex is JSException or OperationCanceledException)
+      {
+        _logger.LogWarning("Settings were saved on this device but not synced: {Message}", ex.Message);
+        if (uid == await GetUserIdAsync())
+        {
+          await EnsureOnlineListenerAsync();
+          SetSyncError(CloudWriteFailedError);
+        }
+      }
+    }
+
     public async Task UpdateThemeAsync(string theme)
     {
-      await UpdateSettingsAsync(settings => settings with { Theme = theme }, "theme", theme);
+      await UpdateSettingsAsync(settings => settings with { Theme = theme }, "theme");
     }
 
     public async Task UpdateLanguageAsync(string language)
     {
-      await UpdateSettingsAsync(settings => settings with { Language = language }, "language", language);
+      await UpdateSettingsAsync(settings => settings with { Language = language }, "language");
     }
 
     public async Task UpdateHasSeenWelcomeAsync(bool hasSeen)
     {
-      await UpdateSettingsAsync(settings => settings with { HasSeenWelcome = hasSeen }, "hasSeenWelcome", hasSeen);
+      await UpdateSettingsAsync(settings => settings with { HasSeenWelcome = hasSeen }, "hasSeenWelcome");
     }
 
     public async Task UpdateFavoriteRoutesAsync(IReadOnlyList<FavoriteRoute> favoriteRoutes)
@@ -152,8 +274,7 @@ namespace MyTransportAppWASM.Core.Auth
       var normalized = NormalizeFavoriteRoutes(favoriteRoutes);
       await UpdateSettingsAsync(
           settings => settings with { FavoriteRoutes = normalized },
-          "favoriteRoutes",
-          normalized);
+          "favoriteRoutes");
     }
 
     private static List<FavoriteRoute> NormalizeFavoriteRoutes(IReadOnlyList<FavoriteRoute> favoriteRoutes)
@@ -201,7 +322,64 @@ namespace MyTransportAppWASM.Core.Auth
           _ => "TRANSIT"
         };
 
-    private async Task UpdateSettingsAsync(Func<UserSettings, UserSettings> update, string field, object value)
+    private static List<FavoriteRoute>? CloneFavoriteRoutes(List<FavoriteRoute>? routes) =>
+        routes?.Select(route => route with { }).ToList();
+
+    private static UserSettings CloneSettings(UserSettings settings) =>
+        settings with
+        {
+          DefaultLocation = settings.DefaultLocation is { } location ? location with { } : null,
+          FavoriteRoutes = CloneFavoriteRoutes(settings.FavoriteRoutes)
+        };
+
+    private async Task<UserSettings?> ResolvePendingLocalSettingsAsync(string uid, HashSet<string> pendingFields)
+    {
+      if (pendingFields.Count == 0) return null;
+
+      var localSettings = await TryReadStoredLocalSettingsAsync(uid);
+      if (localSettings is null)
+      {
+        pendingFields.Clear();
+        return null;
+      }
+
+      pendingFields.RemoveWhere(field =>
+          !SyncFields.TryGetValue(field, out var descriptor) || !descriptor.HasValue(localSettings));
+      return pendingFields.Count > 0 ? localSettings : null;
+    }
+
+    private static UserSettings ApplyPendingFields(
+        UserSettings target,
+        UserSettings source,
+        IEnumerable<string> pendingFields)
+    {
+      var merged = CloneSettings(target);
+      foreach (var field in pendingFields)
+      {
+        if (SyncFields.TryGetValue(field, out var descriptor))
+        {
+          merged = descriptor.ApplyFrom(merged, source);
+        }
+      }
+
+      return merged;
+    }
+
+    private static Dictionary<string, object?> BuildPatch(UserSettings settings, IEnumerable<string> fields)
+    {
+      var patch = new Dictionary<string, object?>(StringComparer.Ordinal);
+      foreach (var field in fields)
+      {
+        if (SyncFields.TryGetValue(field, out var descriptor))
+        {
+          patch[field] = descriptor.ReadPatchValue(settings);
+        }
+      }
+
+      return patch;
+    }
+
+    private async Task UpdateSettingsAsync(Func<UserSettings, UserSettings> update, string field)
     {
       ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
       var requestedUid = await GetUserIdAsync();
@@ -210,9 +388,9 @@ namespace MyTransportAppWASM.Core.Auth
       {
         var (uid, settings) = await LoadCurrentSettingsAsync();
         if (uid != requestedUid) return;
-        // Only merge the edited field, so a failed read or another device's changes
+        // Only merge edited/pending fields, so a failed read or another device's changes
         // cannot cause unrelated cloud preferences to be overwritten.
-        await SaveSettingsForUserAsync(uid, update(settings), new Dictionary<string, object> { [field] = value });
+        await SaveSettingsForUserAsync(uid, update(settings), field);
       }
       finally
       {
@@ -223,20 +401,70 @@ namespace MyTransportAppWASM.Core.Auth
     private static string StorageKey(string? uid) =>
         uid is null ? "preferences:guest" : $"preferences:user:{uid}";
 
-    private async Task<UserSettings> GetLocalSettingsAsync(string? uid)
+    private static string PendingStorageKey(string uid) =>
+        $"preferences:pending:user:{uid}";
+
+    private async Task<HashSet<string>> GetPendingFieldsAsync(string uid)
     {
-      var json = await _localStorage.GetStringAsync(StorageKey(uid));
-      if (!string.IsNullOrEmpty(json))
+      var json = await _localStorage.GetStringAsync(PendingStorageKey(uid));
+      var pending = new HashSet<string>(StringComparer.Ordinal);
+      if (string.IsNullOrEmpty(json)) return pending;
+
+      try
       {
-        try
+        var parsed = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.ListString);
+        if (parsed is not null)
         {
-          return JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.UserSettings) ?? new UserSettings();
-        }
-        catch (JsonException)
-        {
-          // Ignore a corrupt local cache; cloud settings remain the source of truth.
+          foreach (var field in parsed)
+          {
+            if (SyncFields.ContainsKey(field))
+            {
+              pending.Add(field);
+            }
+          }
         }
       }
+      catch (JsonException)
+      {
+        // Ignore a corrupt pending list; future writes will re-establish pending state.
+      }
+
+      return pending;
+    }
+
+    private async Task SavePendingFieldsAsync(string uid, HashSet<string> pendingFields)
+    {
+      if (pendingFields.Count == 0)
+      {
+        await _localStorage.RemoveAsync(PendingStorageKey(uid));
+        return;
+      }
+
+      await _localStorage.SetStringAsync(
+          PendingStorageKey(uid),
+          JsonSerializer.Serialize(pendingFields.ToList(), AppJsonSerializerContext.Default.ListString));
+    }
+
+    private async Task<UserSettings?> TryReadStoredLocalSettingsAsync(string? uid)
+    {
+      var json = await _localStorage.GetStringAsync(StorageKey(uid));
+      if (string.IsNullOrEmpty(json)) return null;
+
+      try
+      {
+        return JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.UserSettings);
+      }
+      catch (JsonException)
+      {
+        // Ignore a corrupt local cache; cloud settings remain the source of truth.
+        return null;
+      }
+    }
+
+    private async Task<UserSettings> GetLocalSettingsAsync(string? uid)
+    {
+      if (await TryReadStoredLocalSettingsAsync(uid) is { } stored)
+        return stored;
 
       if (uid is not null) return new UserSettings();
 
@@ -256,13 +484,50 @@ namespace MyTransportAppWASM.Core.Auth
           JsonSerializer.Serialize(settings, AppJsonSerializerContext.Default.UserSettings));
     }
 
+    private async Task EnsureOnlineListenerAsync()
+    {
+      if (_onlineListenerAttached || Volatile.Read(ref _disposed) != 0) return;
+      try
+      {
+        _onlineDotNetRef ??= DotNetObjectReference.Create(this);
+        var module = await _connectivityModule.GetAsync();
+        await module.InvokeVoidAsync("onOnline", _onlineDotNetRef);
+        _onlineListenerAttached = true;
+      }
+      catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
+      {
+      }
+    }
+
+    private async Task DetachOnlineListenerAsync()
+    {
+      if (!_onlineListenerAttached) return;
+      _onlineListenerAttached = false;
+      try
+      {
+        if (_connectivityModule.LoadedModule is not { } module) return;
+        await module.InvokeVoidAsync("disposeOnlineListener");
+      }
+      catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
+      {
+      }
+    }
+
     private void HandleAuthStateChanged(AuthSessionState state)
     {
       if (Volatile.Read(ref _disposed) != 0) return;
-      _ = InvalidateCacheAsync();
+      _ = RunSerializedBackgroundAsync(InvalidateCacheCoreAsync);
     }
 
-    private async Task InvalidateCacheAsync()
+    private async Task InvalidateCacheCoreAsync()
+    {
+      _cachedSettings = null;
+      _cachedUserId = null;
+      await DetachOnlineListenerAsync();
+      SetSyncError(null);
+    }
+
+    private async Task RunSerializedBackgroundAsync(Func<Task> action)
     {
       if (Volatile.Read(ref _disposed) != 0) return;
       var lockAcquired = false;
@@ -271,9 +536,7 @@ namespace MyTransportAppWASM.Core.Auth
         await _settingsLock.WaitAsync(_disposeCts.Token);
         lockAcquired = true;
         if (Volatile.Read(ref _disposed) != 0) return;
-        _cachedSettings = null;
-        _cachedUserId = null;
-        SetSyncError(null);
+        await action();
       }
       catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
       {
@@ -284,6 +547,24 @@ namespace MyTransportAppWASM.Core.Auth
         {
           ReleaseLockSafely();
         }
+      }
+    }
+
+    private async Task DisposeConnectivityAsync(bool detachListener)
+    {
+      try
+      {
+        if (detachListener && _connectivityModule.LoadedModule is { } module)
+        {
+          await module.InvokeVoidAsync("disposeOnlineListener");
+        }
+      }
+      catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
+      {
+      }
+      finally
+      {
+        await _connectivityModule.DisposeAsync();
       }
     }
 
@@ -310,6 +591,15 @@ namespace MyTransportAppWASM.Core.Auth
     {
       if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
       _authSession.StateChanged -= HandleAuthStateChanged;
+      var detachListener = _onlineListenerAttached;
+      _onlineListenerAttached = false;
+      if (detachListener || _connectivityModule.LoadedModule is not null)
+      {
+        _ = DisposeConnectivityAsync(detachListener);
+      }
+
+      _onlineDotNetRef?.Dispose();
+      _onlineDotNetRef = null;
       _disposeCts.Cancel();
       _disposeCts.Dispose();
       _settingsLock.Dispose();

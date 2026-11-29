@@ -2101,7 +2101,7 @@ test("route polylines render repeated directional chevrons on non-walking segmen
   assert.equal(capturedTransitActiveOpts.icons, undefined);
   assert.equal(capturedTransitInactiveOpts.icons, undefined);
 
-  // Two overlay arrow polylines are created: inactive route 1 (hidden, zIndex 15) and active route 0 (visible, zIndex 120).
+  // Two overlay arrow polylines are created: inactive route 1 (zIndex 15) and active route 0 (zIndex 120).
   const arrowOverlays = createdPolylines.filter(
     (p) => p.opts.strokeOpacity === 0 && p.opts.clickable === false,
   );
@@ -2110,8 +2110,9 @@ test("route polylines render repeated directional chevrons on non-walking segmen
   const activeOverlay = arrowOverlays[1];
 
   assert.equal(inactiveOverlay.opts.zIndex, 15);
-  assert.equal(inactiveOverlay.opts.icons.length, 0);
-  assert.equal(inactiveOverlay.opts.map, null);
+  assert.equal(inactiveOverlay.opts.icons.length, 1);
+  assert.equal(inactiveOverlay.opts.icons[0].repeat, "48px");
+  assert.ok(inactiveOverlay.opts.map);
 
   assert.equal(activeOverlay.opts.zIndex, 120);
   assert.equal(activeOverlay.opts.icons.length, 1);
@@ -2122,6 +2123,10 @@ test("route polylines render repeated directional chevrons on non-walking segmen
     "M -2.5,1.8 L 0,-2.2 L 2.5,1.8 L 0,0.4 Z",
   );
   assert.ok(activeOverlay.opts.map);
+  assert.ok(
+    inactiveOverlay.opts.icons[0].icon.scale <
+      activeOverlay.opts.icons[0].icon.scale,
+  );
 
   // Two contrasting outline casings are created (zIndex 95): only the active route casing is attached to the map.
   const casingOverlays = createdPolylines.filter(
@@ -2135,16 +2140,14 @@ test("route polylines render repeated directional chevrons on non-walking segmen
   assert.equal(activeCasing.opts.strokeWeight, 14);
   assert.equal(capturedTransitActiveOpts.strokeWeight, 8);
   assert.equal(capturedTransitInactiveOpts.strokeWeight, 4);
-  assert.equal(capturedTransitInactiveOpts.strokeOpacity, 0.35);
+  assert.equal(capturedTransitInactiveOpts.strokeOpacity, 0.65);
 
-  // Switching active route swaps arrow visibility, zIndex, and outline casing cleanly.
+  // Switching active route swaps arrow zIndex and outline casing cleanly while keeping unselected arrows visible.
   api.setActiveRoute(1);
   assert.equal(inactiveOverlay.opts.zIndex, 120);
   assert.equal(inactiveOverlay.opts.icons.length, 1);
-  assert.ok(inactiveOverlay.map);
   assert.equal(activeOverlay.opts.zIndex, 15);
-  assert.equal(activeOverlay.opts.icons.length, 0);
-  assert.equal(activeOverlay.map, null);
+  assert.equal(activeOverlay.opts.icons.length, 1);
   assert.ok(inactiveCasing.map);
   assert.equal(activeCasing.map, null);
 
@@ -2999,15 +3002,14 @@ test("drawMultipleRoutes keeps first option static until a Live Route Option is 
     dotNetHelper,
   );
 
-  // Initial draw highlights option 0 statically without starting animation and hides inactive arrows.
+  // Initial draw highlights option 0 statically without starting animation.
   assert.equal(scheduledFrames.size, 0);
   const arrowOverlays = createdPolylines.filter((p) => p.opts.strokeOpacity === 0 && p.opts.clickable === false);
   assert.equal(arrowOverlays.length, 2);
   const route1Arrow = arrowOverlays[0];
   const route0Arrow = arrowOverlays[1];
   assert.equal(route0Arrow.opts.icons[0].offset, "24px");
-  assert.equal(route1Arrow.opts.icons.length, 0);
-  assert.equal(route1Arrow.opts.map, null);
+  assert.equal(route1Arrow.opts.icons[0].offset, "24px");
 
   const runNextFrame = (ts) => {
     const first = scheduledFrames.entries().next();

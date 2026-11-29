@@ -261,6 +261,328 @@ public class UserSettingsServiceTests
     Assert.Equal("KL Sentral", reloaded.FavoriteRoutes[0].Origin);
   }
 
+  [Fact]
+  public async Task FailedFavoriteRouteSync_SurvivesReload_MergesWithCloud_AndFlushesWhenConnected()
+  {
+    var favorite = new FavoriteRoute
+    {
+      Id = "fav-kj",
+      Origin = "KL Sentral",
+      Destination = "KLCC",
+      TravelMode = "TRANSIT",
+      LineSummary = "KJ",
+      BoardingStop = "KL Sentral"
+    };
+
+    var storage = new Dictionary<string, string>();
+    var cloud = new Dictionary<string, UserSettings>
+    {
+      ["alice"] = new() { Theme = "light", Language = "ms-MY" }
+    };
+
+    // Session 1: Save favorite route while cloud write fails (e.g., offline or rejected).
+    await using (var session1 = new SettingsHarness(
+        uid: "alice",
+        failWrites: true,
+        sharedStorage: storage,
+        sharedCloud: cloud))
+    {
+      await session1.Settings.UpdateFavoriteRoutesAsync([favorite]);
+      Assert.NotNull(session1.Settings.SyncError);
+      Assert.Contains("sync automatically", session1.Settings.SyncError);
+      Assert.True(storage.ContainsKey("preferences:pending:user:alice"));
+      Assert.True(session1.Js.OnlineListenerAttached);
+    }
+
+    // Another device updates Theme in cloud while this device's favorite route is still pending.
+    cloud["alice"] = cloud["alice"] with { Theme = "dark" };
+
+    // Session 2 (reload while writes still fail): favorite route must survive reload AND adopt cloud Theme.
+    await using (var session2 = new SettingsHarness(
+        uid: "alice",
+        failWrites: true,
+        sharedStorage: storage,
+        sharedCloud: cloud))
+    {
+      var loaded = await session2.Settings.GetSettingsAsync();
+      Assert.Equal("dark", loaded.Theme);
+      Assert.Equal("ms-MY", loaded.Language);
+      Assert.Single(loaded.FavoriteRoutes!);
+      Assert.Equal("fav-kj", loaded.FavoriteRoutes![0].Id);
+      Assert.NotNull(session2.Settings.SyncError);
+      Assert.True(storage.ContainsKey("preferences:pending:user:alice"));
+    }
+
+    // Session 3 (reload once cloud writes succeed): pending field flushes and pending marker clears.
+    await using (var session3 = new SettingsHarness(
+        uid: "alice",
+        failWrites: false,
+        sharedStorage: storage,
+        sharedCloud: cloud))
+    {
+      var loaded = await session3.Settings.GetSettingsAsync();
+      Assert.Equal("dark", loaded.Theme);
+      Assert.Equal("ms-MY", loaded.Language);
+      Assert.Single(loaded.FavoriteRoutes!);
+      Assert.Equal("fav-kj", loaded.FavoriteRoutes![0].Id);
+      Assert.Null(session3.Settings.SyncError);
+      Assert.False(storage.ContainsKey("preferences:pending:user:alice"));
+      Assert.False(session3.Js.OnlineListenerAttached);
+
+      Assert.Single(session3.Js.WritePatches);
+      Assert.Equal(["favoriteRoutes"], session3.Js.WritePatches[0].Keys.ToArray());
+      Assert.Equal("dark", cloud["alice"].Theme);
+      Assert.Equal("ms-MY", cloud["alice"].Language);
+      Assert.Single(cloud["alice"].FavoriteRoutes!);
+      Assert.Equal("fav-kj", cloud["alice"].FavoriteRoutes![0].Id);
+    }
+  }
+
+  [Fact]
+  public async Task BrowserOnlineEvent_FlushesMultiplePendingFieldsInOneWrite_AndClearsSyncError()
+  {
+    var favorite = new FavoriteRoute
+    {
+      Id = "fav-400",
+      Origin = "Maluri",
+      Destination = "Bukit Bintang",
+      TravelMode = "TRANSIT",
+      LineSummary = "400"
+    };
+
+    await using var h = new SettingsHarness(
+        uid: "alice",
+        failWrites: true,
+        cloud: [("alice", new() { Theme = "light", Language = "en-US" })]);
+
+    await h.Settings.UpdateThemeAsync("dark");
+    await h.Settings.UpdateFavoriteRoutesAsync([favorite]);
+    Assert.NotNull(h.Settings.SyncError);
+    Assert.True(h.Js.OnlineListenerAttached);
+
+    // Another device updates Language while this device is offline.
+    h.Js.Cloud["alice"] = h.Js.Cloud["alice"] with { Language = "zh-CN" };
+    h.Js.FailWrites = false;
+
+    var syncCleared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    h.Settings.SyncStatusChanged += () =>
+    {
+      if (h.Settings.SyncError is null) syncCleared.TrySetResult();
+    };
+
+    h.Js.TriggerOnline();
+    await syncCleared.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+    Assert.Null(h.Settings.SyncError);
+    Assert.False(h.Js.OnlineListenerAttached);
+    Assert.False(h.Js.Storage.ContainsKey("preferences:pending:user:alice"));
+    Assert.Single(h.Js.WritePatches);
+    Assert.Equal(["favoriteRoutes", "theme"], h.Js.WritePatches[0].Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+
+    Assert.Equal("dark", h.Js.Cloud["alice"].Theme);
+    Assert.Equal("zh-CN", h.Js.Cloud["alice"].Language);
+    Assert.Single(h.Js.Cloud["alice"].FavoriteRoutes!);
+
+    var current = await h.Settings.GetSettingsAsync();
+    Assert.Equal("dark", current.Theme);
+    Assert.Equal("zh-CN", current.Language);
+    Assert.Single(current.FavoriteRoutes!);
+  }
+
+  [Fact]
+  public async Task PendingChanges_StayIsolatedAcrossSignOut_AndSyncOnNextSignIn()
+  {
+    var favorite = new FavoriteRoute
+    {
+      Id = "fav-alice",
+      Origin = "Titiwangsa",
+      Destination = "Miharja",
+      TravelMode = "TRANSIT",
+      LineSummary = "AGL"
+    };
+
+    await using var h = new SettingsHarness(
+        uid: "alice",
+        failWrites: true,
+        cloud: [("alice", new() { Theme = "light" }), ("bob", new() { Theme = "dark" })]);
+
+    await h.Settings.UpdateFavoriteRoutesAsync([favorite]);
+    Assert.True(h.Js.Storage.ContainsKey("preferences:pending:user:alice"));
+    Assert.True(h.Js.OnlineListenerAttached);
+
+    // Sign out -> guest does not see Alice's favorite route and listener detaches.
+    h.SetUser(null);
+    var guest = await h.Settings.GetSettingsAsync();
+    Assert.Null(guest.FavoriteRoutes);
+    Assert.False(h.Js.OnlineListenerAttached);
+
+    // Bob signs in -> Bob does not see Alice's pending changes and writes nothing.
+    h.Js.FailWrites = false;
+    h.SetUser("bob");
+    var bob = await h.Settings.GetSettingsAsync();
+    Assert.Null(bob.FavoriteRoutes);
+    Assert.Empty(h.Js.Writes);
+
+    // Alice signs back in -> Alice's pending favorite route flushes automatically.
+    h.SetUser("alice");
+    var alice = await h.Settings.GetSettingsAsync();
+    Assert.Single(alice.FavoriteRoutes!);
+    Assert.Equal("fav-alice", alice.FavoriteRoutes![0].Id);
+    Assert.Single(h.Js.Cloud["alice"].FavoriteRoutes!);
+    Assert.False(h.Js.Storage.ContainsKey("preferences:pending:user:alice"));
+    Assert.Null(h.Settings.SyncError);
+  }
+
+  [Fact]
+  public async Task NewAccountWithPendingOfflineWrite_CreatesCloudDocOnReload()
+  {
+    var favorite = new FavoriteRoute
+    {
+      Id = "fav-first",
+      Origin = "Taman Melati",
+      Destination = "Taman Miharja",
+      TravelMode = "TRANSIT",
+      LineSummary = "KJL → AGL"
+    };
+
+    var storage = new Dictionary<string, string>();
+    var cloud = new Dictionary<string, UserSettings>();
+
+    await using (var offlineSession = new SettingsHarness(
+        uid: "alice",
+        failReads: true,
+        failWrites: true,
+        sharedStorage: storage,
+        sharedCloud: cloud))
+    {
+      await offlineSession.Settings.UpdateFavoriteRoutesAsync([favorite]);
+      Assert.NotNull(offlineSession.Settings.SyncError);
+    }
+
+    await using (var onlineSession = new SettingsHarness(
+        uid: "alice",
+        failReads: false,
+        failWrites: false,
+        sharedStorage: storage,
+        sharedCloud: cloud))
+    {
+      var loaded = await onlineSession.Settings.GetSettingsAsync();
+      Assert.Single(loaded.FavoriteRoutes!);
+      Assert.Equal("fav-first", loaded.FavoriteRoutes![0].Id);
+      Assert.Null(onlineSession.Settings.SyncError);
+      Assert.True(cloud.ContainsKey("alice"));
+      Assert.Single(cloud["alice"].FavoriteRoutes!);
+      Assert.False(storage.ContainsKey("preferences:pending:user:alice"));
+    }
+  }
+
+  [Fact]
+  public async Task SecondTabSave_PreservesOtherTabsPendingLocalChange()
+  {
+    var favorite = new FavoriteRoute
+    {
+      Id = "fav-tab-b",
+      Origin = "KL Sentral",
+      Destination = "KLCC",
+      TravelMode = "TRANSIT",
+      LineSummary = "KJ"
+    };
+
+    var storage = new Dictionary<string, string>();
+    var cloud = new Dictionary<string, UserSettings>
+    {
+      ["alice"] = new() { Theme = "light", Language = "en-US" }
+    };
+
+    await using var tabA = new SettingsHarness(
+        uid: "alice",
+        failWrites: false,
+        sharedStorage: storage,
+        sharedCloud: cloud);
+    await using var tabB = new SettingsHarness(
+        uid: "alice",
+        failWrites: false,
+        sharedStorage: storage,
+        sharedCloud: cloud);
+
+    // Both tabs warm their in-memory caches with the initial cloud settings.
+    Assert.Equal("light", (await tabA.Settings.GetSettingsAsync()).Theme);
+    Assert.Equal("light", (await tabB.Settings.GetSettingsAsync()).Theme);
+
+    // Tab A edits Theme while offline / write fails -> saved locally + marked pending.
+    tabA.Js.FailWrites = true;
+    await tabA.Settings.UpdateThemeAsync("dark");
+    Assert.True(storage.ContainsKey("preferences:pending:user:alice"));
+
+    // Tab B (holding stale Theme = "light" in memory) saves a favorite route once connected.
+    await tabB.Settings.UpdateFavoriteRoutesAsync([favorite]);
+
+    Assert.Equal("dark", cloud["alice"].Theme);
+    Assert.Single(cloud["alice"].FavoriteRoutes!);
+    Assert.Equal("fav-tab-b", cloud["alice"].FavoriteRoutes![0].Id);
+    Assert.False(storage.ContainsKey("preferences:pending:user:alice"));
+    Assert.Equal("dark", (await tabB.Settings.GetSettingsAsync()).Theme);
+  }
+
+  [Fact]
+  public async Task MissingOrCorruptLocalCache_WithPendingMarker_DoesNotWipeCloudPreferences()
+  {
+    var cloudFavorite = new FavoriteRoute
+    {
+      Id = "fav-cloud",
+      Origin = "Pasar Seni",
+      Destination = "KLCC",
+      TravelMode = "TRANSIT",
+      LineSummary = "KJ"
+    };
+
+    // Case 1: Corrupt local settings JSON with an orphaned pending marker.
+    var corruptStorage = new Dictionary<string, string>
+    {
+      ["preferences:user:alice"] = "{not-valid-json",
+      ["preferences:pending:user:alice"] = """["favoriteRoutes"]"""
+    };
+    var cloud = new Dictionary<string, UserSettings>
+    {
+      ["alice"] = new() { Theme = "dark", FavoriteRoutes = [cloudFavorite] }
+    };
+
+    await using (var h = new SettingsHarness(
+        uid: "alice",
+        sharedStorage: corruptStorage,
+        sharedCloud: cloud))
+    {
+      var loaded = await h.Settings.GetSettingsAsync();
+      Assert.Single(loaded.FavoriteRoutes!);
+      Assert.Equal("fav-cloud", loaded.FavoriteRoutes![0].Id);
+      Assert.Empty(h.Js.Writes);
+      Assert.Single(cloud["alice"].FavoriteRoutes!);
+      Assert.False(corruptStorage.ContainsKey("preferences:pending:user:alice"));
+      Assert.Null(h.Settings.SyncError);
+    }
+
+    // Case 2: Valid local JSON missing the pending field (e.g. quota failure skipped settings write).
+    var partialStorage = new Dictionary<string, string>
+    {
+      ["preferences:user:alice"] = """{"theme":"light"}""",
+      ["preferences:pending:user:alice"] = """["favoriteRoutes"]"""
+    };
+
+    await using (var h = new SettingsHarness(
+        uid: "alice",
+        sharedStorage: partialStorage,
+        sharedCloud: cloud))
+    {
+      var loaded = await h.Settings.GetSettingsAsync();
+      Assert.Single(loaded.FavoriteRoutes!);
+      Assert.Equal("fav-cloud", loaded.FavoriteRoutes![0].Id);
+      Assert.Empty(h.Js.Writes);
+      Assert.Single(cloud["alice"].FavoriteRoutes!);
+      Assert.False(partialStorage.ContainsKey("preferences:pending:user:alice"));
+      Assert.Null(h.Settings.SyncError);
+    }
+  }
+
   private sealed class SettingsHarness : IAsyncDisposable
   {
     private readonly FirebaseClientService _firebase;
@@ -273,14 +595,16 @@ public class UserSettingsServiceTests
         bool failReads = false,
         bool failWrites = false,
         bool startUser = true,
-        (string Uid, UserSettings Value)[]? cloud = null)
+        (string Uid, UserSettings Value)[]? cloud = null,
+        Dictionary<string, string>? sharedStorage = null,
+        Dictionary<string, UserSettings>? sharedCloud = null)
     {
-      Js = new SettingsJsRuntime { FailReads = failReads, FailWrites = failWrites };
+      Js = new SettingsJsRuntime(sharedStorage, sharedCloud) { FailReads = failReads, FailWrites = failWrites };
       foreach (var (k, v) in cloud ?? []) Js.Cloud[k] = v;
       _firebase = new FirebaseClientService(Js);
       _auth = new FirebaseAuthSessionService(_firebase);
       if (startUser) SetUser(uid);
-      Settings = new UserSettingsService(new BrowserStorageService(Js), _auth, _firebase);
+      Settings = new UserSettingsService(new BrowserStorageService(Js), _auth, _firebase, Js);
     }
 
     public void SetUser(string? uid) =>
@@ -309,13 +633,27 @@ public class UserSettingsServiceTests
 
   private sealed class SettingsJsRuntime : IJSRuntime
   {
-    public Dictionary<string, string> Storage { get; } = new();
+    private DotNetObjectReference<UserSettingsService>? _onlineRef;
+
+    public SettingsJsRuntime(
+        Dictionary<string, string>? storage = null,
+        Dictionary<string, UserSettings>? cloud = null)
+    {
+      Storage = storage ?? new Dictionary<string, string>();
+      Cloud = cloud ?? new Dictionary<string, UserSettings>();
+    }
+
+    public Dictionary<string, string> Storage { get; }
     public List<string> StorageReads { get; } = new();
-    public Dictionary<string, UserSettings> Cloud { get; } = new();
+    public Dictionary<string, UserSettings> Cloud { get; }
     public List<string> Writes { get; } = new();
+    public List<Dictionary<string, object?>> WritePatches { get; } = new();
+    public bool OnlineListenerAttached => _onlineRef is not null;
     public bool FailReads { get; set; }
     public bool FailWrites { get; set; }
     public Func<string, Task>? BeforeRead { get; set; }
+
+    public void TriggerOnline() => _onlineRef?.Value.OnBrowserOnline();
 
     public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
         InvokeAsync<TValue>(identifier, CancellationToken.None, args);
@@ -340,6 +678,9 @@ public class UserSettingsServiceTests
         case "localStorage.setItem":
           Storage[key] = Assert.IsType<string>(args[1]);
           break;
+        case "localStorage.removeItem":
+          Storage.Remove(key);
+          break;
         default:
           throw new InvalidOperationException(identifier);
       }
@@ -356,7 +697,25 @@ public class UserSettingsServiceTests
         if (modulePath is "./js/firebase-config.js" or "./js/firebase-auth.js")
           return default!;
 
+        if (modulePath == "./js/browser-connectivity.js")
+        {
+          if (identifier == "onOnline")
+          {
+            owner._onlineRef = Assert.IsType<DotNetObjectReference<UserSettingsService>>(args![0]);
+            return default!;
+          }
+
+          if (identifier == "disposeOnlineListener")
+          {
+            owner._onlineRef = null;
+            return default!;
+          }
+
+          throw new InvalidOperationException(identifier);
+        }
+
         Assert.Equal("./js/firebase-firestore.js", modulePath);
+
         var key = Assert.IsType<string>(args![0]);
         object? result = null;
         switch (identifier)
@@ -386,17 +745,18 @@ public class UserSettingsServiceTests
             }
             else
             {
-              var patch = Assert.IsType<Dictionary<string, object>>(args[1]);
+              var patch = Assert.IsType<Dictionary<string, object?>>(args[1]);
+              owner.WritePatches.Add(new Dictionary<string, object?>(patch, StringComparer.Ordinal));
               var saved = owner.Cloud.GetValueOrDefault(key) ?? new UserSettings();
               foreach (var (field, fieldValue) in patch)
               {
                 saved = field switch
                 {
-                  "theme" => saved with { Theme = (string)fieldValue },
-                  "language" => saved with { Language = (string)fieldValue },
-                  "hasSeenWelcome" => saved with { HasSeenWelcome = (bool)fieldValue },
-                  "defaultLocation" => saved with { DefaultLocation = (UserLocation)fieldValue },
-                  "favoriteRoutes" => saved with { FavoriteRoutes = ((IReadOnlyList<FavoriteRoute>)fieldValue).Select(r => r with { }).ToList() },
+                  "theme" => saved with { Theme = (string?)fieldValue },
+                  "language" => saved with { Language = (string?)fieldValue },
+                  "hasSeenWelcome" => saved with { HasSeenWelcome = (bool?)fieldValue },
+                  "defaultLocation" => saved with { DefaultLocation = (UserLocation?)fieldValue },
+                  "favoriteRoutes" => saved with { FavoriteRoutes = ((IReadOnlyList<FavoriteRoute>?)fieldValue)?.Select(r => r with { }).ToList() },
                   _ => throw new InvalidOperationException(field)
                 };
               }

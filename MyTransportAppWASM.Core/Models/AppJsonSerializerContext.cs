@@ -8,6 +8,7 @@ namespace MyTransportAppWASM.Core.Models
       DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
   [JsonSerializable(typeof(UserSettings))]
   [JsonSerializable(typeof(Dictionary<string, string>))]
+  [JsonSerializable(typeof(List<string>))]
   internal partial class AppJsonSerializerContext : JsonSerializerContext
   {
   }

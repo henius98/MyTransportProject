@@ -18,7 +18,7 @@
       @foreach (var favorite in FavoriteRoutes)
       {
         var lines = FavoriteRouteHelper.SplitLineSummary(favorite.LineSummary);
-        <div @key="favorite.Id" class="favorite-route-card card mb-2 shadow-sm">
+        <div @key="favorite.Id" class="favorite-route-card mb-2">
           <button type="button"
                   class="favorite-route-card__select"
                   @onclick="() => OnSelectFavorite.InvokeAsync(favorite)">
