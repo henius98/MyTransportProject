@@ -251,6 +251,7 @@ let currentActiveRouteId = -1;
 let isRouteSelectionAnimated = false;
 let staticRouteLayer = null;
 let staticRoutePolylines = [];
+let staticRouteEndpointMarkers = [];
 let staticRouteSeq = 0;
 let hasStaticRouteOverlay = false;
 let activeStaticStopFeature = null;
@@ -271,6 +272,11 @@ const DIRECTION_BASE_REPEAT_PX = 48;
 const DIRECTION_ANIMATION_INTERVAL_MS = 45;
 const DIRECTION_OFFSET_STEP_PX = 1.5;
 const DIRECTION_BREATH_STEP_RAD = 0.1;
+const ACTIVE_ROUTE_MIN_STROKE_WEIGHT = 8;
+const ACTIVE_ROUTE_CASING_EXTRA_WEIGHT = 6;
+const INACTIVE_ROUTE_STROKE_WEIGHT = 4;
+const INACTIVE_ROUTE_STROKE_OPACITY = 0.65;
+const INACTIVE_WALK_ICON_OPACITY = 0.5;
 
 function isReducedMotionPreferred() {
   if (cachedReducedMotion !== null) return cachedReducedMotion;
@@ -465,6 +471,35 @@ function extractPolylinePath(polyline) {
   return path;
 }
 
+function buildActiveRouteCasingOptions(coreStrokeWeight) {
+  const isDark = currentColorScheme !== "LIGHT";
+  const effectiveWeight = Math.max(
+    coreStrokeWeight || ACTIVE_ROUTE_MIN_STROKE_WEIGHT,
+    ACTIVE_ROUTE_MIN_STROKE_WEIGHT,
+  );
+  return {
+    strokeColor: isDark ? "#FAF7F2" : "#1E1E1C",
+    strokeOpacity: isDark ? 0.92 : 0.88,
+    strokeWeight: effectiveWeight + ACTIVE_ROUTE_CASING_EXTRA_WEIGHT,
+    clickable: false,
+    zIndex: 95,
+  };
+}
+
+function createActiveRouteCasingPolyline(
+  Polyline,
+  path,
+  isActive,
+  coreStrokeWeight,
+) {
+  if (!path) return null;
+  return new Polyline({
+    path,
+    map: isActive ? map : null,
+    ...buildActiveRouteCasingOptions(coreStrokeWeight),
+  });
+}
+
 function createDirectionArrowPolyline(
   Polyline,
   path,
@@ -488,6 +523,25 @@ function createDirectionArrowPolyline(
   return arrowPolyline;
 }
 
+function createRouteArrowOverlay(Polyline, path, isActive, isAnimated) {
+  const activeArrowOpts = {
+    zIndex: 120,
+    icons: buildRouteDirectionIconSequences(true, isAnimated),
+  };
+  const inactiveArrowOpts = {
+    zIndex: 15,
+    icons: buildRouteDirectionIconSequences(false, false),
+  };
+  const arrowPolyline = createDirectionArrowPolyline(
+    Polyline,
+    path,
+    isActive,
+    isActive ? 120 : 15,
+    isAnimated,
+  );
+  return { arrowPolyline, activeArrowOpts, inactiveArrowOpts };
+}
+
 function attachRouteDirectionArrows(
   Polyline,
   polyline,
@@ -500,23 +554,14 @@ function attachRouteDirectionArrows(
   const shouldAnimate = isActive && isAnimated;
   const segmentPath = extractPolylinePath(polyline);
   if (segmentPath) {
-    const activeArrowOpts = {
-      zIndex: 120,
-      icons: buildRouteDirectionIconSequences(true, isAnimated),
-    };
-    const inactiveArrowOpts = {
-      zIndex: 15,
-      icons: buildRouteDirectionIconSequences(false, false),
-    };
-    const arrowPolyline = createDirectionArrowPolyline(
+    const arrowInfo = createRouteArrowOverlay(
       Polyline,
       segmentPath,
       isActive,
-      isActive ? 120 : 15,
-      shouldAnimate,
+      isAnimated,
     );
-    routePolylines.push(arrowPolyline);
-    return { arrowPolyline, activeArrowOpts, inactiveArrowOpts };
+    routePolylines.push(arrowInfo.arrowPolyline);
+    return arrowInfo;
   }
 
   if (activeOpts) {
@@ -590,6 +635,8 @@ export function clearStaticRoute(preserveVehicleSelection = false) {
     p.setMap(null);
   });
   staticRoutePolylines = [];
+  staticRouteEndpointMarkers.forEach(removeAdvancedMarker);
+  staticRouteEndpointMarkers = [];
   syncRouteArrowAnimationTimer();
   if (staticRouteLayer) {
     const features = [];
@@ -613,14 +660,230 @@ function getStaticStopPosition(feature, fallbackLatLng) {
   return position;
 }
 
+function toggleStaticStopInfoWindow(feature, fallbackLatLng) {
+  if (!feature) return;
+  if (currentInfoWindowAnchor === feature) {
+    infoWindow?.close();
+    currentInfoWindowAnchor = null;
+    activeStaticStopFeature = null;
+    return;
+  }
+
+  const position = getStaticStopPosition(feature, fallbackLatLng);
+  if (infoWindow && position) {
+    if (
+      currentInfoWindowAnchor &&
+      currentInfoWindowAnchor !== activeStaticStopFeature
+    ) {
+      infoWindow.close();
+    }
+    infoWindow.setContent(buildStopInfoContent(feature));
+    infoWindow.setPosition?.(position);
+    infoWindow.open({ map });
+    currentInfoWindowAnchor = feature;
+    activeStaticStopFeature = feature;
+  }
+}
+
+const STATIC_STOP_SNAP_METERS = 150;
+const STATIC_STOP_TAIL_SNAP_METERS = 5000;
+const STATIC_STOP_TAIL_SNAP_RATIO = 0.15;
+const STATIC_ENDPOINT_MERGE_METERS = 100;
+const ROUTE_ENDPOINT_MERGE_METERS = 20;
+
+function computePathSpanMeters(path) {
+  if (!Array.isArray(path) || path.length < 2) return 0;
+  const anchor = path[0];
+  let maxDist = 0;
+  for (let i = 1; i < path.length; i++) {
+    const dist = distanceMeters(anchor, path[i]);
+    if (dist > maxDist) maxDist = dist;
+  }
+  return maxDist;
+}
+
+function extractMultiLineTerminals(paths) {
+  const vertices = new Map();
+  const record = (pos) => {
+    const key = `${pos.lat.toFixed(5)},${pos.lng.toFixed(5)}`;
+    let entry = vertices.get(key);
+    if (!entry) {
+      entry = { position: pos, degree: 0 };
+      vertices.set(key, entry);
+    }
+    entry.degree++;
+  };
+
+  for (const path of paths) {
+    if (path.length < 2) continue;
+    record(path[0]);
+    record(path[path.length - 1]);
+  }
+
+  const allVertices = [...vertices.values()];
+  if (allVertices.length === 0) return [];
+
+  let terminals = allVertices.filter((v) => v.degree === 1);
+  let routeSpanMeters = 0;
+  if (terminals.length > 0) {
+    const anchor = terminals[0];
+    let farthest = null;
+    for (const v of allVertices) {
+      if (v === anchor) continue;
+      const dist = distanceMeters(anchor.position, v.position);
+      if (dist > routeSpanMeters) {
+        routeSpanMeters = dist;
+        farthest = v;
+      }
+    }
+    // Express or skip-stop chords can raise one terminus above degree 1; recover it by max distance.
+    if (
+      terminals.length === 1 &&
+      farthest &&
+      routeSpanMeters > STATIC_ENDPOINT_MERGE_METERS
+    ) {
+      terminals.push(farthest);
+    }
+  } else {
+    let bestPair = null;
+    for (let i = 0; i < allVertices.length; i++) {
+      for (let j = i + 1; j < allVertices.length; j++) {
+        const dist = distanceMeters(
+          allVertices[i].position,
+          allVertices[j].position,
+        );
+        if (dist > routeSpanMeters) {
+          routeSpanMeters = dist;
+          bestPair = [allVertices[i], allVertices[j]];
+        }
+      }
+    }
+    terminals =
+      bestPair && routeSpanMeters > STATIC_ENDPOINT_MERGE_METERS
+        ? bestPair
+        : [allVertices[0]];
+  }
+
+  // MultiLineString station-to-station graphs represent undirected bidirectional lines.
+  return terminals.map((v) => ({
+    position: v.position,
+    routeSpanMeters,
+    isStart: true,
+    isEnd: true,
+  }));
+}
+
+function findNearestStop(position, stopEntries, maxDistMeters) {
+  let bestStop = null;
+  let bestDist = maxDistMeters;
+  for (const stop of stopEntries) {
+    const dist = distanceMeters(position, stop.position);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      bestStop = stop;
+    }
+  }
+  return bestStop ? { stop: bestStop, dist: bestDist } : null;
+}
+
+function resolveStaticRouteEndpoints(
+  routeFeatureInfos,
+  stopEntries,
+  distinctRouteIdCount,
+) {
+  // Skip endpoint flags on multi-route overviews ("All routes") to avoid map clutter.
+  if (distinctRouteIdCount > 1) return [];
+
+  const candidates = [];
+  for (const info of routeFeatureInfos) {
+    if (info.geometryType === "MultiLineString") {
+      candidates.push(...extractMultiLineTerminals(info.paths));
+    } else {
+      for (const path of info.paths) {
+        if (path.length < 2) continue;
+        const routeSpanMeters = computePathSpanMeters(path);
+        candidates.push(
+          {
+            position: path[0],
+            routeSpanMeters,
+            isStart: true,
+            isEnd: false,
+          },
+          {
+            position: path[path.length - 1],
+            routeSpanMeters,
+            isStart: false,
+            isEnd: true,
+          },
+        );
+      }
+    }
+  }
+
+  if (candidates.length === 0) return [];
+
+  if (stopEntries.length > 0) {
+    for (const candidate of candidates) {
+      // Allow wider snapping up to 15% of route span (capped at 5 km) for rail depot tail tracks.
+      const maxSnap =
+        stopEntries.length >= 2
+          ? Math.max(
+              STATIC_STOP_SNAP_METERS,
+              Math.min(
+                STATIC_STOP_TAIL_SNAP_METERS,
+                (candidate.routeSpanMeters || 0) * STATIC_STOP_TAIL_SNAP_RATIO,
+              ),
+            )
+          : STATIC_STOP_SNAP_METERS;
+      const match = findNearestStop(candidate.position, stopEntries, maxSnap);
+      if (!match) continue;
+      candidate.stop = match.stop;
+      candidate.position = match.stop.position;
+    }
+  }
+
+  const merged = [];
+  for (const candidate of candidates) {
+    const existing = merged.find(
+      (entry) =>
+        (entry.stop && candidate.stop && entry.stop === candidate.stop) ||
+        distanceMeters(entry.position, candidate.position) <=
+          STATIC_ENDPOINT_MERGE_METERS,
+    );
+    if (existing) {
+      existing.isStart = existing.isStart || candidate.isStart;
+      existing.isEnd = existing.isEnd || candidate.isEnd;
+      if (!existing.stop && candidate.stop) {
+        existing.stop = candidate.stop;
+        existing.position = candidate.position;
+      }
+    } else {
+      merged.push({
+        position: candidate.position,
+        isStart: candidate.isStart,
+        isEnd: candidate.isEnd,
+        stop: candidate.stop || null,
+      });
+    }
+  }
+
+  return merged.map((entry) => ({
+    position: entry.position,
+    kind: entry.isStart && entry.isEnd ? "both" : entry.isStart ? "start" : "end",
+    stop: entry.stop,
+  }));
+}
+
 export async function showStaticRoute(geoJson) {
   if (!map) return;
   const seq = ++staticRouteSeq;
   const collection = JSON.parse(geoJson);
-  const [{ Polyline }, { LatLngBounds }] = await Promise.all([
+  const [{ Polyline }, { LatLngBounds }, markerLib] = await Promise.all([
     google.maps.importLibrary("maps"),
     google.maps.importLibrary("core"),
+    google.maps.importLibrary("marker").catch(() => ({})),
   ]);
+  const AdvancedMarkerElement = markerLib?.AdvancedMarkerElement;
   if (!map || seq !== staticRouteSeq) return;
 
   if (!staticRouteLayer && google.maps?.Data) {
@@ -655,28 +918,7 @@ export async function showStaticRoute(geoJson) {
     staticRouteLayer.addListener("click", (event) => {
       const feature = event?.feature;
       if (feature?.getProperty("kind") !== "stop") return;
-
-      if (currentInfoWindowAnchor === feature) {
-        infoWindow?.close();
-        currentInfoWindowAnchor = null;
-        activeStaticStopFeature = null;
-        return;
-      }
-
-      const position = getStaticStopPosition(feature, event?.latLng);
-      if (infoWindow && position) {
-        if (
-          currentInfoWindowAnchor &&
-          currentInfoWindowAnchor !== activeStaticStopFeature
-        ) {
-          infoWindow.close();
-        }
-        infoWindow.setContent(buildStopInfoContent(feature));
-        infoWindow.setPosition?.(position);
-        infoWindow.open({ map });
-        currentInfoWindowAnchor = feature;
-        activeStaticStopFeature = feature;
-      }
+      toggleStaticStopInfoWindow(feature, event?.latLng);
     });
   }
 
@@ -688,12 +930,25 @@ export async function showStaticRoute(geoJson) {
       ? [collection]
       : [];
   const remainingFeatures = [];
+  const routeFeatureInfos = [];
+  const distinctRouteIds = new Set();
   const bounds = new LatLngBounds();
 
   for (const feature of rawFeatures) {
+    const rawRouteId = feature?.properties?.route_id;
+    if (typeof rawRouteId === "string" && rawRouteId.trim()) {
+      distinctRouteIds.add(rawRouteId.trim());
+    } else if (typeof rawRouteId === "number") {
+      distinctRouteIds.add(String(rawRouteId));
+    }
+
     const isStop = feature?.properties?.kind === "stop";
     const linePaths = isStop ? [] : extractGeoJsonLinePaths(feature?.geometry);
     if (linePaths.length > 0) {
+      routeFeatureInfos.push({
+        geometryType: feature?.geometry?.type || "LineString",
+        paths: linePaths,
+      });
       const strokeColor = normalizeHexColor(
         feature.properties?.route_color,
         "#1769aa",
@@ -725,6 +980,7 @@ export async function showStaticRoute(geoJson) {
 
   syncRouteArrowAnimationTimer();
 
+  const stopEntries = [];
   if (remainingFeatures.length > 0 && staticRouteLayer) {
     const features = staticRouteLayer.addGeoJson({
       type: "FeatureCollection",
@@ -734,6 +990,42 @@ export async function showStaticRoute(geoJson) {
       feature
         .getGeometry()
         ?.forEachLatLng((position) => bounds.extend(position));
+      if (feature.getProperty?.("kind") === "stop") {
+        const position = getStaticStopPosition(feature, null);
+        if (position) {
+          stopEntries.push({
+            feature,
+            position,
+            stopName:
+              formatStopPropertyValue(feature.getProperty("stop_name")) ||
+              formatStopPropertyValue(feature.getProperty("stop_id")),
+          });
+        }
+      }
+    }
+  }
+
+  const endpoints = resolveStaticRouteEndpoints(
+    routeFeatureInfos,
+    stopEntries,
+    distinctRouteIds.size,
+  );
+  for (const endpoint of endpoints) {
+    const cfg = getEndpointFlagConfig(endpoint.kind);
+    const stopName = endpoint.stop?.stopName || "";
+    const title = stopName ? `${cfg.titlePrefix}: ${stopName}` : cfg.titlePrefix;
+    const clickable = Boolean(endpoint.stop?.feature);
+    const marker = createEndpointFlagMarker(AdvancedMarkerElement, {
+      position: endpoint.position,
+      kind: endpoint.kind,
+      title,
+      clickable,
+      onClick: clickable
+        ? () => toggleStaticStopInfoWindow(endpoint.stop.feature, endpoint.position)
+        : null,
+    });
+    if (marker) {
+      staticRouteEndpointMarkers.push(marker);
     }
   }
 
@@ -1033,6 +1325,7 @@ export async function setMapTheme(theme) {
   }
   staticRouteLayer?.setMap?.(null);
   staticRoutePolylines.forEach((p) => p.setMap?.(null));
+  staticRouteEndpointMarkers.forEach((m) => setMarkerMap(m, null));
 
   const willRedrawMultiRoutes =
     renderedRoutesData.length > 0 && currentActiveRouteId >= 0;
@@ -1074,6 +1367,7 @@ export async function setMapTheme(theme) {
   }
   staticRouteLayer?.setMap?.(map);
   staticRoutePolylines.forEach((p) => p.setMap?.(map));
+  staticRouteEndpointMarkers.forEach((m) => setMarkerMap(m, map));
 
   if (willRedrawMultiRoutes) {
     await renderMultipleRoutes(
@@ -1517,13 +1811,170 @@ function formatDurationLabel(durationSeconds) {
   return mins > 0 ? `${hours} hr ${mins} min` : `${hours} hr`;
 }
 
-function createOriginMarkerContent() {
-  const dot = document.createElement("div");
-  dot.className = "route-origin-dot";
-  return dot;
+const ENDPOINT_FLAG_CONFIG = {
+  start: {
+    label: "START",
+    titlePrefix: "Start",
+    legacyLabel: "S",
+    className: "route-endpoint-flag--start",
+    svgPaths: [
+      // Solid start pennant flag
+      { fill: "currentColor", d: "M4 2l9.5 3.4L4 8.8V2z" },
+    ],
+  },
+  end: {
+    label: "END",
+    titlePrefix: "End",
+    legacyLabel: "E",
+    className: "route-endpoint-flag--end",
+    svgPaths: [
+      // Checkered finish flag
+      {
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: "1.2",
+        d: "M4 2.2h9.5v6.6H4z",
+      },
+      {
+        fill: "currentColor",
+        d: "M4.5 2.7h3v2.8h-3zM10.5 2.7h2.5v2.8h-2.5zM7.5 5.5h3v2.8h-3z",
+      },
+    ],
+  },
+  both: {
+    label: "START / END",
+    titlePrefix: "Start / End",
+    legacyLabel: "S/E",
+    className: "route-endpoint-flag--both",
+    svgPaths: [
+      // Split pennant + checkered terminus flag
+      {
+        fill: "currentColor",
+        d: "M4 2h9.5l-2 3.4 2 3.4H4V2zm1.5 1.4v4h3v-2h2.2l-.9-2H5.5z",
+      },
+    ],
+  },
+};
+
+function getEndpointFlagConfig(kind) {
+  return ENDPOINT_FLAG_CONFIG[kind] || ENDPOINT_FLAG_CONFIG.start;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+function createEndpointFlagSvg(kind) {
+  const cfg = getEndpointFlagConfig(kind);
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("aria-hidden", "true");
+
+  // Flagpole shared by start, end, and combined flags
+  const pole = document.createElementNS(SVG_NS, "path");
+  pole.setAttribute("fill", "currentColor");
+  pole.setAttribute("d", "M2.5 1.5h1.5v13H2.5z");
+  svg.appendChild(pole);
+
+  for (const spec of cfg.svgPaths) {
+    const path = document.createElementNS(SVG_NS, "path");
+    if (spec.fill) path.setAttribute("fill", spec.fill);
+    if (spec.stroke) path.setAttribute("stroke", spec.stroke);
+    if (spec.strokeWidth) path.setAttribute("stroke-width", spec.strokeWidth);
+    path.setAttribute("d", spec.d);
+    svg.appendChild(path);
+  }
+
+  return svg;
+}
+
+function createEndpointFlagElement(kind, { clickable = false, ariaLabel = "" } = {}) {
+  const cfg = getEndpointFlagConfig(kind);
+  const root = document.createElement(clickable ? "button" : "div");
+  if (clickable) {
+    root.type = "button";
+  }
+  root.className = clickable
+    ? `route-endpoint-flag ${cfg.className} route-endpoint-flag--clickable`
+    : `route-endpoint-flag ${cfg.className}`;
+  root.setAttribute("data-endpoint-kind", kind);
+  if (ariaLabel) {
+    root.setAttribute("aria-label", ariaLabel);
+  }
+
+  const badge = document.createElement("span");
+  badge.className = "route-endpoint-flag__badge";
+
+  const iconWrap = document.createElement("span");
+  iconWrap.className = "route-endpoint-flag__icon";
+  iconWrap.setAttribute("aria-hidden", "true");
+  iconWrap.appendChild(createEndpointFlagSvg(kind));
+
+  const label = document.createElement("span");
+  label.className = "route-endpoint-flag__label";
+  label.textContent = cfg.label;
+
+  badge.appendChild(iconWrap);
+  badge.appendChild(label);
+
+  const stem = document.createElement("span");
+  stem.className = "route-endpoint-flag__stem";
+  stem.setAttribute("aria-hidden", "true");
+
+  root.appendChild(badge);
+  root.appendChild(stem);
+  return root;
+}
+
+function createEndpointFlagMarker(
+  AdvancedMarkerElement,
+  { position, kind, title, clickable = false, onClick = null, zIndex = 150 },
+) {
+  const pos = toLatLngLiteral(position);
+  if (!pos || !map) return null;
+  const cfg = getEndpointFlagConfig(kind);
+  const resolvedTitle = title || cfg.titlePrefix;
+  const hasClick = Boolean(clickable && typeof onClick === "function");
+
+  return createMarkerWithFallback(
+    () => {
+      if (!AdvancedMarkerElement) {
+        throw new Error("AdvancedMarkerElement unavailable");
+      }
+      const marker = new AdvancedMarkerElement({
+        position: pos,
+        map,
+        content: createEndpointFlagElement(kind, {
+          clickable: hasClick,
+          ariaLabel: hasClick ? resolvedTitle : "",
+        }),
+        title: resolvedTitle,
+        zIndex,
+        gmpClickable: hasClick,
+      });
+      if (hasClick) {
+        addAdvancedMarkerEventListener(marker, "gmp-click", onClick);
+      }
+      return marker;
+    },
+    () => {
+      const legacy = new google.maps.Marker({
+        position: pos,
+        map,
+        title: resolvedTitle,
+        label: cfg.legacyLabel,
+        zIndex,
+        clickable: hasClick,
+      });
+      if (hasClick) {
+        legacy.addListener("click", onClick);
+      }
+      return legacy;
+    },
+    null,
+    "Could not create endpoint flag marker:",
+  );
+}
 
 function createTransitCalloutSvg() {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -1580,57 +2031,33 @@ function createCalloutPillElement(
 }
 
 async function createRouteEndpointMarkers(startPos, endPos) {
-  if (!startPos || !endPos) return;
+  const start = toLatLngLiteral(startPos);
+  const end = toLatLngLiteral(endPos);
+  if (!start || !end) return;
+  let AdvancedMarkerElement = null;
   try {
-    const { PinElement, AdvancedMarkerElement } =
-      await google.maps.importLibrary("marker");
-    if (AdvancedMarkerElement) {
-      const originMarker = new AdvancedMarkerElement({
-        position: startPos,
-        content: createOriginMarkerContent(),
-        title: "Origin",
-        zIndex: 150,
-      });
-      originMarker.map = map;
-      routeMarkers.push(originMarker);
-
-      const destContent = PinElement
-        ? new PinElement({
-            background: "#EA4335",
-            borderColor: "#B31412",
-            glyphColor: "#FFFFFF",
-          })
-        : undefined;
-      const destMarker = new AdvancedMarkerElement({
-        position: endPos,
-        content: destContent,
-        title: "Destination",
-        zIndex: 150,
-      });
-      destMarker.map = map;
-      routeMarkers.push(destMarker);
-      return;
-    }
+    ({ AdvancedMarkerElement } = await google.maps.importLibrary("marker"));
   } catch (_) {}
 
-  if (google.maps.Marker) {
-    try {
-      routeMarkers.push(
-        new google.maps.Marker({
-          position: startPos,
-          map,
-          title: "Origin",
-          label: "A",
-        }),
-        new google.maps.Marker({
-          position: endPos,
-          map,
-          title: "Destination",
-          label: "B",
-        }),
-      );
-    } catch (_) {}
+  if (distanceMeters(start, end) <= ROUTE_ENDPOINT_MERGE_METERS) {
+    const marker = createEndpointFlagMarker(AdvancedMarkerElement, {
+      position: start,
+      kind: "both",
+    });
+    if (marker) routeMarkers.push(marker);
+    return;
   }
+
+  const startMarker = createEndpointFlagMarker(AdvancedMarkerElement, {
+    position: start,
+    kind: "start",
+  });
+  const endMarker = createEndpointFlagMarker(AdvancedMarkerElement, {
+    position: end,
+    kind: "end",
+  });
+  if (startMarker) routeMarkers.push(startMarker);
+  if (endMarker) routeMarkers.push(endMarker);
 }
 
 async function addRouteCalloutMarker(
@@ -1676,11 +2103,11 @@ function buildSegmentPolylineOptions(
   defaultOptions,
   details,
   isActive,
-  includeDirectionIcons = true,
 ) {
   const base = defaultOptions ? { ...defaultOptions } : {};
   const isWalking = details?.travelMode === "WALKING";
   const baseIcons = Array.isArray(base.icons) ? base.icons : [];
+  const isDark = currentColorScheme !== "LIGHT";
 
   if (isActive) {
     const activeOpts = {
@@ -1689,25 +2116,27 @@ function buildSegmentPolylineOptions(
       zIndex: isWalking ? 110 : 100,
     };
     if (!isWalking) {
-      activeOpts.strokeWeight = Math.max(base.strokeWeight || 6, 6);
+      activeOpts.strokeColor =
+        base.strokeColor ||
+        normalizeHexColor(
+          details?.transitDetails?.transitLine?.color,
+          isDark ? "#8ab4f8" : "#1a73e8",
+        );
+      activeOpts.strokeWeight = Math.max(
+        base.strokeWeight || ACTIVE_ROUTE_MIN_STROKE_WEIGHT,
+        ACTIVE_ROUTE_MIN_STROKE_WEIGHT,
+      );
       activeOpts.strokeOpacity = 1;
-      if (includeDirectionIcons) {
-        activeOpts.icons = [
-          ...baseIcons,
-          ...buildRouteDirectionIconSequences(true),
-        ];
-      }
     }
     return activeOpts;
   }
 
-  const isDark = currentColorScheme !== "LIGHT";
   const mutedColor = isDark ? "#7c83b8" : "#7e89a8";
   const inactiveOpts = {
     ...base,
     strokeColor: mutedColor,
-    strokeWeight: 4,
-    strokeOpacity: isWalking ? 0 : 0.65,
+    strokeWeight: INACTIVE_ROUTE_STROKE_WEIGHT,
+    strokeOpacity: isWalking ? 0 : INACTIVE_ROUTE_STROKE_OPACITY,
     zIndex: 10,
     clickable: true,
   };
@@ -1720,18 +2149,11 @@ function buildSegmentPolylineOptions(
             ...entry.icon,
             fillColor: mutedColor,
             strokeColor: mutedColor,
-            fillOpacity: 0.5,
-            strokeOpacity: 0.5,
+            fillOpacity: INACTIVE_WALK_ICON_OPACITY,
+            strokeOpacity: INACTIVE_WALK_ICON_OPACITY,
           }
         : entry?.icon,
     }));
-  }
-
-  if (!isWalking && includeDirectionIcons) {
-    inactiveOpts.icons = [
-      ...(Array.isArray(inactiveOpts.icons) ? inactiveOpts.icons : []),
-      ...buildRouteDirectionIconSequences(false),
-    ];
   }
 
   return inactiveOpts;
@@ -1816,7 +2238,7 @@ async function renderSingleRoute(
         ? defaultOptions.icons
         : [];
       segmentMeta.push({ hasDirectionArrows: !isWalking, baseIcons });
-      return buildSegmentPolylineOptions(defaultOptions, details, true, false);
+      return buildSegmentPolylineOptions(defaultOptions, details, true);
     },
   });
   routePolylines.forEach((polyline, idx) => {
@@ -2228,12 +2650,10 @@ async function renderMultipleRoutes(
             defaultOptions,
             details,
             true,
-            false,
           );
           const inactiveOpts = buildSegmentPolylineOptions(
             defaultOptions,
             details,
-            false,
             false,
           );
           const isWalking = details?.travelMode === "WALKING";
@@ -2252,11 +2672,25 @@ async function renderMultipleRoutes(
 
       polylines.forEach((polyline, idx) => {
         const pair = segmentOptionPairs[idx] || {
-          activeOpts: buildSegmentPolylineOptions(null, null, true, false),
-          inactiveOpts: buildSegmentPolylineOptions(null, null, false, false),
+          activeOpts: buildSegmentPolylineOptions(null, null, true),
+          inactiveOpts: buildSegmentPolylineOptions(null, null, false),
           hasDirectionArrows: true,
           baseIcons: [],
         };
+        const segmentPath = pair.hasDirectionArrows
+          ? extractPolylinePath(polyline)
+          : null;
+        const casingPolyline = segmentPath
+          ? createActiveRouteCasingPolyline(
+              Polyline,
+              segmentPath,
+              isActive,
+              pair.activeOpts.strokeWeight,
+            )
+          : null;
+        if (casingPolyline) {
+          routePolylines.push(casingPolyline);
+        }
         polyline.addListener("click", () =>
           selectRouteFromMap(routeData.id, dotNetRef),
         );
@@ -2280,6 +2714,7 @@ async function renderMultipleRoutes(
             };
         segments.push({
           polyline,
+          casingPolyline,
           ...arrowInfo,
           ...pair,
         });
@@ -2294,16 +2729,20 @@ async function renderMultipleRoutes(
       if (fallbackPath.length === 0) continue;
 
       const activeOpts = buildSegmentPolylineOptions(
-        { strokeColor: "#4285F4", strokeWeight: 6 },
+        { strokeColor: "#4285F4", strokeWeight: ACTIVE_ROUTE_MIN_STROKE_WEIGHT },
         null,
         true,
-        false,
       );
       const inactiveOpts = buildSegmentPolylineOptions(
         null,
         null,
         false,
-        false,
+      );
+      const casingPolyline = createActiveRouteCasingPolyline(
+        Polyline,
+        fallbackPath,
+        isActive,
+        activeOpts.strokeWeight,
       );
       const polyline = new Polyline({
         path: fallbackPath,
@@ -2314,27 +2753,20 @@ async function renderMultipleRoutes(
       );
       polyline.setMap(map);
 
-      const activeArrowOpts = {
-        zIndex: 120,
-        icons: buildRouteDirectionIconSequences(true, animateActive),
-      };
-      const inactiveArrowOpts = {
-        zIndex: 15,
-        icons: buildRouteDirectionIconSequences(false, false),
-      };
-      const arrowPolyline = createDirectionArrowPolyline(
+      const arrowInfo = createRouteArrowOverlay(
         Polyline,
         fallbackPath,
         isActive,
-        isActive ? 120 : 15,
         animateActive,
       );
-      routePolylines.push(polyline, arrowPolyline);
+      if (casingPolyline) {
+        routePolylines.push(casingPolyline);
+      }
+      routePolylines.push(polyline, arrowInfo.arrowPolyline);
       segments.push({
         polyline,
-        arrowPolyline,
-        activeArrowOpts,
-        inactiveArrowOpts,
+        casingPolyline,
+        ...arrowInfo,
         activeOpts,
         inactiveOpts,
         hasDirectionArrows: true,
@@ -2343,9 +2775,23 @@ async function renderMultipleRoutes(
       fallbackPath.forEach((latLng) => bounds.extend(latLng));
     }
 
+    let routeBounds = routeObj?.viewport || null;
+    if (!routeBounds) {
+      const computedBounds = new LatLngBounds();
+      if (Array.isArray(routeObj?.path)) {
+        routeObj.path.forEach((latLng) => computedBounds.extend(latLng));
+      } else if (Array.isArray(fallbackPath)) {
+        fallbackPath.forEach((latLng) => computedBounds.extend(latLng));
+      }
+      if (!computedBounds.isEmpty()) {
+        routeBounds = computedBounds;
+      }
+    }
+
     routeOptionsMap.set(routeData.id, {
       segments,
       hasLiveBus: routeData.hasLiveBus,
+      bounds: routeBounds,
     });
 
     const durationLabel =
@@ -2400,6 +2846,9 @@ export function setActiveRoute(routeId) {
     const isActive = id === routeId;
     for (const seg of data.segments || []) {
       seg.polyline.setOptions(isActive ? seg.activeOpts : seg.inactiveOpts);
+      if (seg.casingPolyline) {
+        seg.casingPolyline.setMap(isActive ? map : null);
+      }
       if (seg.arrowPolyline) {
         if (isActive && seg.activeArrowOpts) {
           seg.activeArrowOpts.icons = buildRouteDirectionIconSequences(
@@ -2436,6 +2885,11 @@ export function setActiveRoute(routeId) {
     if (entry.marker) {
       entry.marker.zIndex = isActive ? 200 : 50;
     }
+  }
+
+  const activeRoute = routeOptionsMap.get(routeId);
+  if (map && activeRoute?.bounds) {
+    map.fitBounds(activeRoute.bounds);
   }
 }
 

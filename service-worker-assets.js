@@ -1,13 +1,17 @@
 self.assetsManifest = {
-  "version": "pK5xHntt",
+  "version": "V4IO6iW6",
   "assets": [
     {
-      "hash": "sha256-aV3BENaq4IZF2bx8ttTA/YTYxho+mTVlAg9E0kKMVqY=",
+      "hash": "sha256-SOMczAVj5h+6W3Ce0vXdhAnGet4KNCDspTyP+1+sgRQ=",
       "url": "MyTransportAppWASM.styles.css"
     },
     {
-      "hash": "sha256-091AWJ4ecsl1zcSmWP5L6TwFdxl0BZxq5lElE6K1f7g=",
-      "url": "_content/MyTransportAppWASM.Features/MyTransportAppWASM.Features.7fffe1n0qs.bundle.scp.css"
+      "hash": "sha256-QdaWIjXsy2yScJbHXDrebTiI8nfsnUa6K3nqvL15VsI=",
+      "url": "_content/MyTransportAppWASM.Features/MyTransportAppWASM.Features.j7bwt3w44n.bundle.scp.css"
+    },
+    {
+      "hash": "sha256-hQOicLg/y2ES8uOvrrSbUHJw3TlvhYcHTmVyDm+IZSw=",
+      "url": "_framework/Microsoft.AspNetCore.Components.9zhmb5q93e.wasm"
     },
     {
       "hash": "sha256-PlCWW014+5suBXO0Mvuvtx7ELFzESgASKWte9KhZlMQ=",
@@ -16,10 +20,6 @@ self.assetsManifest = {
     {
       "hash": "sha256-QfPN2GBZs0To+syzu6hH23v8LPQjS3y2NdMLBfYTQAY=",
       "url": "_framework/Microsoft.AspNetCore.Components.WebAssembly.rho32but2d.wasm"
-    },
-    {
-      "hash": "sha256-U2z8CN+AVBMUAuRAMD8QneJejcPT2rhHXWYfDB6IquQ=",
-      "url": "_framework/Microsoft.AspNetCore.Components.jk7wqpqafr.wasm"
     },
     {
       "hash": "sha256-KKjIJqgUxFR+8IZQXOs9JYf/iFBcUumiS2S+2vqin/c=",
@@ -66,20 +66,20 @@ self.assetsManifest = {
       "url": "_framework/Microsoft.JSInterop.tq0wxlgi0y.wasm"
     },
     {
-      "hash": "sha256-Ihw7kSuPz9hTLHUvHPKbZ+PBaFzcvmYXV09Yjw2KtkI=",
-      "url": "_framework/MyTransportAppWASM.Core.a2xf3x07cd.wasm"
+      "hash": "sha256-TOBS2qk0dpeOorgESHVRMivC+3PonmKjDMYWXu/h4Zw=",
+      "url": "_framework/MyTransportAppWASM.Core.8bulrixcyb.wasm"
     },
     {
-      "hash": "sha256-SQGJzWtZODzAYMI5EdbrjUyDGPtgLBdIsNWRRRJK7iY=",
-      "url": "_framework/MyTransportAppWASM.Features.br2rgyij63.wasm"
+      "hash": "sha256-FuCCnLP+VVtOhjhoewdjG+B+aV3Egf246HjC6bC78Xg=",
+      "url": "_framework/MyTransportAppWASM.Features.abcbxn1dsh.wasm"
     },
     {
-      "hash": "sha256-mEPA4UDkUEespWvtjKon5ty6DnXbkPoIOvB9hIR4dTw=",
-      "url": "_framework/MyTransportAppWASM.Gtfs.sz6whgma57.wasm"
+      "hash": "sha256-1fzoafM+NWgkuv/iyGdjOQSbyWLDI/kx6O2WpzWkMLg=",
+      "url": "_framework/MyTransportAppWASM.Gtfs.1lifhkbbft.wasm"
     },
     {
-      "hash": "sha256-yvHPUx4+w9H914QhPoUC7a/h6ZykW5ISUFwS7OMSOyk=",
-      "url": "_framework/MyTransportAppWASM.m8krvgv7t1.wasm"
+      "hash": "sha256-Fx0i3/I/TKsM7MYDAE3qLmz2z5Dx6iZossSkPuocXqM=",
+      "url": "_framework/MyTransportAppWASM.rbfad1axip.wasm"
     },
     {
       "hash": "sha256-SgZNNzuZxlceV4VJ/aCKQdet/8o7WeIXmiOF/MY7G1w=",
@@ -126,12 +126,16 @@ self.assetsManifest = {
       "url": "_framework/System.Net.Primitives.iq0vh16ox0.wasm"
     },
     {
-      "hash": "sha256-pYh7M8OvH0hvOtiMQj1dOiaJosTezAeNji+RcURHAoc=",
-      "url": "_framework/System.Private.CoreLib.xx2rdplbkp.wasm"
+      "hash": "sha256-gSemC3gvGGsKA6APU6wzfT5SY/SoDCJlYaSVGXufU4Y=",
+      "url": "_framework/System.Private.CoreLib.hkmd0hpwnk.wasm"
     },
     {
       "hash": "sha256-QrHQiVcfGSvevTjckd7APF8ZHygTm8hld4HSuJ5iaMg=",
       "url": "_framework/System.Private.Uri.yb1shml5iu.wasm"
+    },
+    {
+      "hash": "sha256-3syHKt0m76Y6PlosmOOi+X0xnmW9BsnNybpPw56jwyA=",
+      "url": "_framework/System.Runtime.23bntatbsm.wasm"
     },
     {
       "hash": "sha256-4S76Z6V245aKZNHQHXSxPUl98xj3MH4uXwwVR4TzF9I=",
@@ -140,10 +144,6 @@ self.assetsManifest = {
     {
       "hash": "sha256-dcINqnHj/vx+/dXjP0ZmXz17oPEfT4xwqdum5uQciH0=",
       "url": "_framework/System.Runtime.InteropServices.tms6ssaz0a.wasm"
-    },
-    {
-      "hash": "sha256-zj9CQIUBDTcTaZzDY96k9htr2c9xu6SESB5fE9kIa58=",
-      "url": "_framework/System.Runtime.q5oeq1twid.wasm"
     },
     {
       "hash": "sha256-dxzQIWl+zu+UCxpmldJkIYUW2BPFvRps7q6dkQVaF5Q=",
@@ -170,12 +170,12 @@ self.assetsManifest = {
       "url": "_framework/blazor.webassembly.zxhwjtv6sc.js"
     },
     {
-      "hash": "sha256-nz644yPEwVKKmH0DKPX9d+BFmrWvFE5EXaGUqzwxEvI=",
-      "url": "_framework/dotnet.lvzbbje5py.js"
+      "hash": "sha256-rxcHiZavAfmz/+rvbJYvZlHu9sdhLXeZETLu9GudJ9A=",
+      "url": "_framework/dotnet.9ameo2y02g.js"
     },
     {
-      "hash": "sha256-nt0XuejNkRQxbjk5CCTSiClPzTYCHkY9MDqNuKXb0oI=",
-      "url": "_framework/dotnet.native.qtrzitkpnh.wasm"
+      "hash": "sha256-CMyqn8g9mCM1WiMUf5+hRf03HPEOy6N2/6vCDqgrtnc=",
+      "url": "_framework/dotnet.native.45xldxuc86.wasm"
     },
     {
       "hash": "sha256-ohQHKVbf5Ucso3uNGAOBQBb2zqKum4XTeLOzCF3/Agw=",
@@ -198,7 +198,7 @@ self.assetsManifest = {
       "url": "css/bootstrap-subset.css"
     },
     {
-      "hash": "sha256-tFzxLtcZVYhAcFVetNJO9mPccQlmr4m+ZSd3yKfwnpY=",
+      "hash": "sha256-MHuMdtN8ZbPAi9+fufm89nqVSPxtL1NWP9JpNssfn70=",
       "url": "css/icons.css"
     },
     {
@@ -214,20 +214,24 @@ self.assetsManifest = {
       "url": "google7acbbf44324eedd0.html"
     },
     {
-      "hash": "sha256-3griqv+HVrJ/dt1G4OXxkOIETkRzflybghb7zXC5FJo=",
+      "hash": "sha256-kAqim1D/SIfVAH7ZGBHraOgGV4/U5FTNdTW6FHTCtiI=",
       "url": "i18n/en-US.json"
     },
     {
-      "hash": "sha256-wo8n12NXN4m5MLM4j8G8IkAYyBOwfgXNW5Mo8D7cXQ8=",
+      "hash": "sha256-jGvsOQdSSfLl/cxk5Z24PDSzxkWzV/WMDLVdzrkm8yQ=",
       "url": "i18n/ms-MY.json"
     },
     {
-      "hash": "sha256-ydoMqK/m37WPoAZfjD9sy2lJDlLvOo4yAn0JRFD8iEk=",
+      "hash": "sha256-FiUnyN8eSXxHRMCPCFQArLs2A1y3U4y6dOEtc3K3tuE=",
       "url": "i18n/zh-CN.json"
     },
     {
-      "hash": "sha256-OR/iT3Bx+Fj6kXMe3w55wa/pTzRhpf4E+xFNYf9uzeY=",
+      "hash": "sha256-dcpUDLptv4zHBfFQjgfsJOTEQuY96XRIIaAT9W0W1WE=",
       "url": "index.html"
+    },
+    {
+      "hash": "sha256-wyA83PUgsf/AUwe+3zSua9vjb7H6bobtqpCKC8VoypY=",
+      "url": "js/browser-connectivity.js"
     },
     {
       "hash": "sha256-wXSOHSTddtmVPZxtn+Q7ibxgwAjHHjk2duo3sD9LyQg=",
@@ -262,7 +266,7 @@ self.assetsManifest = {
       "url": "js/google-token-store.js"
     },
     {
-      "hash": "sha256-3bssxuIrnghQN8yHWCTyJm4qIvqAgUwsUIq7opzl68k=",
+      "hash": "sha256-LZ8hZRJnGwOD7U4NAuFEeB9gOz1GkLZ5A3m8dpgw23A=",
       "url": "js/googleMap.js"
     },
     {
