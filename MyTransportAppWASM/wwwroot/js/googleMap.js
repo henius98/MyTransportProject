@@ -3753,6 +3753,7 @@ function buildStopInfoContent(feature) {
     "kind",
     "stop_name",
     "trip_ids",
+    "departure_times",
     "frequency_arrivals",
   ]);
   const orderedKeys = [

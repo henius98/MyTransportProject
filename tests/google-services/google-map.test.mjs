@@ -2609,7 +2609,7 @@ test("clicking a static stop toggles an InfoWindow with GeoJSON properties witho
   );
 
   // Clicking a stop with long unsorted arrival times sorts, deduplicates,
-  // and collapses the full list into a scrollable <details> block.
+  // hides departure_times, and collapses the full list into a scrollable <details> block.
   const longStopProps = {
     kind: "stop",
     stop_id: "12001460",
@@ -2617,6 +2617,8 @@ test("clicking a static stop toggles an InfoWindow with GeoJSON properties witho
     route_id: "30000124",
     arrival_times:
       "18:03:38, 19:23:38, 06:19:33, 24:15:00, 07:53:38, 06:19:33, 12:25:20",
+    departure_times:
+      "18:04:08, 19:24:08, 06:20:03, 24:15:30, 07:54:08, 06:20:03, 12:25:50",
   };
   const longStop = {
     getProperty: (key) => longStopProps[key],
@@ -2629,6 +2631,11 @@ test("clicking a static stop toggles an InfoWindow with GeoJSON properties witho
   };
   dataClickListener({ feature: longStop });
   const longCard = openedInfo.at(-1).content;
+  const longInfoLabels = longCard.children
+    .slice(1)
+    .filter((child) => child.className === "bus-info-item")
+    .map((row) => row.children[0].textContent);
+  assert.deepEqual(longInfoLabels, ["Stop ID", "Route"]);
   const longSchedules = longCard.children.filter(
     (child) => child.className === "bus-info-schedule",
   );
@@ -2652,13 +2659,14 @@ test("clicking a static stop toggles an InfoWindow with GeoJSON properties witho
   );
 
   // Clicking a frequency-based rail stop expands frequency_arrivals
-  // without rendering raw frequency properties as rows.
+  // without rendering raw frequency properties or departure_times as rows.
   const freqStopProps = {
     kind: "stop",
     stop_id: "KJ2",
     stop_name: "TAMAN MELATI",
     route_id: "KJ",
     arrival_times: "06:03:00",
+    departure_times: "06:03:20",
     frequency_arrivals: [
       { start: 21780, end: 23580, headway: 600 }, // 06:03, 06:13, 06:23, 06:33
       { start: 86400, end: 87000, headway: 600 }, // 24:00, 24:10

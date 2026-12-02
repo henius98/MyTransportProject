@@ -652,4 +652,159 @@ public sealed class ScheduledRailPositionEstimatorTests
     Assert.Equal("AMPANG", terminusWindow.GetProperty("endpoint").GetString());
     Assert.True(terminusWindow.GetProperty("is_terminus").GetBoolean());
   }
+
+  [Fact]
+  public void EstimateVehicles_HoldsTrainAtStopsDuringDwellTimeAndInterpolatesFromDeparture()
+  {
+    const string mapGeoJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "LineString",
+              "coordinates": [[101.00, 3.00], [101.02, 3.00], [101.02, 3.02]]
+            },
+            "properties": {
+              "kind": "route",
+              "route_id": "KJ",
+              "shape_id": "shp_KJ_0",
+              "trip_ids": ["KJL_MonFri_0"],
+              "route_short_name": "KJL"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.00, 3.00] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "S1",
+              "trip_ids": ["KJL_MonFri_0"],
+              "arrival_times": "06:00:00",
+              "departure_times": "06:00:30"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.02, 3.00] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "S2",
+              "trip_ids": ["KJL_MonFri_0"],
+              "arrival_times": "06:02:30",
+              "departure_times": "06:03:00"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.02, 3.02] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "S3",
+              "trip_ids": ["KJL_MonFri_0"],
+              "arrival_times": "06:05:00",
+              "departure_times": "06:05:30"
+            }
+          }
+        ]
+      }
+      """;
+
+    IReadOnlyList<StaticFrequency> frequencies =
+    [
+      new("KJL_MonFri_0", "6:00:00", "6:01:00", 600)
+    ];
+
+    var network = ScheduledRailPositionEstimator.CompileForServiceDay(mapGeoJson, frequencies);
+
+    // Mid-dwell at origin S1 (06:00:15): stationary at S1.
+    var originDwell = Assert.Single(ScheduledRailPositionEstimator.EstimateVehicles(
+      network, RapidRail, new DateTimeOffset(2026, 6, 3, 6, 0, 15, MalaysiaTime.Offset)));
+    Assert.Equal(0f, originDwell.Speed);
+    Assert.InRange(originDwell.Lat, 2.9999f, 3.0001f);
+    Assert.InRange(originDwell.Lng, 100.9999f, 101.0001f);
+
+    // Mid-segment S1 -> S2 (06:01:30 = 60s of 120s travel after 06:00:30 departure).
+    var leg1Mid = Assert.Single(ScheduledRailPositionEstimator.EstimateVehicles(
+      network, RapidRail, new DateTimeOffset(2026, 6, 3, 6, 1, 30, MalaysiaTime.Offset)));
+    Assert.True(leg1Mid.Speed > 15f);
+    Assert.InRange(leg1Mid.Lat, 2.9999f, 3.0001f);
+    Assert.InRange(leg1Mid.Lng, 101.0095f, 101.0105f);
+
+    // Mid-dwell at intermediate stop S2 (06:02:45): stationary at S2.
+    var midDwell = Assert.Single(ScheduledRailPositionEstimator.EstimateVehicles(
+      network, RapidRail, new DateTimeOffset(2026, 6, 3, 6, 2, 45, MalaysiaTime.Offset)));
+    Assert.Equal(0f, midDwell.Speed);
+    Assert.InRange(midDwell.Lat, 2.9999f, 3.0001f);
+    Assert.InRange(midDwell.Lng, 101.0199f, 101.0201f);
+
+    // Mid-segment S2 -> S3 (06:04:00 = 60s of 120s travel after 06:03:00 departure).
+    var leg2Mid = Assert.Single(ScheduledRailPositionEstimator.EstimateVehicles(
+      network, RapidRail, new DateTimeOffset(2026, 6, 3, 6, 4, 0, MalaysiaTime.Offset)));
+    Assert.True(leg2Mid.Speed > 15f);
+    Assert.InRange(leg2Mid.Lat, 3.0095f, 3.0105f);
+    Assert.InRange(leg2Mid.Lng, 101.0199f, 101.0201f);
+
+    // Mid-dwell at terminus S3 (06:05:15): stationary at S3, then removed after 06:05:30.
+    var terminusDwell = Assert.Single(ScheduledRailPositionEstimator.EstimateVehicles(
+      network, RapidRail, new DateTimeOffset(2026, 6, 3, 6, 5, 15, MalaysiaTime.Offset)));
+    Assert.Equal(0f, terminusDwell.Speed);
+    Assert.InRange(terminusDwell.Lat, 3.0199f, 3.0201f);
+    Assert.InRange(terminusDwell.Lng, 101.0199f, 101.0201f);
+
+    Assert.Empty(ScheduledRailPositionEstimator.EstimateVehicles(
+      network, RapidRail, new DateTimeOffset(2026, 6, 3, 6, 5, 31, MalaysiaTime.Offset)));
+  }
+
+  [Fact]
+  public void EstimateVehicles_FallsBackSafelyForMismatchedEarlierOrDepartureOnlyTimes()
+  {
+    const string mapGeoJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.00, 3.00] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "S1",
+              "trip_ids": ["KJL_MonFri_0"],
+              "departure_times": "06:00:00"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.02, 3.00] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "S2",
+              "trip_ids": ["KJL_MonFri_0"],
+              "arrival_times": "06:02:00",
+              "departure_times": "06:02:30, 06:03:00"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.04, 3.00] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "S3",
+              "trip_ids": ["KJL_MonFri_0"],
+              "arrival_times": "06:04:00",
+              "departure_times": "06:03:30"
+            }
+          }
+        ]
+      }
+      """;
+
+    IReadOnlyList<StaticFrequency> frequencies =
+    [
+      new("KJL_MonFri_0", "6:00:00", "6:01:00", 600)
+    ];
+
+    var network = ScheduledRailPositionEstimator.CompileForServiceDay(mapGeoJson, frequencies);
+
+    // Midpoint between S2 (mismatched departure_times ignored -> 0 dwell) and S3 (earlier departure clamped).
+    var leg2Mid = Assert.Single(ScheduledRailPositionEstimator.EstimateVehicles(
+      network, RapidRail, new DateTimeOffset(2026, 6, 3, 6, 3, 0, MalaysiaTime.Offset)));
+    Assert.True(leg2Mid.Speed > 15f);
+    Assert.InRange(leg2Mid.Lng, 101.0295f, 101.0305f);
+  }
 }

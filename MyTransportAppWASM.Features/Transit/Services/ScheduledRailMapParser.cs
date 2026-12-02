@@ -13,7 +13,8 @@ internal readonly record struct StopScheduleFeature(
   string RouteId,
   string? StopName,
   List<string>? TripIds,
-  string ArrivalsRaw,
+  string? ArrivalsRaw,
+  string? DeparturesRaw,
   JsonElement? Geometry);
 
 internal static class ScheduledRailMapParser
@@ -117,7 +118,9 @@ internal static class ScheduledRailMapParser
           else if (string.Equals(kind, "stop", StringComparison.OrdinalIgnoreCase))
           {
             var arrivalsRaw = ReadString(props, "arrival_times");
-            if (!string.IsNullOrWhiteSpace(routeId) && !string.IsNullOrWhiteSpace(arrivalsRaw))
+            var departuresRaw = ReadString(props, "departure_times");
+            if (!string.IsNullOrWhiteSpace(routeId) &&
+                (!string.IsNullOrWhiteSpace(arrivalsRaw) || !string.IsNullOrWhiteSpace(departuresRaw)))
             {
               pendingStops.Add(new StopScheduleFeature(
                 featureIndex,
@@ -125,6 +128,7 @@ internal static class ScheduledRailMapParser
                 ReadString(props, "stop_name") ?? ReadString(props, "stop_id"),
                 ReadStringArray(props, "trip_ids"),
                 arrivalsRaw,
+                departuresRaw,
                 hasGeometry ? geometry : null));
             }
           }
@@ -135,8 +139,13 @@ internal static class ScheduledRailMapParser
     }
   }
 
+  public static string[] SplitTimeList(string? raw) =>
+    string.IsNullOrWhiteSpace(raw)
+      ? []
+      : raw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
   public static bool TryResolveStopTripArrivals(
-    string arrivalsRaw,
+    string? arrivalsRaw,
     List<string>? stopTripIds,
     string routeId,
     Dictionary<string, SortedSet<string>> routeTripIds,
@@ -145,7 +154,7 @@ internal static class ScheduledRailMapParser
     out string[] arrivals)
   {
     alignedTripIds = [];
-    arrivals = arrivalsRaw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    arrivals = SplitTimeList(arrivalsRaw);
     if (arrivals.Length == 0)
     {
       return false;

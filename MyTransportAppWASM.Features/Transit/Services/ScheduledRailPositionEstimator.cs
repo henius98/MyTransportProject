@@ -14,6 +14,7 @@ internal sealed record CompiledPolyline(
 
 internal sealed record CompiledStopPoint(
   int ArrivalOffsetSecs,
+  int DepartureOffsetSecs,
   double Lat,
   double Lng,
   double ShapeDistanceMeters);
@@ -27,13 +28,13 @@ internal sealed record CompiledScheduledTrip(
   CompiledStopPoint[] Stops,
   CompiledPolyline? Track)
 {
-  public int DurationSecs => Stops[^1].ArrivalOffsetSecs;
+  public int DurationSecs => Stops[^1].DepartureOffsetSecs;
 }
 
 internal static class ScheduledRailPositionEstimator
 {
   private sealed record TripMeta(string RouteId, string? ShapeId, int DirectionId);
-  private sealed record RawTripStop(double Lat, double Lng, int ArrivalSecs);
+  private sealed record RawTripStop(double Lat, double Lng, int ArrivalSecs, int DepartureSecs);
 
   public static ScheduledRailDayNetwork CompileForServiceDay(
     string mapGeoJson,
@@ -68,7 +69,11 @@ internal static class ScheduledRailPositionEstimator
         continue;
       }
 
-      rawStops.Sort(static (a, b) => a.ArrivalSecs.CompareTo(b.ArrivalSecs));
+      rawStops.Sort(static (a, b) =>
+      {
+        var cmp = a.ArrivalSecs.CompareTo(b.ArrivalSecs);
+        return cmp != 0 ? cmp : a.DepartureSecs.CompareTo(b.DepartureSecs);
+      });
 
       var meta = tripMeta[tripId];
       CompiledPolyline? track = null;
@@ -233,25 +238,42 @@ internal static class ScheduledRailPositionEstimator
         continue;
       }
 
+      var hasArrivals = !string.IsNullOrWhiteSpace(stop.ArrivalsRaw);
       if (!ScheduledRailMapParser.TryResolveStopTripArrivals(
-            stop.ArrivalsRaw,
+            hasArrivals ? stop.ArrivalsRaw : stop.DeparturesRaw,
             stop.TripIds,
             stop.RouteId,
             routeTripIds,
             ref sortedRouteTrips,
             out var alignedTripIds,
-            out var arrivals))
+            out var primaryTimes))
       {
         continue;
+      }
+
+      string[]? departures = null;
+      if (hasArrivals && !string.IsNullOrWhiteSpace(stop.DeparturesRaw))
+      {
+        var parsedDepartures = ScheduledRailMapParser.SplitTimeList(stop.DeparturesRaw);
+        if (parsedDepartures.Length == alignedTripIds.Count)
+        {
+          departures = parsedDepartures;
+        }
       }
 
       for (var i = 0; i < alignedTripIds.Count; i++)
       {
         var tripId = alignedTripIds[i];
-        if (!freqByTrip.ContainsKey(tripId) || !ScheduledRailMapParser.TryParseGtfsTimeSecs(arrivals[i], out var arrSecs))
+        if (!freqByTrip.ContainsKey(tripId) || !ScheduledRailMapParser.TryParseGtfsTimeSecs(primaryTimes[i], out var arrSecs))
         {
           continue;
         }
+
+        var depSecs = departures != null &&
+                      ScheduledRailMapParser.TryParseGtfsTimeSecs(departures[i], out var parsedDepSecs) &&
+                      parsedDepSecs > arrSecs
+          ? parsedDepSecs
+          : arrSecs;
 
         // Register trip metadata even for unshaped routes when stop trip_ids are present.
         tripMeta.TryAdd(tripId, new TripMeta(stop.RouteId, null, ScheduledRailMapParser.InferDirectionId(tripId, null)));
@@ -261,7 +283,7 @@ internal static class ScheduledRailPositionEstimator
           list = [];
           tripStops[tripId] = list;
         }
-        list.Add(new RawTripStop(lat, lng, arrSecs));
+        list.Add(new RawTripStop(lat, lng, arrSecs, depSecs));
       }
     }
   }
@@ -272,7 +294,7 @@ internal static class ScheduledRailPositionEstimator
   {
     var stops = trip.Stops;
 
-    if (elapsedSecs <= stops[0].ArrivalOffsetSecs)
+    if (elapsedSecs <= stops[0].DepartureOffsetSecs)
     {
       return ResolveAtStop(trip, 0);
     }
@@ -285,7 +307,7 @@ internal static class ScheduledRailPositionEstimator
     for (var i = 0; i < stops.Length - 1; i++)
     {
       var current = stops[i];
-      if (elapsedSecs <= current.ArrivalOffsetSecs)
+      if (elapsedSecs <= current.DepartureOffsetSecs)
       {
         return ResolveAtStop(trip, i);
       }
@@ -296,8 +318,8 @@ internal static class ScheduledRailPositionEstimator
         continue;
       }
 
-      var travelSecs = next.ArrivalOffsetSecs - current.ArrivalOffsetSecs;
-      var fraction = (elapsedSecs - current.ArrivalOffsetSecs) / (double)travelSecs;
+      var travelSecs = next.ArrivalOffsetSecs - current.DepartureOffsetSecs;
+      var fraction = (elapsedSecs - current.DepartureOffsetSecs) / (double)travelSecs;
 
       if (trip.Track != null && next.ShapeDistanceMeters > current.ShapeDistanceMeters)
       {
@@ -393,7 +415,12 @@ internal static class ScheduledRailPositionEstimator
         minSegmentIndex = segIndex;
       }
 
-      compiled[i] = new CompiledStopPoint(st.ArrivalSecs - originSecs, st.Lat, st.Lng, shapeDist);
+      compiled[i] = new CompiledStopPoint(
+        st.ArrivalSecs - originSecs,
+        st.DepartureSecs - originSecs,
+        st.Lat,
+        st.Lng,
+        shapeDist);
     }
 
     return compiled;
