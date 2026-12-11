@@ -1118,6 +1118,9 @@ export async function initGoogleMaps(
   theme = "DARK",
   timeZone,
 ) {
+  if (map) {
+    cleanupMap();
+  }
   const currentMapInitSeq = ++mapInitSeq;
   mapThemeSeq++;
   mapElementId = elementId;
@@ -1722,9 +1725,14 @@ export async function updateUserMarker(lat, lng) {
   }
 }
 
+let routeRenderSeq = 0;
+
 function clearRenderedRouteOverlays() {
   routePolylines.forEach((p) => {
     animatedDirectionPolylines.delete(p);
+    try {
+      window.google?.maps?.event?.clearInstanceListeners?.(p);
+    } catch (_) {}
     p.setMap(null);
   });
   routePolylines = [];
@@ -1740,6 +1748,7 @@ function clearRenderedRouteOverlays() {
  * Clears any previously rendered route polylines, markers, and cached route state.
  */
 export function clearRoute() {
+  routeRenderSeq++;
   clearRenderedRouteOverlays();
   cachedTransitRoutes.clear();
   renderedRoutesData = [];
@@ -2292,12 +2301,15 @@ async function renderSingleRoute(
  * Replaces legacy DirectionsService.route() + DirectionsRenderer.setDirections().
  */
 async function showRoute(origin, destination, travelMode = "TRANSIT") {
+  const currentMapSeq = mapInitSeq;
   await loadGoogleMaps();
-  if (!map) throw new Error("Map not initialized.");
+  if (!map || currentMapSeq !== mapInitSeq) throw new Error("Map not initialized.");
 
   const { Route } = await google.maps.importLibrary("routes");
+  if (!map || currentMapSeq !== mapInitSeq) return false;
 
   clearRoute();
+  const currentRouteSeq = ++routeRenderSeq;
 
   const originLoc = toLatLngLiteral(origin) || origin;
   const destinationLoc = toLatLngLiteral(destination) || destination;
@@ -2318,6 +2330,9 @@ async function showRoute(origin, destination, travelMode = "TRANSIT") {
   };
 
   const { routes } = await Route.computeRoutes(request);
+  if (!map || currentMapSeq !== mapInitSeq || currentRouteSeq !== routeRenderSeq) {
+    return false;
+  }
 
   if (!routes || routes.length === 0) {
     return false;
@@ -3124,9 +3139,11 @@ export async function syncMarkers(locations) {
     return;
   }
 
+  const currentMapSeq = mapInitSeq;
   try {
     await loadGoogleMaps();
     const { AdvancedMarkerElement } = await google.maps.importLibrary("marker");
+    if (!map || !infoWindow || currentMapSeq !== mapInitSeq) return;
     const currentIds = new Set();
 
     for (const loc of locations) {

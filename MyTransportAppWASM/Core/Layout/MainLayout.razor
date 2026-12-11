@@ -2,6 +2,7 @@
 @inject IUserSettingsService UserSettings
 @inject FirebaseClientService Firebase
 @inject ThemeService Theme
+@inject Microsoft.Extensions.Logging.ILogger<MainLayout> Logger
 
 <div class="@PageClass">
     <!-- Skip link for keyboard users — visually hidden until focused -->
@@ -18,14 +19,17 @@
 
     <main id="main-content" tabindex="-1" @onclick="@OptionalMouse(!isCollapsed, CollapseSidebar)">
         <article class="content px-4">
-            <ErrorBoundary>
+            <ErrorBoundary @ref="_errorBoundary">
                 <ChildContent>
                     @Body
                 </ChildContent>
                 <ErrorContent>
-                    <div class="alert alert-danger m-3">
+                    <div class="alert alert-danger m-3" role="alert">
                         <h4>@Language["ErrorTitle"]</h4>
                         <p>@Language["ErrorMessage"]</p>
+                        <button type="button" class="btn btn--primary mt-2" @onclick="RecoverError">
+                            @Language["Retry"]
+                        </button>
                     </div>
                 </ErrorContent>
             </ErrorBoundary>
@@ -39,6 +43,7 @@
     [CascadingParameter] private AuthSessionState? AuthState { get; set; }
     [CascadingParameter] private LanguageService Language { get; set; } = default!;
 
+    private ErrorBoundary? _errorBoundary;
     private bool isCollapsed = false;
     private bool isHovered = false;
     private int preferenceVersion;
@@ -48,6 +53,13 @@
 
     private string PageClass => $"page {(EffectiveIsCollapsed ? "page--sidebar-collapsed" : "page--sidebar-expanded")}";
     private string SidebarClass => $"sidebar {(EffectiveIsCollapsed ? "collapsed" : "")}".Trim();
+
+    protected override void OnParametersSet()
+    {
+        _errorBoundary?.Recover();
+    }
+
+    private void RecoverError() => _errorBoundary?.Recover();
 
     protected override async Task OnParametersSetAsync()
     {
@@ -80,7 +92,7 @@
             }
             catch (JSException ex)
             {
-                Console.Error.WriteLine($"Google One Tap could not start: {ex.Message}");
+                Logger.LogDebug(ex, "Google One Tap could not start.");
             }
         }
     }
@@ -100,7 +112,7 @@
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"Could not apply preferences: {ex.Message}");
+            Logger.LogWarning(ex, "Could not apply user preferences.");
         }
     }
 

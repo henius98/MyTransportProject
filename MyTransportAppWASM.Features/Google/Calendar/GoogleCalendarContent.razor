@@ -100,10 +100,10 @@
               <div class="gcal-month-grid" style="--gcal-rows: @Calendar.GridWeekCount">
                 @foreach (var day in Calendar.GridDays)
                 {
-                  var dayEvents = Calendar.EventsOn(day).ToList();
+                  var dayEvents = Calendar.EventsOn(day);
                   @if (day.DayOfWeek == DayOfWeek.Monday)
                   {
-                    <div class="gcal-week-number" aria-label="Week @ISOWeek.GetWeekOfYear(day)">@ISOWeek.GetWeekOfYear(day)</div>
+                    <div @key="@($"week-{day:yyyyMMdd}")" class="gcal-week-number" aria-label="Week @ISOWeek.GetWeekOfYear(day)">@ISOWeek.GetWeekOfYear(day)</div>
                   }
                   <div class="gcal-day @(day.Month != Calendar.DisplayMonth.Month ? "gcal-day-outside" : "")" @key="day">
                     @if (day < Calendar.GridStart.AddDays(7))
@@ -276,6 +276,7 @@
 
   private static readonly string[] WeekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   private readonly CancellationTokenSource lifetime = new();
+  private bool _disposed;
   private string calendarId = string.Empty;
   private DateTime? dayDetails;
   private GoogleCalendarEvent? selectedEvent;
@@ -313,7 +314,7 @@
 
   private async Task SwitchMonthAsync(DateTime targetDay)
   {
-    if (Calendar.Busy || lifetime.IsCancellationRequested) return;
+    if (_disposed || Calendar.Busy || lifetime.IsCancellationRequested) return;
     NewEvent(targetDay);
     showEditor = false;
     await Calendar.SwitchMonthAsync(UserId, targetDay, lifetime.Token);
@@ -339,8 +340,9 @@
 
   private async Task RefreshAsync()
   {
+    if (_disposed) return;
     await Calendar.RefreshAsync(UserId, incrementTasks: true, lifetime.Token);
-    if (lifetime.IsCancellationRequested) return;
+    if (_disposed || lifetime.IsCancellationRequested) return;
 
     if (string.IsNullOrEmpty(calendarId))
       calendarId = Calendar.DefaultWritableCalendarId();
@@ -401,9 +403,10 @@
 
   private async Task SaveAsync()
   {
+    if (_disposed) return;
     var saved = await Calendar.SaveEventAsync(
       UserId, calendarId, selectedEvent, title, description, location, allDay, startsAt, endsAt, lifetime.Token);
-    if (saved == null || lifetime.IsCancellationRequested) return;
+    if (saved == null || _disposed || lifetime.IsCancellationRequested) return;
 
     showEditor = false;
     selectedEvent = null;
@@ -412,8 +415,8 @@
 
   private async Task DeleteAsync()
   {
-    if (selectedEvent == null || !confirmDelete) return;
-    if (!await Calendar.DeleteEventAsync(UserId, selectedEvent, lifetime.Token) || lifetime.IsCancellationRequested)
+    if (_disposed || selectedEvent == null || !confirmDelete) return;
+    if (!await Calendar.DeleteEventAsync(UserId, selectedEvent, lifetime.Token) || _disposed || lifetime.IsCancellationRequested)
       return;
 
     ResetEditorFields();
@@ -422,6 +425,8 @@
 
   public void Dispose()
   {
+    if (_disposed) return;
+    _disposed = true;
     lifetime.Cancel();
     lifetime.Dispose();
   }

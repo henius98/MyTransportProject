@@ -27,8 +27,10 @@ public class GoogleCalendarRenderingTests
     Assert.True(html.IndexOf("End of today", StringComparison.Ordinal) < html.IndexOf("Next task", StringComparison.Ordinal));
     Assert.DoesNotContain("gcal-mini", html);
     module.Verify(js => js.InvokeAsync<GoogleCalendarEvent[]>("listEvents",
+        It.IsAny<CancellationToken>(),
         It.Is<object?[]>(args => Equals(args[1], "primary"))), Times.Once);
     module.Verify(js => js.InvokeAsync<GoogleCalendarEvent[]>("listEvents",
+        It.IsAny<CancellationToken>(),
         It.Is<object?[]>(args => Equals(args[1], Holidays))), Times.Once);
   }
 
@@ -48,6 +50,7 @@ public class GoogleCalendarRenderingTests
     var (_, module) = await RenderAsync(subscribedHolidays: true);
 
     module.Verify(js => js.InvokeAsync<GoogleCalendarEvent[]>("listEvents",
+        It.IsAny<CancellationToken>(),
         It.Is<object?[]>(args => Equals(args[1], Holidays))), Times.Once);
   }
 
@@ -103,7 +106,7 @@ public class GoogleCalendarRenderingTests
     Assert.Contains("Connect Google Tasks", html);
     Assert.Contains("Time until midnight in Malaysia", html);
     Assert.Contains("Personal appointment", html);
-    module.Verify(js => js.InvokeAsync<GoogleTaskList[]>("listTaskLists", It.IsAny<object?[]>()), Times.Never);
+    module.Verify(js => js.InvokeAsync<GoogleTaskList[]>("listTaskLists", It.IsAny<CancellationToken>(), It.IsAny<object?[]>()), Times.Never);
   }
 
   [Fact]
@@ -125,21 +128,21 @@ public class GoogleCalendarRenderingTests
     var runtime = new Mock<IJSRuntime>();
     var module = new Mock<IJSObjectReference>();
     runtime.Setup(js => js.InvokeAsync<IJSObjectReference>("import", It.IsAny<object?[]>())).ReturnsAsync(module.Object);
-    module.Setup(js => js.InvokeAsync<bool>("isConnected", It.Is<object?[]>(args => Equals(args[1], "tasks"))))
+    module.Setup(js => js.InvokeAsync<bool>("isConnected", It.IsAny<CancellationToken>(), It.Is<object?[]>(args => Equals(args[1], "tasks"))))
         .ReturnsAsync(tasksConnected);
     var groups = taskGroups ?? [];
-    module.Setup(js => js.InvokeAsync<GoogleTaskList[]>("listTaskLists", It.IsAny<object?[]>()))
+    module.Setup(js => js.InvokeAsync<GoogleTaskList[]>("listTaskLists", It.IsAny<CancellationToken>(), It.IsAny<object?[]>()))
         .ReturnsAsync(groups.Select((_, index) => new GoogleTaskList { Id = index.ToString() }).ToArray());
-    module.Setup(js => js.InvokeAsync<GoogleTask[]>("listTasks", It.IsAny<object?[]>()))
-        .Returns((string _, object?[]? args) => failTasks
+    module.Setup(js => js.InvokeAsync<GoogleTask[]>("listTasks", It.IsAny<CancellationToken>(), It.IsAny<object?[]>()))
+        .Returns((string _, CancellationToken _, object?[]? args) => failTasks
             ? ValueTask.FromException<GoogleTask[]>(new JSException("Offline"))
             : ValueTask.FromResult(groups[int.Parse((string)args![1]!)]));
     List<MyTransportAppWASM.Features.Google.Models.GoogleCalendar> calendars = [new() { Id = "primary", Summary = "Personal", Primary = true, AccessRole = "owner" }];
     if (subscribedHolidays)
       calendars.Add(new() { Id = Holidays, Summary = "Holidays in Malaysia", AccessRole = "reader" });
-    module.Setup(js => js.InvokeAsync<MyTransportAppWASM.Features.Google.Models.GoogleCalendar[]>("listCalendars", It.IsAny<object?[]>())).ReturnsAsync(calendars.ToArray());
-    module.Setup(js => js.InvokeAsync<GoogleCalendarEvent[]>("listEvents", It.IsAny<object?[]>()))
-        .Returns((string _, object?[]? args) =>
+    module.Setup(js => js.InvokeAsync<MyTransportAppWASM.Features.Google.Models.GoogleCalendar[]>("listCalendars", It.IsAny<CancellationToken>(), It.IsAny<object?[]>())).ReturnsAsync(calendars.ToArray());
+    module.Setup(js => js.InvokeAsync<GoogleCalendarEvent[]>("listEvents", It.IsAny<CancellationToken>(), It.IsAny<object?[]>()))
+        .Returns((string _, CancellationToken _, object?[]? args) =>
         {
           var isHoliday = Equals(args![1], Holidays);
           if (isHoliday && failHolidays) return ValueTask.FromException<GoogleCalendarEvent[]>(new JSException("Offline"));

@@ -59,15 +59,15 @@ test("the worker avoids duplicate notification payloads and confines links to th
     assert.equal(instance.shown[0].options.data.url, "https://example.com/MyTransportProject/");
 });
 
-test("the worker loads SDK scripts from configured sdkBase query parameter", () => {
+test("the worker loads SDK scripts from allowlisted gstatic sdkBase and rejects untrusted origins", () => {
     const config = { apiKey: "public-key", projectId: "test" };
     const url = new URL("https://example.com/MyTransportProject/firebase-messaging-sw.js");
     url.searchParams.set("config", JSON.stringify(config));
-    url.searchParams.set("sdkBase", "https://cdn.example.com/firebase/10.14.1");
+    url.searchParams.set("sdkBase", "https://www.gstatic.com/firebasejs/10.14.1");
     const imported = [];
     const self = {
         location: url,
-        registration: { scope: "https://example.com/MyTransportProject/" },
+        registration: { scope: "https://example.com/MyTransportProject/firebase-cloud-messaging-push-scope/" },
         addEventListener: () => {}
     };
     const firebase = {
@@ -76,7 +76,37 @@ test("the worker loads SDK scripts from configured sdkBase query parameter", () 
     };
     runInContext(source, createContext({ URL, self, firebase, clients: {}, importScripts: s => imported.push(s) }));
     assert.deepEqual(imported, [
-        "https://cdn.example.com/firebase/10.14.1/firebase-app-compat.js",
-        "https://cdn.example.com/firebase/10.14.1/firebase-messaging-compat.js"
+        "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js",
+        "https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"
     ]);
+
+    // Untrusted sdkBase falls back to pinned default
+    const untrustedUrl = new URL("https://example.com/MyTransportProject/firebase-messaging-sw.js");
+    untrustedUrl.searchParams.set("config", JSON.stringify(config));
+    untrustedUrl.searchParams.set("sdkBase", "https://evil.example/firebase/10.14.1");
+    const fallbackImported = [];
+    runInContext(source, createContext({
+        URL,
+        self: { ...self, location: untrustedUrl },
+        firebase,
+        clients: {},
+        importScripts: s => fallbackImported.push(s)
+    }));
+    assert.deepEqual(fallbackImported, [
+        "https://www.gstatic.com/firebasejs/11.4.0/firebase-app-compat.js",
+        "https://www.gstatic.com/firebasejs/11.4.0/firebase-messaging-compat.js"
+    ]);
+});
+
+test("the worker ignores missing or invalid config without throwing", () => {
+    const url = new URL("https://example.com/MyTransportProject/firebase-messaging-sw.js");
+    url.searchParams.set("config", "{not-json");
+    const imported = [];
+    const self = {
+        location: url,
+        registration: { scope: "https://example.com/MyTransportProject/firebase-cloud-messaging-push-scope/" },
+        addEventListener: () => {}
+    };
+    runInContext(source, createContext({ URL, self, firebase: {}, clients: {}, importScripts: s => imported.push(s) }));
+    assert.equal(imported.length, 0);
 });

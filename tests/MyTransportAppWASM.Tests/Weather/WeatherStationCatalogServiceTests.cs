@@ -106,8 +106,7 @@ public class WeatherStationCatalogServiceTests
     cts.Cancel();
 
     // First call is cancelled
-    var cancelledResult = await service.GetAllStationsAsync(cts.Token);
-    Assert.Empty(cancelledResult);
+    await Assert.ThrowsAsync<OperationCanceledException>(() => service.GetAllStationsAsync(cts.Token));
 
     // Subsequent caller should still succeed
     var subsequentResult = await service.GetAllStationsAsync();

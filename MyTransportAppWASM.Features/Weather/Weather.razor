@@ -407,40 +407,51 @@
     query.PendingSearchText = null;
   }
 
+  private bool _isResettingLocation;
+
   private async Task ResetToLocalLocation()
   {
-    errorMessage = null;
-    var pos = await LocationService.GetCurrentLocationAsync(forceRefresh: true);
-    if (_isDisposed) return;
-
-    if (pos != null)
+    if (_isResettingLocation || _isDisposed) return;
+    _isResettingLocation = true;
+    try
     {
-      query.Latitude = pos.Latitude;
-      query.Longitude = pos.Longitude;
-      query.LocationId = null;
-      var address = await PlaceResolutionService.ReverseGeocodeAsync(pos.Latitude, pos.Longitude);
+      errorMessage = null;
+      var pos = await LocationService.GetCurrentLocationAsync(forceRefresh: true);
       if (_isDisposed) return;
 
-      query.PlaceName = string.IsNullOrWhiteSpace(address) ? Language["CurrentLocationLabel"] : address;
-      locationSearchText = query.PlaceName;
-      query.PendingSearchText = null;
-      try
+      if (pos != null)
       {
-        await WeatherPlannerService.ResolveNearestLocationAsync(query, updatePlaceName: false, _cts.Token);
+        query.Latitude = pos.Latitude;
+        query.Longitude = pos.Longitude;
+        query.LocationId = null;
+        var address = await PlaceResolutionService.ReverseGeocodeAsync(pos.Latitude, pos.Longitude);
+        if (_isDisposed) return;
+
+        query.PlaceName = string.IsNullOrWhiteSpace(address) ? Language["CurrentLocationLabel"] : address;
+        locationSearchText = query.PlaceName;
+        query.PendingSearchText = null;
+        try
+        {
+          await WeatherPlannerService.ResolveNearestLocationAsync(query, updatePlaceName: false, _cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+          return;
+        }
       }
-      catch (OperationCanceledException)
+      else
       {
+        errorMessage = Language["LocationPermissionError"];
         return;
       }
-    }
-    else
-    {
-      errorMessage = Language["LocationPermissionError"];
-      return;
-    }
 
-    if (_isDisposed) return;
-    await LoadPlanAsync();
+      if (_isDisposed) return;
+      await LoadPlanAsync();
+    }
+    finally
+    {
+      _isResettingLocation = false;
+    }
   }
 
   private static string FormatDateInputValue(DateTime value) =>

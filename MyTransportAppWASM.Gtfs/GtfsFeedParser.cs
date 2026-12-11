@@ -9,6 +9,7 @@ namespace MyTransportAppWASM.Gtfs;
 /// </summary>
 public static class GtfsFeedParser
 {
+  private const int MaximumVehicles = 50_000;
   private const uint FeedEntityTag = 18;
   private const uint EntityVehicleTag = 34;
   private const uint VehicleTripTag = 10;
@@ -44,22 +45,26 @@ public static class GtfsFeedParser
     try
     {
       var input = new ProtoReader(data.Span);
-      var entityIndex = 0;
+      var fieldIndex = 0;
+      var vehicleCount = 0;
       while (input.ReadTag() is var tag && tag != 0)
       {
+        if ((fieldIndex++ & 255) == 0)
+        {
+          cancellationToken.ThrowIfCancellationRequested();
+        }
+
         if (tag != FeedEntityTag)
         {
           input.SkipField(tag);
           continue;
         }
 
-        if ((entityIndex++ & 255) == 0)
-        {
-          cancellationToken.ThrowIfCancellationRequested();
-        }
-
         var entity = input.ReadSubReader();
-        ParseEntity(ref entity, addVehicle);
+        if (ParseEntity(ref entity, addVehicle) && ++vehicleCount > MaximumVehicles)
+        {
+          throw new GtfsFeedParsingException($"GTFS feed exceeded the maximum allowed vehicle count of {MaximumVehicles}.");
+        }
       }
     }
     catch (Exception ex) when (ex is not OperationCanceledException and not GtfsFeedParsingException)
@@ -68,7 +73,7 @@ public static class GtfsFeedParser
     }
   }
 
-  private static void ParseEntity(
+  private static bool ParseEntity(
     ref ProtoReader input,
     Action<string?, string?, float, float, float, float, ulong> addVehicle)
   {
@@ -85,17 +90,26 @@ public static class GtfsFeedParser
       ParseVehicle(ref vehicleMessage, ref vehicle);
     }
 
-    if (vehicle.HasPosition)
+    if (vehicle.HasPosition &&
+        vehicle.HasLatitude &&
+        vehicle.HasLongitude &&
+        float.IsFinite(vehicle.Latitude) &&
+        float.IsFinite(vehicle.Longitude) &&
+        vehicle.Latitude is >= -90f and <= 90f &&
+        vehicle.Longitude is >= -180f and <= 180f)
     {
       addVehicle(
         vehicle.HasTrip ? vehicle.RouteId ?? string.Empty : null,
         vehicle.HasVehicleDescriptor ? vehicle.VehicleId ?? string.Empty : null,
         vehicle.Latitude,
         vehicle.Longitude,
-        vehicle.Bearing,
-        vehicle.Speed,
+        float.IsFinite(vehicle.Bearing) ? vehicle.Bearing : 0f,
+        float.IsFinite(vehicle.Speed) ? vehicle.Speed : 0f,
         vehicle.Timestamp);
+      return true;
     }
+
+    return false;
   }
 
   private static void ParseVehicle(ref ProtoReader input, ref ParsedVehicle vehicle)
@@ -167,9 +181,11 @@ public static class GtfsFeedParser
       {
         case PositionLatitudeTag:
           vehicle.Latitude = input.ReadFloat();
+          vehicle.HasLatitude = true;
           break;
         case PositionLongitudeTag:
           vehicle.Longitude = input.ReadFloat();
+          vehicle.HasLongitude = true;
           break;
         case PositionBearingTag:
           vehicle.Bearing = input.ReadFloat();
@@ -196,6 +212,8 @@ public static class GtfsFeedParser
     public bool HasTrip;
     public bool HasVehicleDescriptor;
     public bool HasPosition;
+    public bool HasLatitude;
+    public bool HasLongitude;
   }
 
   private ref struct ProtoReader

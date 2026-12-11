@@ -5,9 +5,15 @@ const MAX_DEVICES_PER_USER = 20;
 const devices = (db) => db.collection("pushDevices");
 const deviceId = (token) => createHash("sha256").update(token).digest("hex");
 
-export async function handlePushRegistration(request, {db}) {
+export async function handlePushRegistration(request, {db, auth}) {
   if (!request.auth?.uid) {
     throw new HttpsError("unauthenticated", "Sign in to manage notifications.");
+  }
+  if (auth) {
+    const user = await auth.getUser(request.auth.uid);
+    if (user.disabled) {
+      throw new HttpsError("permission-denied", "This account is disabled.");
+    }
   }
   const {action, token} = request.data ?? {};
   if (
@@ -63,6 +69,7 @@ export async function handlePushWebhook(
   }
 
   const {uid, title, body, url = ""} = request.body ?? {};
+  const trimmedUrl = typeof url === "string" ? url.trim() : "";
   if (
     typeof uid !== "string" ||
     !/^[A-Za-z0-9_-]{1,128}$/.test(uid) ||
@@ -72,36 +79,42 @@ export async function handlePushWebhook(
     typeof body !== "string" ||
     body.length > 500 ||
     typeof url !== "string" ||
+    url !== trimmedUrl ||
     url.length > 512 ||
     url.startsWith("//") ||
-    /^[a-z]+:/i.test(url)
+    url.includes("\\") ||
+    /^[a-z][a-z0-9+.-]*:/i.test(url)
   ) {
     return response.status(400).json({error: "Invalid notification"});
   }
 
-  const snapshot = await devices(db)
-      .where("uid", "==", uid)
-      .limit(MAX_DEVICES_PER_USER)
-      .get();
-  if (snapshot.empty) return response.status(200).json({sent: 0, failed: 0});
-  const registrations = snapshot.docs;
-  const result = await messaging.sendEachForMulticast({
-    tokens: registrations.map((doc) => doc.data().token),
-    data: {title: title.trim(), body, url},
-  });
-  await Promise.all(
-      result.responses.map((item, index) => {
-        if (
-          [
-            "messaging/registration-token-not-registered",
-            "messaging/invalid-registration-token",
-          ].includes(item.error?.code)
-        ) {
-          return registrations[index].ref.delete();
-        }
-      }),
-  );
-  return response
-      .status(200)
-      .json({sent: result.successCount, failed: result.failureCount});
+  try {
+    const snapshot = await devices(db)
+        .where("uid", "==", uid)
+        .limit(MAX_DEVICES_PER_USER)
+        .get();
+    if (snapshot.empty) return response.status(200).json({sent: 0, failed: 0});
+    const registrations = snapshot.docs;
+    const result = await messaging.sendEachForMulticast({
+      tokens: registrations.map((doc) => doc.data().token),
+      data: {title: title.trim(), body, url},
+    });
+    await Promise.all(
+        result.responses.map((item, index) => {
+          if (
+            [
+              "messaging/registration-token-not-registered",
+              "messaging/invalid-registration-token",
+            ].includes(item.error?.code)
+          ) {
+            return registrations[index].ref.delete();
+          }
+        }),
+    );
+    return response
+        .status(200)
+        .json({sent: result.successCount, failed: result.failureCount});
+  } catch {
+    return response.status(500).json({error: "Failed to deliver notification"});
+  }
 }

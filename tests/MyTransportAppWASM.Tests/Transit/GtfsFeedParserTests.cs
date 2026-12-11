@@ -71,6 +71,59 @@ public sealed class GtfsFeedParserTests
       Parse(BuildFeed(1).ToByteArray(), cancellation.Token));
   }
 
+  [Fact]
+  public void ParseVehicles_EmptyPayloadThrowsParsingException()
+  {
+    Assert.Throws<GtfsFeedParsingException>(() => Parse(ReadOnlyMemory<byte>.Empty));
+  }
+
+  [Fact]
+  public void ParseVehicles_SkipsEmptyPositionAndInvalidCoordinates()
+  {
+    var feed = new FeedMessage
+    {
+      Header = new FeedHeader { GtfsRealtimeVersion = "2.0" }
+    };
+    // Empty position submessage
+    feed.Entity.Add(new FeedEntity { Id = "empty-pos", Vehicle = new VehiclePosition { Position = new Position() } });
+    // NaN latitude
+    feed.Entity.Add(new FeedEntity { Id = "nan-pos", Vehicle = new VehiclePosition { Position = new Position { Latitude = float.NaN, Longitude = 101.6f } } });
+    // Out-of-range latitude
+    feed.Entity.Add(new FeedEntity { Id = "oor-pos", Vehicle = new VehiclePosition { Position = new Position { Latitude = 95f, Longitude = 101.6f } } });
+    // Valid position
+    feed.Entity.Add(new FeedEntity
+    {
+      Id = "valid-pos",
+      Vehicle = new VehiclePosition
+      {
+        Vehicle = new VehicleDescriptor { Id = "v-ok" },
+        Position = new Position { Latitude = 3.14f, Longitude = 101.68f, Bearing = float.PositiveInfinity, Speed = float.NaN }
+      }
+    });
+
+    var parsed = Parse(feed.ToByteArray());
+    var vehicle = Assert.Single(parsed);
+    Assert.Equal("v-ok", vehicle.VehicleId);
+    Assert.Equal(0f, vehicle.Bearing);
+    Assert.Equal(0f, vehicle.Speed);
+  }
+
+  [Fact]
+  public void ParseVehicles_RejectsMalformedVarintAndDeepGroups()
+  {
+    // Unterminated 11-byte varint
+    byte[] badVarint = [0x08, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80];
+    Assert.Throws<GtfsFeedParsingException>(() => Parse(badVarint));
+
+    // Zero tag
+    Assert.Throws<GtfsFeedParsingException>(() => Parse(new byte[] { 0x00 }));
+
+    // Exceeds MaximumGroupDepth (11 nested start-group tags for field 3: (3 << 3) | 3 = 0x1B)
+    var deepGroups = new byte[12];
+    Array.Fill(deepGroups, (byte)0x1B);
+    Assert.Throws<GtfsFeedParsingException>(() => Parse(deepGroups));
+  }
+
   private static List<BusLocation> Parse(
     ReadOnlyMemory<byte> payload,
     CancellationToken cancellationToken = default)

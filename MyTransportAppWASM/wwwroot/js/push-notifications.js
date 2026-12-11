@@ -52,6 +52,9 @@ async function updateRegistration(uid, action, token) {
   await callable({ action, token });
 }
 
+const pushWorkerScopeUrl = new URL("../firebase-cloud-messaging-push-scope/", import.meta.url);
+const appScopeUrl = new URL("../", import.meta.url);
+
 async function workerRegistration(app) {
   const { apiKey, appId, authDomain, messagingSenderId, projectId } =
     app.options;
@@ -60,17 +63,20 @@ async function workerRegistration(app) {
   url.searchParams.set("config", JSON.stringify(config));
   url.searchParams.set("sdkBase", firebaseSdkBase);
   return navigator.serviceWorker.register(url.href, {
-    scope: new URL("../", import.meta.url).pathname,
+    scope: pushWorkerScopeUrl.pathname,
   });
 }
 
 async function listenInForeground(registration) {
-  if (foregroundListener) return;
+  if (foregroundListener) {
+    foregroundListener();
+    foregroundListener = null;
+  }
   const { sdk, messaging } = await getContext();
-  foregroundListener = sdk.onMessage(messaging, (payload) => {
+  const unsubscribe = sdk.onMessage(messaging, (payload) => {
     const data = payload.data || payload.notification;
     if (!data?.title || !localStorage.getItem("push-token")) return;
-    const scope = registration.scope;
+    const scope = appScopeUrl.href;
     const requested = new URL(data.url || scope, scope);
     const url =
       requested.origin === location.origin && requested.href.startsWith(scope)
@@ -82,13 +88,14 @@ async function listenInForeground(registration) {
       data: { url },
     });
   });
+  foregroundListener = typeof unsubscribe === "function" ? unsubscribe : () => {};
 }
 
 export async function status(uid) {
     if (!supported()) return "unsupported";
     if (Notification.permission === "denied") return "denied";
     const registration = await navigator.serviceWorker.getRegistration(
-      new URL("../", import.meta.url).href,
+      pushWorkerScopeUrl.href,
     );
     if (!registration || !(await registration.pushManager.getSubscription()))
       return "disabled";
@@ -178,11 +185,13 @@ async function rollbackSubscription(sdk, messaging, registration) {
 }
 
 export async function disable(uid) {
+    if (foregroundListener) {
+      foregroundListener();
+      foregroundListener = null;
+    }
     const token = localStorage.getItem("push-token");
     const registration = supported()
-      ? await navigator.serviceWorker.getRegistration(
-          new URL("../", import.meta.url).href,
-        )
+      ? await navigator.serviceWorker.getRegistration(pushWorkerScopeUrl.href)
       : null;
     const subscription = registration
       ? await registration.pushManager.getSubscription()
@@ -234,7 +243,7 @@ export async function ensureForegroundListener() {
   }
   try {
     const registration = await navigator.serviceWorker.getRegistration(
-      new URL("../", import.meta.url).href,
+      pushWorkerScopeUrl.href,
     );
     if (registration) await listenInForeground(registration);
   } catch (error) {

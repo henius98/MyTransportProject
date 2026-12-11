@@ -83,7 +83,7 @@ export async function handleGoogleConnection(request, dependencies) {
     );
   }
   const origin = request.rawRequest.get("origin");
-  if (!allowedOrigins.includes(origin)) {
+  if (!origin || !allowedOrigins.includes(origin)) {
     throw new HttpsError(
         "permission-denied",
         "This site's origin is not allowed to connect Google services.",

@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace MyTransportAppWASM.Core.Auth
 {
-  public sealed class UserSettingsService : IUserSettingsService, IDisposable
+  public sealed class UserSettingsService : IUserSettingsService, IAsyncDisposable, IDisposable
   {
     private const string ConnectivityModulePath = "./js/browser-connectivity.js";
     private const string CloudReadUnavailableError =
@@ -541,6 +541,10 @@ namespace MyTransportAppWASM.Core.Auth
       catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
       {
       }
+      catch (Exception ex)
+      {
+        _logger.LogWarning(ex, "Background user settings sync failed.");
+      }
       finally
       {
         if (lockAcquired)
@@ -585,6 +589,24 @@ namespace MyTransportAppWASM.Core.Auth
       if (SyncError == message) return;
       SyncError = message;
       SyncStatusChanged?.Invoke();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+      if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+      _authSession.StateChanged -= HandleAuthStateChanged;
+      var detachListener = _onlineListenerAttached;
+      _onlineListenerAttached = false;
+      if (detachListener || _connectivityModule.LoadedModule is not null)
+      {
+        await DisposeConnectivityAsync(detachListener);
+      }
+
+      _onlineDotNetRef?.Dispose();
+      _onlineDotNetRef = null;
+      _disposeCts.Cancel();
+      _disposeCts.Dispose();
+      _settingsLock.Dispose();
     }
 
     public void Dispose()

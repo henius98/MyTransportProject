@@ -81,6 +81,14 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
     await _refreshLock.WaitAsync(cancellationToken);
     try
     {
+      if (_disposed)
+      {
+        throw new ObjectDisposedException(nameof(TransitTrackingService));
+      }
+      if (Interlocked.Exchange(ref _pendingReset, 0) != 0)
+      {
+        ResetCore();
+      }
       var nearbyRealtimeProviders = _transportProviders.Where(p =>
         p.HasRealtimeFeed &&
         GeoMath.DistanceKilometers(latitude, longitude, p.CenterLat, p.CenterLng) <= p.RadiusKm
@@ -184,7 +192,20 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
     }
     finally
     {
-      _refreshLock.Release();
+      if (Interlocked.Exchange(ref _pendingReset, 0) != 0)
+      {
+        ResetCore();
+      }
+      if (!_disposed)
+      {
+        try
+        {
+          _refreshLock.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+      }
     }
   }
 
@@ -193,7 +214,39 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
     CancellationToken cancellationToken = default) =>
     Task.FromResult(LiveRouting.EnrichRoutes(googleRoutes, [.. CachedVehicles]));
 
+  private int _pendingReset;
+
   public void Reset()
+  {
+    if (_disposed) return;
+    var acquireTask = _refreshLock.WaitAsync(0);
+    if (acquireTask.IsCompletedSuccessfully && acquireTask.Result)
+    {
+      try
+      {
+        ResetCore();
+      }
+      finally
+      {
+        if (!_disposed)
+        {
+          try
+          {
+            _refreshLock.Release();
+          }
+          catch (ObjectDisposedException)
+          {
+          }
+        }
+      }
+    }
+    else
+    {
+      Interlocked.Exchange(ref _pendingReset, 1);
+    }
+  }
+
+  private void ResetCore()
   {
     _transitRefresh.Clear();
     _cachedVehicles = [];

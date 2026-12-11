@@ -10,61 +10,61 @@ public sealed class GoogleWorkspaceService(IJSRuntime jsRuntime, FirebaseClientS
       "./js/google-services.js",
       firebaseClient is null ? null : firebaseClient.EnsureConfiguredAsync);
 
-  public Task ConnectAsync(string uid, string service) =>
-      InvokeVoidAsync("connect", uid, service);
+  public Task ConnectAsync(string uid, string service, CancellationToken cancellationToken = default) =>
+      InvokeVoidAsync("connect", cancellationToken, uid, service);
 
-  public Task<bool> IsConnectedAsync(string uid, string service) =>
-      InvokeAsync<bool>("isConnected", uid, service);
+  public Task<bool> IsConnectedAsync(string uid, string service, CancellationToken cancellationToken = default) =>
+      InvokeAsync<bool>("isConnected", cancellationToken, uid, service);
 
-  public Task<GoogleCalendar[]> ListCalendarsAsync(string uid) =>
-      InvokeAsync<GoogleCalendar[]>("listCalendars", uid);
+  public Task<GoogleCalendar[]> ListCalendarsAsync(string uid, CancellationToken cancellationToken = default) =>
+      InvokeAsync<GoogleCalendar[]>("listCalendars", cancellationToken, uid);
 
   public Task<GoogleCalendarEvent[]> ListEventsAsync(
-      string uid, string calendarId, string startIso, string endIso) =>
-      InvokeAsync<GoogleCalendarEvent[]>("listEvents", uid, calendarId, startIso, endIso);
+      string uid, string calendarId, string startIso, string endIso, CancellationToken cancellationToken = default) =>
+      InvokeAsync<GoogleCalendarEvent[]>("listEvents", cancellationToken, uid, calendarId, startIso, endIso);
 
   public Task<GoogleCalendarEvent> SaveEventAsync(
-      string uid, string calendarId, string? eventId, GoogleEventEdit body, string? etag = null) =>
-      InvokeAsync<GoogleCalendarEvent>("saveEvent", uid, calendarId, eventId, body, etag);
+      string uid, string calendarId, string? eventId, GoogleEventEdit body, string? etag = null, CancellationToken cancellationToken = default) =>
+      InvokeAsync<GoogleCalendarEvent>("saveEvent", cancellationToken, uid, calendarId, eventId, body, etag);
 
-  public Task DeleteEventAsync(string uid, string calendarId, string eventId, string? etag = null) =>
-      InvokeVoidAsync("deleteEvent", uid, calendarId, eventId, etag);
+  public Task DeleteEventAsync(string uid, string calendarId, string eventId, string? etag = null, CancellationToken cancellationToken = default) =>
+      InvokeVoidAsync("deleteEvent", cancellationToken, uid, calendarId, eventId, etag);
 
-  public Task<GoogleTaskList[]> ListTaskListsAsync(string uid) =>
-      InvokeAsync<GoogleTaskList[]>("listTaskLists", uid);
+  public Task<GoogleTaskList[]> ListTaskListsAsync(string uid, CancellationToken cancellationToken = default) =>
+      InvokeAsync<GoogleTaskList[]>("listTaskLists", cancellationToken, uid);
 
-  public Task<GoogleTask[]> ListTasksAsync(string uid, string listId) =>
-      InvokeAsync<GoogleTask[]>("listTasks", uid, listId);
+  public Task<GoogleTask[]> ListTasksAsync(string uid, string listId, CancellationToken cancellationToken = default) =>
+      InvokeAsync<GoogleTask[]>("listTasks", cancellationToken, uid, listId);
 
   public Task<GoogleTask> SaveTaskAsync(
-      string uid, string listId, string? taskId, GoogleTaskEdit body, string? etag = null) =>
-      InvokeAsync<GoogleTask>("saveTask", uid, listId, taskId, body, etag);
+      string uid, string listId, string? taskId, GoogleTaskEdit body, string? etag = null, CancellationToken cancellationToken = default) =>
+      InvokeAsync<GoogleTask>("saveTask", cancellationToken, uid, listId, taskId, body, etag);
 
-  public Task DeleteTaskAsync(string uid, string listId, string taskId, string? etag = null) =>
-      InvokeVoidAsync("deleteTask", uid, listId, taskId, etag);
+  public Task DeleteTaskAsync(string uid, string listId, string taskId, string? etag = null, CancellationToken cancellationToken = default) =>
+      InvokeVoidAsync("deleteTask", cancellationToken, uid, listId, taskId, etag);
 
-  public Task<GoogleTaskExtension[]> ListTaskExtensionsAsync(string uid) =>
-      InvokeAsync<GoogleTaskExtension[]>("listTaskExtensions", uid);
+  public Task<GoogleTaskExtension[]> ListTaskExtensionsAsync(string uid, CancellationToken cancellationToken = default) =>
+      InvokeAsync<GoogleTaskExtension[]>("listTaskExtensions", cancellationToken, uid);
 
-  public Task SaveTaskExtensionAsync(string uid, GoogleTaskExtension extension) =>
-      InvokeVoidAsync("saveTaskExtension", uid, extension);
+  public Task SaveTaskExtensionAsync(string uid, GoogleTaskExtension extension, CancellationToken cancellationToken = default) =>
+      InvokeVoidAsync("saveTaskExtension", cancellationToken, uid, extension);
 
-  public Task DeleteTaskExtensionsAsync(string uid, GoogleTaskReference[] deleted) =>
-      InvokeVoidAsync("deleteTaskExtensions", uid, deleted);
+  public Task DeleteTaskExtensionsAsync(string uid, GoogleTaskReference[] deleted, CancellationToken cancellationToken = default) =>
+      InvokeVoidAsync("deleteTaskExtensions", cancellationToken, uid, deleted);
 
   private async Task<T> InvokeAsync<
       [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors |
           DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)] T>(
-      string identifier, params object?[] args)
+      string identifier, CancellationToken cancellationToken, params object?[] args)
   {
-    var module = await _module.GetAsync();
-    return await module.InvokeAsync<T>(identifier, args);
+    var module = await _module.GetAsync(cancellationToken);
+    return await module.InvokeAsync<T>(identifier, cancellationToken, args);
   }
 
-  private async Task InvokeVoidAsync(string identifier, params object?[] args)
+  private async Task InvokeVoidAsync(string identifier, CancellationToken cancellationToken, params object?[] args)
   {
-    var module = await _module.GetAsync();
-    await module.InvokeVoidAsync(identifier, args);
+    var module = await _module.GetAsync(cancellationToken);
+    await module.InvokeVoidAsync(identifier, cancellationToken, args);
   }
 
   public ValueTask DisposeAsync() => _module.DisposeAsync();

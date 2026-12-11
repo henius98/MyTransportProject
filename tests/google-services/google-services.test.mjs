@@ -147,7 +147,7 @@ test("opening service pages before Firebase restores the account preserves both 
     const state = await setup();
     await state.api.connect("user-a", "calendar");
     await state.api.connect("user-a", "tasks");
-    const fresh = await setup({ storage: state.storage, currentUser: null });
+    const fresh = await setup({ session: state.session, currentUser: null });
     let restore;
     fresh.restoration = new Promise(resolve => { restore = resolve; });
     const checks = Promise.allSettled([
@@ -235,13 +235,13 @@ test("cancelling a reconnect preserves the existing unexpired access across relo
     const state = await setup();
     await state.api.connect("user-a", "calendar");
     await state.api.connect("user-a", "tasks");
-    const saved = [...state.storage.entries()];
+    const saved = [...state.session.entries()];
     state.reauthenticate = () => {
         throw new Error("The Google permission window was closed.");
     };
     await assert.rejects(state.api.connect("user-a", "calendar"), /closed/);
-    assert.deepEqual([...state.storage.entries()], saved);
-    const fresh = await setup({ storage: state.storage });
+    assert.deepEqual([...state.session.entries()], saved);
+    const fresh = await setup({ session: state.session });
     assert.equal(await fresh.api.isConnected("user-a", "calendar"), true);
     assert.equal(await fresh.api.isConnected("user-a", "tasks"), true);
     await fresh.api.listCalendars("user-a");
@@ -278,9 +278,9 @@ test("blocked storage or failed writes fall back to the current page session", a
     for (const failure of ["access", "write"]) {
         const state = await setup();
         if (failure === "access") {
-            Object.defineProperty(state.context, "localStorage", { get() { throw new Error("Storage blocked"); } });
+            Object.defineProperty(state.context, "sessionStorage", { get() { throw new Error("Storage blocked"); } });
         } else {
-            state.context.localStorage.setItem = () => { throw new Error("Quota exceeded"); };
+            state.context.sessionStorage.setItem = () => { throw new Error("Quota exceeded"); };
         }
         await state.api.connect("user-a", "calendar");
         assert.equal(await state.api.isConnected("user-a", "calendar"), true);
@@ -473,7 +473,7 @@ test("partial scope denial disconnects only the affected service so it can be re
     await assert.rejects(state.api.listCalendars("user-a"), /denied access/);
     assert.equal(await state.api.isConnected("user-a", "calendar"), false);
     assert.equal(await state.api.isConnected("user-a", "tasks"), true);
-    const fresh = await setup({ storage: state.storage });
+    const fresh = await setup({ session: state.session });
     assert.equal(await fresh.api.isConnected("user-a", "calendar"), false);
     assert.equal(await fresh.api.isConnected("user-a", "tasks"), true);
 });
@@ -513,7 +513,7 @@ test("consent failures can be retried and never grant a connection", async () =>
     }
 });
 
-test("incremental authorization scopes connect all covered services and persist in localStorage across tabs", async () => {
+test("incremental authorization scopes connect all covered services and persist in sessionStorage without localStorage", async () => {
     const state = await setup();
     state.reauthenticate = () => ({
         user: user("user-a"),
@@ -525,10 +525,10 @@ test("incremental authorization scopes connect all covered services and persist 
         ]
     });
     await state.api.connect("user-a", "calendar");
-    assert.equal(state.session.size, 0);
-    assert.equal(state.storage.size, 1);
-    const reopenedTab = await setup({ storage: state.storage });
-    assert.equal(await reopenedTab.api.isConnected("user-a", "calendar"), true);
-    assert.equal(await reopenedTab.api.isConnected("user-a", "tasks"), true);
-    assert.equal(reopenedTab.popups.length, 0);
+    assert.equal(state.session.size, 1);
+    assert.equal(state.storage.size, 0);
+    const sameSession = await setup({ session: state.session });
+    assert.equal(await sameSession.api.isConnected("user-a", "calendar"), true);
+    assert.equal(await sameSession.api.isConnected("user-a", "tasks"), true);
+    assert.equal(sameSession.popups.length, 0);
 });

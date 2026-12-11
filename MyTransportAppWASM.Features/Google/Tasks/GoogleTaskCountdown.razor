@@ -73,9 +73,38 @@
   private int loadedRefreshVersion = -1;
   private int _loadVersion;
   private readonly CancellationTokenSource lifetime = new();
+  private GoogleTask? _cachedNextTask;
+  private DateTime _cachedNextTaskDate;
 
-  private GoogleTask? NextTask => tasks.Where(task => task.Status != "completed" && task.DueDate >= now.Date)
-      .OrderBy(task => task.DueDate).FirstOrDefault();
+  private GoogleTask? NextTask
+  {
+    get
+    {
+      if (_cachedNextTaskDate != now.Date)
+      {
+        RecomputeNextTask();
+      }
+      return _cachedNextTask;
+    }
+  }
+
+  private void RecomputeNextTask()
+  {
+    _cachedNextTaskDate = now.Date;
+    GoogleTask? earliest = null;
+    foreach (var task in tasks)
+    {
+      if (task.Status == "completed" || task.DueDate is null || task.DueDate < _cachedNextTaskDate)
+      {
+        continue;
+      }
+      if (earliest is null || task.DueDate < earliest.DueDate)
+      {
+        earliest = task;
+      }
+    }
+    _cachedNextTask = earliest;
+  }
 
   protected override async Task OnParametersSetAsync()
   {
@@ -91,6 +120,8 @@
     loading = true;
     error = null;
     tasks = [];
+    _cachedNextTask = null;
+    _cachedNextTaskDate = default;
     try
     {
       var isConnected = await Workspace.IsConnectedAsync(UserId, "tasks");
@@ -103,6 +134,7 @@
       if (version == _loadVersion && !lifetime.IsCancellationRequested)
       {
         tasks = loaded.SelectMany(list => list).ToArray();
+        RecomputeNextTask();
       }
     }
     catch (Exception)

@@ -1,10 +1,12 @@
+using Microsoft.Extensions.Logging;
+
 namespace MyTransportAppWASM.Features.Weather.Services
 {
   /// <summary>
   /// Manages loading, caching, and spatial querying of the MetMalaysia recreation centres catalog.
   /// Decouples static station assets from dynamic geocoding services.
   /// </summary>
-  public sealed class WeatherStationCatalogService(HttpClient httpClient) : IWeatherStationCatalogService
+  public sealed class WeatherStationCatalogService(HttpClient httpClient, ILogger<WeatherStationCatalogService>? logger = null) : IWeatherStationCatalogService
   {
     private Task<List<MetLocation>?>? _stationsTask;
 
@@ -15,13 +17,17 @@ namespace MyTransportAppWASM.Features.Weather.Services
         var stations = await GetStationsInternalAsync(cancellationToken);
         return stations ?? (IReadOnlyList<MetLocation>)Array.Empty<MetLocation>();
       }
+      catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+      {
+        throw;
+      }
       catch (OperationCanceledException)
       {
         return Array.Empty<MetLocation>();
       }
       catch (Exception ex)
       {
-        Console.Error.WriteLine($"Failed to load MetMalaysia locations: {ex.Message}");
+        logger?.LogWarning(ex, "Failed to load MetMalaysia locations.");
         return Array.Empty<MetLocation>();
       }
     }

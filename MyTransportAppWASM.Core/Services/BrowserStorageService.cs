@@ -1,9 +1,10 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 
 namespace MyTransportAppWASM.Core.Services;
 
-public sealed class BrowserStorageService(IJSRuntime jsRuntime) : IBrowserStorageService
+public sealed class BrowserStorageService(IJSRuntime jsRuntime, ILogger<BrowserStorageService>? logger = null) : IBrowserStorageService
 {
   public async ValueTask<string?> GetStringAsync(
     string key,
@@ -47,6 +48,7 @@ public sealed class BrowserStorageService(IJSRuntime jsRuntime) : IBrowserStorag
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
+      logger?.LogDebug(ex, "Failed to read localStorage key '{Key}'.", key);
       return null;
     }
   }
@@ -62,6 +64,7 @@ public sealed class BrowserStorageService(IJSRuntime jsRuntime) : IBrowserStorag
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
+      logger?.LogWarning(ex, "Failed to write localStorage key '{Key}'.", key);
     }
   }
 
@@ -75,6 +78,7 @@ public sealed class BrowserStorageService(IJSRuntime jsRuntime) : IBrowserStorag
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
+      logger?.LogDebug(ex, "Failed to remove localStorage key '{Key}'.", key);
     }
   }
 }

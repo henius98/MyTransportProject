@@ -80,6 +80,11 @@ namespace MyTransportAppWASM.Features.Fortune
 
     private async Task HandleSetupSubmit()
     {
+      if (isSaving || _disposed)
+      {
+        return;
+      }
+
       errorMessage = null;
       if (!ValidateSetupModel())
       {
@@ -134,7 +139,11 @@ namespace MyTransportAppWASM.Features.Fortune
     private bool ValidateSetupModel()
     {
       apiKeyError = string.IsNullOrWhiteSpace(setupModel.ApiKey) ? "API Key is required" : null;
-      birthDateError = string.IsNullOrWhiteSpace(setupModel.BirthDate) ? "Birth Date is required" : null;
+      birthDateError = string.IsNullOrWhiteSpace(setupModel.BirthDate)
+        ? "Birth Date is required"
+        : (!DateOnly.TryParseExact(setupModel.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+          ? "Birth Date must be a valid YYYY-MM-DD date"
+          : null);
       birthHourError = setupModel.BirthHour is < 0 or > 23 ? "Birth Hour must be between 0 and 23" : null;
       birthMinuteError = setupModel.BirthMinute is < 0 or > 59 ? "Birth Minute must be between 0 and 59" : null;
       return apiKeyError is null && birthDateError is null && birthHourError is null && birthMinuteError is null;

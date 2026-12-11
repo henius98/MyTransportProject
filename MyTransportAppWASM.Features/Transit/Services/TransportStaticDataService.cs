@@ -6,6 +6,8 @@ namespace MyTransportAppWASM.Features.Transit.Services;
 
 public sealed class TransportStaticDataService(HttpClient httpClient) : ITransportStaticDataService
 {
+  private const int MaxStaticPayloadBytes = 32 * 1024 * 1024;
+
   private readonly ConcurrentDictionary<string, Lazy<Task<List<StaticRoute>>>> _inFlightRoutes = new(StringComparer.Ordinal);
   private readonly ConcurrentDictionary<string, Lazy<Task<string>>> _inFlightMaps = new(StringComparer.Ordinal);
   private readonly ConcurrentDictionary<string, Lazy<Task<List<StaticFrequency>>>> _inFlightFrequencies = new(StringComparer.Ordinal);
@@ -43,9 +45,14 @@ public sealed class TransportStaticDataService(HttpClient httpClient) : ITranspo
     {
       var url = BuildUrl(source, source.RouteInfoPath,
         $"?include=route_id,route_short_name,route_long_name&sort=route_id&limit={pageSize}&offset={offset}");
-      using var response = await httpClient.GetAsync(url, cancellationToken);
+      using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
       response.EnsureSuccessStatusCode();
-      using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+      if (response.Content.Headers.ContentLength > MaxStaticPayloadBytes)
+      {
+        throw new InvalidOperationException("Static route payload exceeded maximum allowed size.");
+      }
+      using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+      using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
       var rows = document.RootElement.GetProperty("data");
       foreach (var row in rows.EnumerateArray())
       {
@@ -91,7 +98,18 @@ public sealed class TransportStaticDataService(HttpClient httpClient) : ITranspo
     }
     var query = queryParts.Count == 0 ? "" : $"?{string.Join('&', queryParts)}";
     var url = BuildUrl(source, source.GeoJSONUrlPath, query);
-    return CoalesceAsync(_inFlightMaps, url, () => httpClient.GetStringAsync(url), cancellationToken);
+    return CoalesceAsync(_inFlightMaps, url, () => FetchBoundedStringAsync(url), cancellationToken);
+  }
+
+  private async Task<string> FetchBoundedStringAsync(string url)
+  {
+    using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+    response.EnsureSuccessStatusCode();
+    if (response.Content.Headers.ContentLength > MaxStaticPayloadBytes)
+    {
+      throw new InvalidOperationException("Static map payload exceeded maximum allowed size.");
+    }
+    return await response.Content.ReadAsStringAsync();
   }
 
   public Task<List<StaticFrequency>> GetFrequenciesAsync(TransportStaticData source, CancellationToken cancellationToken = default)
@@ -114,9 +132,14 @@ public sealed class TransportStaticDataService(HttpClient httpClient) : ITranspo
     {
       var url = BuildUrl(source, source.FrequenciesPath,
         $"?include=trip_id,start_time,end_time,headway_secs&sort=trip_id,start_time&limit={pageSize}&offset={offset}");
-      using var response = await httpClient.GetAsync(url);
+      using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
       response.EnsureSuccessStatusCode();
-      using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+      if (response.Content.Headers.ContentLength > MaxStaticPayloadBytes)
+      {
+        throw new InvalidOperationException("Static frequency payload exceeded maximum allowed size.");
+      }
+      using var stream = await response.Content.ReadAsStreamAsync();
+      using var document = await JsonDocument.ParseAsync(stream);
       var rows = document.RootElement.GetProperty("data");
       foreach (var row in rows.EnumerateArray())
       {

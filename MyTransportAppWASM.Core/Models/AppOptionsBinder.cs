@@ -12,13 +12,13 @@ namespace MyTransportAppWASM.Core.Models
       {
         Weather = new WeatherCacheExpirationOptions
         {
-          LiveSeconds = ParseInt(weather["LiveSeconds"], 0),
-          OutlookSeconds = ParseInt(weather["OutlookSeconds"], 0),
-          FallbackSeconds = ParseInt(weather["FallbackSeconds"], 0)
+          LiveSeconds = ParsePositiveInt(weather["LiveSeconds"], 600),
+          OutlookSeconds = ParsePositiveInt(weather["OutlookSeconds"], 10800),
+          FallbackSeconds = ParsePositiveInt(weather["FallbackSeconds"], 30)
         },
         Map = new MapCacheExpirationOptions
         {
-          GeolocationSeconds = ParseInt(map["GeolocationSeconds"], 0),
+          GeolocationSeconds = ParsePositiveInt(map["GeolocationSeconds"], 60),
           StaticDataResetHour = Math.Clamp(
             ParseInt(map["StaticDataResetHour"], MapCacheExpirationOptions.DefaultStaticDataResetHour),
             0,
@@ -48,6 +48,9 @@ namespace MyTransportAppWASM.Core.Models
 
     internal static int ParseInt(string? value, int fallback) =>
       int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : fallback;
+
+    internal static int ParsePositiveInt(string? value, int fallback) =>
+      int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0 ? parsed : fallback;
 
     internal static double ParseDouble(string? value, double fallback) =>
       double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed) ? parsed : fallback;

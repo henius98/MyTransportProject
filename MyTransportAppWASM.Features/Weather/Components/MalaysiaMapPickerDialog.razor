@@ -1,0 +1,208 @@
+@inherits FeatureComponentBase
+@inject IJSRuntime JSRuntime
+@inject Microsoft.Extensions.Logging.ILogger<MalaysiaMapPickerDialog> Logger
+@implements IAsyncDisposable
+
+<dialog id="location-picker-modal" @ref="_mapDialog" @onclose="HandleDialogClosedAsync" aria-labelledby="map-modal-title" class="location-picker-dialog">
+  <div class="d-flex flex-column h-100">
+    <div class="p-3 d-flex justify-content-between align-items-center" style="border-bottom: var(--hairline-dashed);">
+      <h5 id="map-modal-title" class="m-0" style="font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; text-transform: none; letter-spacing: -0.02em; color: var(--text-color);">Select a Location</h5>
+      <form method="dialog">
+        <button class="btn-close" aria-label="Close" @onclick="CloseAsync"></button>
+      </form>
+    </div>
+
+    <!-- Static map with selectable forecast locations -->
+    <div class="location-picker-content">
+      <label class="form-label" for="location-picker-search">Find a forecast location by name or ID</label>
+      <input id="location-picker-search" class="form-input w-100" placeholder="e.g., Langkawi or Ds001"
+             value="@_mapSearch" @oninput="HandleMapSearchInput" />
+      @if (_isMapModalOpen && _isLoadingMap)
+      {
+        <!-- Blazor loading status -->
+        <div class="location-picker-status" role="status">Loading locations...</div>
+      }
+      else if (_isMapModalOpen && _mapLocations.Count == 0)
+      {
+        <div class="location-picker-status">No forecast locations are available.</div>
+      }
+      else if (_isMapModalOpen)
+      {
+        var filteredLocations = _filteredMapLocations;
+        <p class="location-picker-hint">Select a dot or search for a location. Zoom with the buttons or mouse wheel, then
+          drag to move the map.</p>
+        <div class="location-picker-map" @ref="_mapViewport">
+          <svg viewBox="0 0 1000 332" role="img" aria-label="Map of Malaysia showing forecast locations" @ref="_mapSvg">
+            <image href="maps/malaysia-static-map.svg" width="1000" height="332" />
+            <!-- Project forecast markers onto the SimpleMaps map -->
+            @foreach (var location in filteredLocations)
+            {
+              <circle @key="location.LocationId" class="location-picker-dot" cx="@MapX(location.Longitude)" cy="@MapY(location.Latitude)" r="4.5"
+                      data-location-name="@location.LocationName" @onclick="() => SelectMapLocationAsync(location)" />
+            }
+          </svg>
+          <div class="location-picker-zoom-controls" aria-label="Map zoom controls">
+            <button type="button" aria-label="Zoom in" title="Zoom in" @onclick="() => ZoomMapAsync(1.5)">+</button>
+            <button type="button" aria-label="Zoom out" title="Zoom out" @onclick="() => ZoomMapAsync(1 / 1.5)">−</button>
+          </div>
+          <div class="location-picker-tooltip" role="tooltip" hidden @ref="_mapTooltip"></div>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(_mapSearch))
+        {
+          <ul class="location-picker-results" aria-label="Matching forecast locations">
+            @foreach (var location in filteredLocations.Take(15))
+            {
+              <li @key="location.LocationId">
+                <button type="button" @onclick="() => SelectMapLocationAsync(location)">@location.LocationName (@location.LocationId)</button>
+              </li>
+            }
+          </ul>
+          @if (filteredLocations.Count == 0)
+          {
+            <p class="location-picker-hint">No locations found.</p>
+          }
+        }
+      }
+    </div>
+  </div>
+</dialog>
+
+@code {
+  private IWeatherStationCatalogService StationCatalog => GetFeatureService<IWeatherStationCatalogService>();
+
+  [Parameter]
+  public EventCallback<PlaceSuggestion> OnLocationSelected { get; set; }
+
+  private ElementReference _mapDialog;
+  private ElementReference _mapViewport;
+  private ElementReference _mapSvg;
+  private ElementReference _mapTooltip;
+  private bool _isMapModalOpen;
+  private bool _isLoadingMap;
+  private bool _initializeMap;
+  private IReadOnlyList<MetLocation> _mapLocations = Array.Empty<MetLocation>();
+  private IReadOnlyList<MetLocation> _filteredMapLocations = Array.Empty<MetLocation>();
+  private string _mapSearch = string.Empty;
+  private JsModuleLoader? _mapModule;
+  private bool _disposed;
+
+  // The source SVG's embedded calibration points map longitude and latitude to its 1000 x 332 viewBox.
+  private static double MapX(double longitude) => 90.9 + (longitude - 100.62687099273207) * 46.30559021697878;
+  private static double MapY(double latitude) => 302.2 - (latitude - 1.176590816028057) * 46.44711959017247;
+
+  private JsModuleLoader MapModuleLoader =>
+    _mapModule ??= new JsModuleLoader(JSRuntime, "./js/locationPicker.js");
+
+  public async Task OpenAsync()
+  {
+    if (_disposed) return;
+    _isMapModalOpen = true;
+    _isLoadingMap = true;
+    _mapSearch = string.Empty;
+
+    try
+    {
+      var mapModule = await MapModuleLoader.TryGetAsync();
+      if (_disposed || mapModule == null) return;
+
+      await mapModule.InvokeVoidAsync("showDialog", _mapDialog);
+      if (_disposed) return;
+      StateHasChanged();
+
+      // Map the forecast coordinates directly onto the static SVG.
+      _mapLocations = await StationCatalog.GetAllStationsAsync();
+      RecomputeFilteredLocations();
+    }
+    catch (Exception ex)
+    {
+      Logger.LogWarning(ex, "Failed to load forecast locations for map picker.");
+    }
+    finally
+    {
+      _isLoadingMap = false;
+      if (!_disposed)
+      {
+        _initializeMap = _isMapModalOpen && _mapLocations.Count > 0;
+        StateHasChanged();
+      }
+    }
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (_initializeMap && !_disposed && _mapModule?.LoadedModule is { } mapModule)
+    {
+      _initializeMap = false;
+      try
+      {
+        await mapModule.InvokeVoidAsync("initializeMap", _mapSvg, _mapViewport, _mapTooltip);
+      }
+      catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
+      {
+      }
+    }
+  }
+
+  private void HandleMapSearchInput(ChangeEventArgs e)
+  {
+    _mapSearch = e.Value?.ToString() ?? string.Empty;
+    RecomputeFilteredLocations();
+  }
+
+  private void RecomputeFilteredLocations()
+  {
+    var query = _mapSearch.Trim();
+    _filteredMapLocations = string.IsNullOrEmpty(query)
+      ? _mapLocations
+      : _mapLocations.Where(location => location.LocationName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
+          || location.LocationId?.Contains(query, StringComparison.OrdinalIgnoreCase) == true).ToList();
+  }
+
+  private async Task ZoomMapAsync(double factor)
+  {
+    if (_disposed || _mapModule?.LoadedModule is not { } mapModule) return;
+    await mapModule.TryInvokeVoidSafeAsync("zoomMap", factor);
+  }
+
+  private Task HandleDialogClosedAsync()
+  {
+    _isMapModalOpen = false;
+    return _mapModule?.LoadedModule is { } mapModule
+      ? mapModule.TryInvokeVoidSafeAsync("disposeMap")
+      : Task.CompletedTask;
+  }
+
+  private async Task CloseAsync()
+  {
+    _isMapModalOpen = false;
+    if (_mapModule?.LoadedModule is { } mapModule)
+    {
+      await mapModule.TryInvokeVoidSafeAsync("disposeMap");
+      await mapModule.TryInvokeVoidSafeAsync("closeDialog", _mapDialog);
+    }
+  }
+
+  private async Task SelectMapLocationAsync(MetLocation location)
+  {
+    await CloseAsync();
+    await OnLocationSelected.InvokeAsync(new PlaceSuggestion(
+      location.Latitude,
+      location.Longitude,
+      location.LocationName ?? string.Empty,
+      location.LocationName ?? string.Empty,
+      location.LocationId));
+  }
+
+  public async ValueTask DisposeAsync()
+  {
+    _disposed = true;
+    if (_mapModule is not null)
+    {
+      if (_mapModule.LoadedModule is { } loaded)
+      {
+        await loaded.TryInvokeVoidSafeAsync("disposeMap");
+      }
+      await _mapModule.DisposeAsync();
+    }
+  }
+}

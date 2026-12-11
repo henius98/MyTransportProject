@@ -73,8 +73,8 @@ public class GoogleCalendarWorkflowServiceTests
   public async Task SaveEventAsync_UsesInclusiveToExclusiveAllDayDatesAndValidatesBounds()
   {
     var workspace = CreateWorkspaceMock();
-    workspace.Setup(w => w.SaveEventAsync("user-1", "primary", null, It.IsAny<GoogleEventEdit>(), null))
-        .ReturnsAsync((string _, string _, string? _, GoogleEventEdit body, string? _) => new GoogleCalendarEvent
+    workspace.Setup(w => w.SaveEventAsync("user-1", "primary", null, It.IsAny<GoogleEventEdit>(), null, It.IsAny<CancellationToken>()))
+        .ReturnsAsync((string _, string _, string? _, GoogleEventEdit body, string? _, CancellationToken _) => new GoogleCalendarEvent
         {
           Id = "created-1",
           Summary = body.Summary ?? "",
@@ -187,9 +187,9 @@ public class GoogleCalendarWorkflowServiceTests
     if (includeUnselectedWorkCalendar)
       calendars.Add(new() { Id = "work", Summary = "Work", Primary = false, Selected = false, AccessRole = "writer" });
 
-    workspace.Setup(w => w.ListCalendarsAsync("user-1")).ReturnsAsync(calendars.ToArray());
-    workspace.Setup(w => w.ListEventsAsync("user-1", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-        .ReturnsAsync((string _, string calId, string _, string _) =>
+    workspace.Setup(w => w.ListCalendarsAsync("user-1", It.IsAny<CancellationToken>())).ReturnsAsync(calendars.ToArray());
+    workspace.Setup(w => w.ListEventsAsync("user-1", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync((string _, string calId, string _, string _, CancellationToken _) =>
         [
             new GoogleCalendarEvent
                 {

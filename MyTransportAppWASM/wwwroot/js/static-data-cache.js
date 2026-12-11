@@ -46,13 +46,12 @@
   function isGtfsStaticRequest(url) {
     var selfOrigin = getSelfOrigin();
     var isSelfMapRoute = Boolean(selfOrigin && url.origin === selfOrigin) &&
-      (url.pathname === "/map" || url.pathname === "/map/");
+      (url.pathname === "/map" || url.pathname === "/map/" || /\/map\/?$/.test(url.pathname));
     return !isSelfMapRoute && (
       (url.hostname === "api.data.gov.my" && url.pathname.includes("/gtfs-static/")) ||
       url.pathname.includes("/data/routes") ||
       url.pathname.includes("/data/frequencies") ||
       url.pathname.endsWith("/map") ||
-      url.pathname.includes("/map?") ||
       url.pathname.includes("/map/")
     );
   }

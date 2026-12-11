@@ -27,7 +27,15 @@ This directory contains browser-side JavaScript modules and interop bridges. Fil
 |---|---|---|---|
 | `browser-connectivity.js` | Browser Connectivity Events | `MyTransportAppWASM.Core/Auth/UserSettingsService.cs` | Listens for `window` `online` events to retry pending preference syncs |
 | `geolocation.js` | Browser Geolocation API | `Core/Services/LocationService.cs` | GPS coordinate retrieval with fast network fallback and localStorage caching |
-| `locationPicker.js` | Station Map Dialog | `Features/Weather/Components/LocationSearchAutocomplete.razor` | Interactive SVG Malaysia weather station map dialog (zoom, pan, tooltips) |
-| `static-data-cache.js` | Static Data Cache Policy | `wwwroot/service-worker.js`, `wwwroot/service-worker.published.js`, `wwwroot/index.html`, `Program.cs` | Shared cache-first `static-data-cache-v1` policy with daily MYT reset expiry, stale pruning, and `StaticDataResetHour` persistence |
+| `locationPicker.js` | Station Map Dialog | `Features/Weather/Components/MalaysiaMapPickerDialog.razor` | Interactive SVG Malaysia weather station map dialog (zoom, pan, tooltips) |
+| `static-data-cache.js` | Static Data Cache Policy | `wwwroot/service-worker.js`, `wwwroot/service-worker.published.js`, `wwwroot/js/app-boot.js`, `Program.cs` | Shared cache-first `static-data-cache-v1` policy with daily MYT reset expiry, stale pruning, and `StaticDataResetHour` persistence |
 | `theme-manager.js` | Theme Management | `MyTransportAppWASM.Core/Services/ThemeService.cs` | Pre-Blazor theme flash prevention and body class synchronization |
-| `wasm-gzip.js` | Compressed WASM Loader | `wwwroot/index.html`, `wwwroot/service-worker.published.js` | Gzip decompression (`DecompressionStream`), WebAssembly header validation, and SHA-256 integrity verification for `.wasm.gz` assets |
+| `wasm-gzip.js` | Compressed WASM Loader | `wwwroot/js/app-boot.js`, `wwwroot/service-worker.published.js` | Gzip decompression (`DecompressionStream`), WebAssembly header validation, and SHA-256 integrity verification for `.wasm.gz` assets |
+| `app-boot.js` | Startup & Dialog Helpers | `wwwroot/index.html` | Blazor boot loader, offline Service Worker registration, `syncStaticDataResetHour`, and dialog/menu helpers (externalized for strict CSP) |
+
+## 4. Service Worker Scope Registry
+
+| Worker | Scope | Registered By | Responsibility |
+|---|---|---|---|
+| `wwwroot/service-worker.js` / `service-worker.published.js` | App root (`/` or `/MyTransportProject/`) | `wwwroot/js/app-boot.js` | Offline WASM asset cache and `static-data-cache-v1` |
+| `wwwroot/firebase-messaging-sw.js` | Dedicated push sub-scope (`firebase-cloud-messaging-push-scope/`) | `wwwroot/js/push-notifications.js` | FCM background push display and notification click routing |

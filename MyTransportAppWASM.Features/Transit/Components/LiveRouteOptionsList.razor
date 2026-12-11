@@ -150,9 +150,10 @@ firstTransit.DepartureStopName)
               @if (r.Segments.Count > 0 && isExpanded)
               {
                 <ol class="route-option__details">
-                  @foreach (var seg in r.Segments)
+                  @for (var segIndex = 0; segIndex < r.Segments.Count; segIndex++)
                   {
-                    <li class="route-detail-step">
+                    var seg = r.Segments[segIndex];
+                    <li @key="segIndex" class="route-detail-step">
                       @if (string.Equals(seg.TravelMode, "WALKING", StringComparison.OrdinalIgnoreCase))
                       {
                         <div class="route-detail-step__title">
@@ -195,6 +196,16 @@ firstTransit.DepartureStopName)
 
 @code {
   private readonly HashSet<int> expandedRouteIds = [];
+  private IReadOnlyList<EnrichedRoute>? _lastRouteOptions;
+
+  protected override void OnParametersSet()
+  {
+    if (!ReferenceEquals(_lastRouteOptions, RouteOptions))
+    {
+      _lastRouteOptions = RouteOptions;
+      expandedRouteIds.Clear();
+    }
+  }
 
   [CascadingParameter]
   private LanguageService? Language { get; set; }

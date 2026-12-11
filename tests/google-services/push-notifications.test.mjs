@@ -166,6 +166,10 @@ test("status(uid) calls getFunctions with asia-southeast1 and updates registrati
   assert.equal(storage.get("push-token"), "fcm-token-abc");
   assert.equal(storage.get("push-uid"), "user-123");
   assert.equal(state.registeredWorkerUrls.length, 1);
+  assert.equal(
+    state.registeredWorkerUrls[0].options.scope,
+    "/MyTransportProject/firebase-cloud-messaging-push-scope/",
+  );
   const swUrl = new URL(state.registeredWorkerUrls[0].href);
   assert.equal(swUrl.searchParams.get("sdkBase"), "https://cdn.example.com/firebase/10.14.1");
 });

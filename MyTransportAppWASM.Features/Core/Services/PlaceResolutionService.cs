@@ -25,10 +25,16 @@ namespace MyTransportAppWASM.Core.Services
       ILogger<PlaceResolutionService>? logger = null)
     {
       _stationCatalog = stationCatalog;
-      _apiKey = configuration["GoogleMaps:ApiKey"] ?? string.Empty;
+      var rawApiKey = configuration["GoogleMaps:ApiKey"]?.Trim() ?? string.Empty;
+      _apiKey = IsPlaceholderApiKey(rawApiKey) ? string.Empty : rawApiKey;
       _mapModule = jsRuntime is null ? null : new JsModuleLoader(jsRuntime, "./js/googleMap.js", passCancellationToken: true);
       _logger = logger ?? NullLogger<PlaceResolutionService>.Instance;
     }
+
+    private static bool IsPlaceholderApiKey(string value) =>
+      string.IsNullOrWhiteSpace(value)
+      || (value.StartsWith("__", StringComparison.Ordinal) && value.EndsWith("__", StringComparison.Ordinal))
+      || value.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase);
 
     public async Task<(double Lat, double Lng, string FormattedAddress)?> GeocodeAsync(string address, CancellationToken cancellationToken = default)
     {

@@ -9,6 +9,8 @@ const prodSource = await readFile(new URL("service-worker.published.js", wwwroot
 const wasmGzipSource = await readFile(new URL("js/wasm-gzip.js", wwwrootDir), "utf8");
 const staticDataCacheSource = await readFile(new URL("js/static-data-cache.js", wwwrootDir), "utf8");
 const indexHtmlSource = await readFile(new URL("index.html", wwwrootDir), "utf8");
+const appBootSource = await readFile(new URL("js/app-boot.js", wwwrootDir), "utf8");
+const pushNotificationsSource = await readFile(new URL("js/push-notifications.js", wwwrootDir), "utf8");
 const localScripts = new Map([
   ["./js/wasm-gzip.js", wasmGzipSource],
   ["./js/static-data-cache.js", staticDataCacheSource]
@@ -568,9 +570,10 @@ test("prod worker bounds concurrent .wasm.gz pre-caching during install", async 
 });
 
 test("index.html loadBootResource falls back once to defaultUri on rejected .gz fetch or integrity mismatch and skips .gz when unverifiable", async () => {
-  const match = indexHtmlSource.match(/<script>\s*\(function \(\) \{\s*function startBlazor\(\)[\s\S]*?<\/script>/);
-  assert.ok(match, "Expected startBlazor inline script in index.html");
-  const bootScript = match[0].replace(/^<script>|<\/script>$/g, "");
+  assert.match(indexHtmlSource, /<script src="js\/app-boot\.js" defer><\/script>/);
+  const match = appBootSource.match(/\(function \(\) \{\s*function startBlazor\(\)[\s\S]*?\}\)\(\);/);
+  assert.ok(match, "Expected startBlazor script in js/app-boot.js");
+  const bootScript = match[0];
 
   const { rawWasm, gzBytes } = await createWasmGzipFixture();
 
@@ -864,13 +867,15 @@ test("prod worker routes uncached recreation_centres.json through static-data-ca
   assert.equal(second.status, 200);
   assert.equal(fetchCount, 1);
 
-  // Verify index.html loads static-data-cache.js and reuses CONFIG_MESSAGE_TYPE without hardcoding it
+  // Verify index.html loads static-data-cache.js and app-boot.js reuses CONFIG_MESSAGE_TYPE without hardcoding it
   assert.match(indexHtmlSource, /<script src="js\/static-data-cache\.js" defer><\/script>/);
+  assert.match(indexHtmlSource, /<script src="js\/app-boot\.js" defer><\/script>/);
   assert.doesNotMatch(indexHtmlSource, /SET_STATIC_DATA_RESET_HOUR/);
+  assert.doesNotMatch(appBootSource, /SET_STATIC_DATA_RESET_HOUR/);
 
-  const swMatch = indexHtmlSource.match(/<script>\s*\(function \(\) \{\s*var pendingStaticDataResetHour[\s\S]*?<\/script>/);
-  assert.ok(swMatch, "Expected syncStaticDataResetHour inline script in index.html");
-  const swScript = swMatch[0].replace(/^<script>|<\/script>$/g, "");
+  const swMatch = appBootSource.match(/\(function \(\) \{\s*var pendingStaticDataResetHour[\s\S]*?\}\)\(\);/);
+  assert.ok(swMatch, "Expected syncStaticDataResetHour script in js/app-boot.js");
+  const swScript = swMatch[0];
 
   const posted = [];
   const controller = { postMessage: (msg) => posted.push(msg) };
@@ -893,4 +898,28 @@ test("prod worker routes uncached recreation_centres.json through static-data-ca
   windowObj.syncStaticDataResetHour(6);
   assert.equal(posted.length, 1);
   assert.deepEqual({ ...posted[0] }, { type: "SET_STATIC_DATA_RESET_HOUR", resetHour: 6 });
+});
+
+test("app-boot.js and push-notifications.js never register Service Workers on the same scope", () => {
+  assert.match(appBootSource, /navigator\.serviceWorker\.register\("service-worker\.js"/);
+  assert.match(pushNotificationsSource, /firebase-cloud-messaging-push-scope\//);
+  assert.doesNotMatch(pushNotificationsSource, /scope:\s*new URL\("\.\.\/",\s*import\.meta\.url\)\.pathname/);
+});
+
+test("index.html enforces CSP without inline script blocks or onload handlers", () => {
+  assert.match(indexHtmlSource, /http-equiv="Content-Security-Policy"/);
+  assert.doesNotMatch(indexHtmlSource, /<script>(?!<\/script>)/);
+  assert.doesNotMatch(indexHtmlSource, /\sonload=/);
+});
+
+test("static-data-cache excludes subfolder /MyTransportProject/map SPA navigation", async () => {
+  let fetched = 0;
+  const { handlers } = setupProdWorker(async () => {
+    fetched += 1;
+    return new Response("<html>app</html>", { status: 200 });
+  }, [], "https://example.com/MyTransportProject/");
+
+  const res = await dispatchFetch(handlers, "https://example.com/MyTransportProject/map");
+  assert.equal(res.status, 200);
+  assert.equal(fetched, 1);
 });

@@ -226,3 +226,37 @@ test("taskExtensions enforces max 20 task dependency references", async () => {
     }),
   );
 });
+
+test("backend-only googleConnections and pushDevices collections deny all client access", async () => {
+  const aliceDb = environment.authenticatedContext("alice").firestore();
+  const anonDb = environment.unauthenticatedContext().firestore();
+
+  await assertFails(getDoc(doc(aliceDb, "users/alice/googleConnections/calendar")));
+  await assertFails(setDoc(doc(aliceDb, "users/alice/googleConnections/calendar"), { refreshToken: "x" }));
+  await assertFails(getDoc(doc(aliceDb, "pushDevices/device-1")));
+  await assertFails(setDoc(doc(aliceDb, "pushDevices/device-1"), { uid: "alice", token: "tok" }));
+  await assertFails(getDoc(doc(anonDb, "pushDevices/device-1")));
+});
+
+test("taskExtensions enforces strict owner isolation against other users and guests", async () => {
+  const aliceDb = environment.authenticatedContext("alice").firestore();
+  const bobDb = environment.authenticatedContext("bob").firestore();
+  const anonDb = environment.unauthenticatedContext().firestore();
+
+  const alicePath = "users/alice/taskExtensions/ext-iso";
+  await assertSucceeds(
+    setDoc(doc(aliceDb, alicePath), {
+      taskListId: "list1",
+      taskId: "task1",
+      estimatedMinutes: 15,
+      dependsOn: [],
+      startedAt: null,
+    }),
+  );
+
+  await assertFails(getDoc(doc(bobDb, alicePath)));
+  await assertFails(setDoc(doc(bobDb, alicePath), { taskListId: "list1", taskId: "task1" }));
+  await assertFails(deleteDoc(doc(bobDb, alicePath)));
+  await assertFails(getDoc(doc(anonDb, alicePath)));
+  await assertFails(deleteDoc(doc(anonDb, alicePath)));
+});

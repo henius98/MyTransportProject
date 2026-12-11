@@ -308,25 +308,6 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     }
   }
 
-  [JSInvokable]
-  public async Task OnVehicleSelected(string providerName, string routeId, string routeShortName)
-  {
-    if (_isDisposed || !Session.HasStaticDataForProvider(providerName)) return;
-    await UpdateStaticOverlayAsync(
-      () => Session.SelectVehicleRouteAsync(providerName, routeId, routeShortName, _cts.Token),
-      preserveSelectedVehicle: true);
-    if (!_isDisposed) StateHasChanged();
-  }
-
-  [JSInvokable]
-  public async Task OnVehicleDeselected(string providerName)
-  {
-    if (_isDisposed || !Session.HasStaticDataForProvider(providerName)) return;
-    if (!Session.ClearVehicleRouteSelection(providerName)) return;
-    await UpdateStaticOverlayAsync(() => Task.FromResult<string?>(null));
-    if (!_isDisposed) StateHasChanged();
-  }
-
   protected override Task OnInitializedAsync()
   {
     Session.ResetAuthFailure();
@@ -597,58 +578,6 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     {
       if (_isDisposed) return;
       Logger.LogDebug("Reverse geocode failed: {Message}", ex.Message);
-    }
-  }
-
-  [JSInvokable]
-  public void OnMapAuthError(string message)
-  {
-    if (_isDisposed) return;
-    Session.SetAuthError(message);
-    StateHasChanged();
-  }
-
-  [JSInvokable]
-  public void UpdateOrigin(string value)
-  {
-    if (_isDisposed) return;
-    origin = value;
-    StateHasChanged();
-  }
-
-  [JSInvokable]
-  public async Task UpdateUserPosition(double lat, double lng)
-  {
-    if (_isDisposed) return;
-    var result = await Session.UpdateUserPositionAsync(lat, lng, _cts.Token);
-    if (_isDisposed) return;
-    if (result != null && mapModule != null && !Session.MapAuthFailed)
-    {
-      try
-      {
-        await mapModule.InvokeVoidAsync("syncMarkers", result.Vehicles);
-      }
-      catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException) { }
-    }
-    if (!_isDisposed) StateHasChanged();
-  }
-
-  [JSInvokable]
-  public void UpdateDestination(string value)
-  {
-    if (_isDisposed) return;
-    destination = value;
-    StateHasChanged();
-  }
-
-  [JSInvokable]
-  public async Task OnRouteSelected(int routeId)
-  {
-    if (_isDisposed) return;
-    if (Session.SetActiveRoute(routeId, announceRoute: true, filterVehicles: true))
-    {
-      await SyncMarkersFromCacheAsync();
-      if (!_isDisposed) StateHasChanged();
     }
   }
 

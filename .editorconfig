@@ -13,6 +13,8 @@ insert_final_newline = true
 [*.cs]
 indent_style = space
 indent_size = 2
+dotnet_diagnostic.CA2016.severity = suggestion
+dotnet_diagnostic.CA2213.severity = warning
 
 # Razor files
 [*.razor]

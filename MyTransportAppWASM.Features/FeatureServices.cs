@@ -87,9 +87,10 @@ internal static class FeatureServices
       httpClients.ExternalApi,
       sp.GetRequiredService<ILogger<GtfsService>>()));
     services.AddSingleton<ITransportStaticDataService>(_ => new TransportStaticDataService(
-      httpClients.StaticAssets));
-    services.AddSingleton<IWeatherStationCatalogService>(_ => new WeatherStationCatalogService(
-      httpClients.StaticAssets));
+      httpClients.ExternalApi));
+    services.AddSingleton<IWeatherStationCatalogService>(sp => new WeatherStationCatalogService(
+      httpClients.StaticAssets,
+      sp.GetRequiredService<ILogger<WeatherStationCatalogService>>()));
     services.AddSingleton<IPlaceResolutionService, PlaceResolutionService>();
     services.AddSingleton<IWeatherPlannerService>(sp => new WeatherPlannerService(
       sp.GetRequiredKeyedService<HttpClient>(WeatherPlannerClientKey),

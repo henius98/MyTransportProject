@@ -193,3 +193,51 @@ test("registering more than 20 devices for one user prunes the oldest registrati
   assert.ok(!remainingTokens.includes(`${token}-device-01`));
   assert.ok(remainingTokens.includes(`${token}-device-21`));
 });
+
+test("disabled accounts cannot register push devices and webhook isolates delivery errors", async () => {
+  const {db, response} = fixture();
+  const disabledAuth = {
+    getUser: async () => ({disabled: true}),
+  };
+  await assert.rejects(
+      handlePushRegistration(
+          {auth: {uid: "alice"}, data: {action: "add", token}},
+          {db, auth: disabledAuth},
+      ),
+      (error) => error.code === "permission-denied",
+  );
+
+  await handlePushRegistration(
+      {auth: {uid: "alice"}, data: {action: "add", token}},
+      {db, auth: {getUser: async () => ({disabled: false})}},
+  );
+  await handlePushWebhook(
+      {
+        method: "POST",
+        get: () => "Bearer secret",
+        body: {uid: "alice", title: "Alert", body: "Text", url: " \\\\evil.com"},
+      },
+      response,
+      {db, messaging: {}, secret: "secret"},
+  );
+  assert.equal(response.code, 400);
+
+  await handlePushWebhook(
+      {
+        method: "POST",
+        get: () => "Bearer secret",
+        body: {uid: "alice", title: "Alert", body: "Text", url: "map"},
+      },
+      response,
+      {
+        db,
+        messaging: {
+          sendEachForMulticast: async () => {
+            throw new Error("FCM unavailable");
+          },
+        },
+        secret: "secret",
+      },
+  );
+  assert.equal(response.code, 500);
+});

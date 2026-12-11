@@ -18,7 +18,11 @@ namespace MyTransportAppWASM.Tests
       mockLocalStorage.Setup(x => x.GetStringAsync("baziflow_api_key", It.IsAny<CancellationToken>()))
           .ReturnsAsync("test_api_key");
 
-      var handler = new BaziFlowAuthHandler(mockLocalStorage.Object)
+      var config = new ConfigurationBuilder()
+          .AddInMemoryCollection(new Dictionary<string, string?> { ["BaziFlow:BaseUrl"] = "https://baziflow.example.com" })
+          .Build();
+
+      var handler = new BaziFlowAuthHandler(mockLocalStorage.Object, config)
       {
         InnerHandler = new Mock<HttpMessageHandler>().Object
       };
@@ -40,7 +44,7 @@ namespace MyTransportAppWASM.Tests
           .Verifiable();
 
       var client = new HttpClient(handler);
-      var request = new HttpRequestMessage(HttpMethod.Get, "http://localhost/test");
+      var request = new HttpRequestMessage(HttpMethod.Get, "https://baziflow.example.com/test");
 
       // Act
       await client.SendAsync(request);
@@ -49,15 +53,20 @@ namespace MyTransportAppWASM.Tests
       mockInnerHandler.Verify();
     }
 
-    [Fact]
-    public async Task SendAsync_DoesNotAddBearerToken_WhenHostDoesNotMatch()
+    [Theory]
+    [InlineData(null, "https://baziflow.example.com/api")]
+    [InlineData("", "https://baziflow.example.com/api")]
+    [InlineData("https://baziflow.example.com", "https://thirdparty.example.com/api")]
+    [InlineData("https://baziflow.example.com", "http://baziflow.example.com/api")]
+    [InlineData("https://baziflow.example.com:8443", "https://baziflow.example.com:443/api")]
+    public async Task SendAsync_DoesNotAddBearerToken_WhenOriginUnconfiguredOrMismatched(string? configuredBaseUrl, string requestUrl)
     {
       var mockLocalStorage = new Mock<IBrowserStorageService>();
       mockLocalStorage.Setup(x => x.GetStringAsync("baziflow_api_key", It.IsAny<CancellationToken>()))
           .ReturnsAsync("test_api_key");
 
-      var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
-          .AddInMemoryCollection(new Dictionary<string, string?> { ["BaziFlow:BaseUrl"] = "https://baziflow.example.com" })
+      var config = new ConfigurationBuilder()
+          .AddInMemoryCollection(new Dictionary<string, string?> { ["BaziFlow:BaseUrl"] = configuredBaseUrl })
           .Build();
 
       var handler = new BaziFlowAuthHandler(mockLocalStorage.Object, config)
@@ -80,7 +89,7 @@ namespace MyTransportAppWASM.Tests
           .Verifiable();
 
       var client = new HttpClient(handler);
-      var request = new HttpRequestMessage(HttpMethod.Get, "https://thirdparty.example.com/api");
+      var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
 
       await client.SendAsync(request);
 

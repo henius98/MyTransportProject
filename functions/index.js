@@ -51,7 +51,8 @@ export const googleConnection = onCall(
           allowedOrigins: allowedOrigins
               .value()
               .split(",")
-              .map((value) => value.trim()),
+              .map((value) => value.trim())
+              .filter(Boolean),
           fetch,
           now: Date.now,
         });
@@ -68,7 +69,7 @@ export const googleConnection = onCall(
 );
 
 export const pushRegistration = onCall((request) =>
-  handlePushRegistration(request, {db: getFirestore()}),
+  handlePushRegistration(request, {db: getFirestore(), auth: getAuth()}),
 );
 
 export const pushWebhook = onRequest(

@@ -746,7 +746,7 @@ public class MapComponentRenderingTests
       typeof(MapPage).GetField("mapModule", BindingFlags.Instance | BindingFlags.NonPublic)!
         .SetValue(mapComponent, mapModule.Object);
 
-      mapComponent.OnMapAuthError("Google Maps auth failed");
+      await mapComponent.OnMapAuthError("Google Maps auth failed");
       var refreshBuses = typeof(MapPage).GetMethod("ResetRoutesAndRefreshBusesAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
       await (Task)refreshBuses.Invoke(mapComponent, null)!;
     });

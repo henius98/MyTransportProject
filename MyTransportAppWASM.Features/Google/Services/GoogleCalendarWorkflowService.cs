@@ -9,7 +9,9 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
   public const string MalaysiaHolidayCalendarId = "en.malaysia#holiday@group.v.calendar.google.com";
 
   private readonly List<GoogleCalendar> _calendars = [];
+  private readonly Dictionary<string, GoogleCalendar> _calendarById = new(StringComparer.Ordinal);
   private readonly List<GoogleCalendarEvent> _events = [];
+  private readonly Dictionary<DateTime, List<GoogleCalendarEvent>> _eventsByDayCache = [];
   private readonly HashSet<string> _enabledCalendars = [];
   private readonly HashSet<string> _loadedCalendars = [];
 
@@ -31,7 +33,7 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
   public bool CanCreate => _calendars.Any(IsWritable);
 
   public bool CanWrite(string calendarId) =>
-      _calendars.FirstOrDefault(calendar => calendar.Id == calendarId) is { } cal && IsWritable(cal);
+      _calendarById.TryGetValue(calendarId, out var cal) && IsWritable(cal);
 
   public bool CanEdit(string calendarId, GoogleCalendarEvent? selectedEvent) =>
       CanWrite(calendarId) &&
@@ -44,17 +46,30 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
 
   public string CalendarColor(string id)
   {
-    var calendar = _calendars.FirstOrDefault(item => item.Id == id);
+    _calendarById.TryGetValue(id, out var calendar);
     return CssColor(calendar?.BackgroundColor, calendar != null && IsHolidayCalendar(calendar) ? "#8983d1" : "#ef6c42");
   }
 
   public string CalendarTextColor(string id) =>
-      CssColor(_calendars.FirstOrDefault(calendar => calendar.Id == id)?.ForegroundColor, "#131314");
+      CssColor(_calendarById.TryGetValue(id, out var calendar) ? calendar.ForegroundColor : null, "#131314");
 
-  public IEnumerable<GoogleCalendarEvent> EventsOn(DateTime day) => _events
-      .Where(entry => _enabledCalendars.Contains(entry.CalendarId) && entry.Start.ParsedEventDate < day.AddDays(1) && entry.End.ParsedEventDate > day)
-      .OrderBy(entry => string.IsNullOrEmpty(entry.Start.Date))
-      .ThenBy(entry => entry.Start.ParsedEventDate);
+  public IReadOnlyList<GoogleCalendarEvent> EventsOn(DateTime day)
+  {
+    var key = day.Date;
+    if (_eventsByDayCache.TryGetValue(key, out var cached))
+    {
+      return cached;
+    }
+
+    var nextDay = key.AddDays(1);
+    var matches = _events
+        .Where(entry => _enabledCalendars.Contains(entry.CalendarId) && entry.Start.ParsedEventDate < nextDay && entry.End.ParsedEventDate > key)
+        .OrderBy(entry => string.IsNullOrEmpty(entry.Start.Date))
+        .ThenBy(entry => entry.Start.ParsedEventDate)
+        .ToList();
+    _eventsByDayCache[key] = matches;
+    return matches;
+  }
 
   public GoogleCalendarEvent? FindEvent(string calendarId, string eventId) =>
       _events.FirstOrDefault(entry => entry.Id == eventId && entry.CalendarId == calendarId);
@@ -81,7 +96,7 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
     {
       if (_calendars.Count == 0)
       {
-        var result = await workspace.ListCalendarsAsync(userId);
+        var result = await workspace.ListCalendarsAsync(userId, cancellationToken);
         if (cancellationToken.IsCancellationRequested) return;
 
         _calendars.AddRange(result);
@@ -94,6 +109,12 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
             AccessRole = "reader",
             BackgroundColor = "#8983d1"
           });
+        }
+
+        _calendarById.Clear();
+        foreach (var calendar in _calendars)
+        {
+          _calendarById[calendar.Id] = calendar;
         }
 
         foreach (var calendar in _calendars.Where(calendar =>
@@ -109,10 +130,11 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
 
       var loaded = await Task.WhenAll(
               _calendars.Where(calendar => _enabledCalendars.Contains(calendar.Id))
-                  .Select(calendar => LoadCalendarEventsAsync(userId, calendar, start, end)));
+                  .Select(calendar => LoadCalendarEventsAsync(userId, calendar, start, end, cancellationToken)));
       if (cancellationToken.IsCancellationRequested) return;
 
       _events.Clear();
+      _eventsByDayCache.Clear();
       foreach (var result in loaded)
       {
         if (result.Error == null)
@@ -136,20 +158,21 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
     if (!_enabledCalendars.Add(calendarId))
     {
       _enabledCalendars.Remove(calendarId);
+      _eventsByDayCache.Clear();
       return;
     }
 
+    _eventsByDayCache.Clear();
     if (_loadedCalendars.Contains(calendarId)) return;
 
-    var calendar = _calendars.FirstOrDefault(item => item.Id == calendarId);
-    if (calendar is null) return;
+    if (!_calendarById.TryGetValue(calendarId, out var calendar)) return;
 
     var start = LoadedStart == default ? GridStart : LoadedStart;
     var end = LoadedEnd == default ? start.AddDays(GridWeekCount * 7) : LoadedEnd;
 
     await RunBusyAsync(async () =>
     {
-      var result = await LoadCalendarEventsAsync(userId, calendar, start, end);
+      var result = await LoadCalendarEventsAsync(userId, calendar, start, end, cancellationToken);
       if (cancellationToken.IsCancellationRequested) return;
 
       if (result.Error != null)
@@ -161,6 +184,7 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
       _loadedCalendars.Add(calendar.Id);
       _events.RemoveAll(entry => entry.CalendarId == calendar.Id);
       _events.AddRange(result.Events);
+      _eventsByDayCache.Clear();
     }, cancellationToken);
   }
 
@@ -202,7 +226,7 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
     return await RunBusyAsync(async () =>
     {
       var body = BuildEventEdit(title, description, location, allDay, startsAt, endsAt, existingEvent);
-      var saved = await workspace.SaveEventAsync(userId, targetCalendarId, existingEvent?.Id, body, existingEvent?.Etag);
+      var saved = await workspace.SaveEventAsync(userId, targetCalendarId, existingEvent?.Id, body, existingEvent?.Etag, cancellationToken);
       if (cancellationToken.IsCancellationRequested) return null;
 
       saved.CalendarId = targetCalendarId;
@@ -211,6 +235,7 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
         _events.Add(saved);
 
       _events.Sort((left, right) => DateTime.Compare(left.Start.ParsedEventDate, right.Start.ParsedEventDate));
+      _eventsByDayCache.Clear();
       Status = "Event saved to Google Calendar.";
       return saved;
     }, cancellationToken);
@@ -226,10 +251,11 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
 
     return await RunBusyAsync(async () =>
     {
-      await workspace.DeleteEventAsync(userId, existingEvent.CalendarId, existingEvent.Id, existingEvent.Etag);
+      await workspace.DeleteEventAsync(userId, existingEvent.CalendarId, existingEvent.Id, existingEvent.Etag, cancellationToken);
       if (cancellationToken.IsCancellationRequested) return false;
 
       _events.RemoveAll(entry => entry.Id == existingEvent.Id && entry.CalendarId == existingEvent.CalendarId);
+      _eventsByDayCache.Clear();
       Status = "Event deleted from Google Calendar.";
       return true;
     }, cancellationToken);
@@ -269,13 +295,18 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
       string userId,
       GoogleCalendar calendar,
       DateTime start,
-      DateTime end)
+      DateTime end,
+      CancellationToken cancellationToken)
   {
     try
     {
-      var result = await workspace.ListEventsAsync(userId, calendar.Id, LocalIso(start), LocalIso(end));
+      var result = await workspace.ListEventsAsync(userId, calendar.Id, LocalIso(start), LocalIso(end), cancellationToken);
       foreach (var entry in result) entry.CalendarId = calendar.Id;
       return (calendar.Id, result, null);
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+      throw;
     }
     catch (Exception)
     {
