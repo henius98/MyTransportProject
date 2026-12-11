@@ -88,6 +88,7 @@ internal static class FeatureServices
       sp.GetRequiredService<ILogger<GtfsService>>()));
     services.AddSingleton<ITransportStaticDataService>(_ => new TransportStaticDataService(
       httpClients.StaticAssets));
+    services.AddSingleton<ScheduledRailNetworkService>();
     services.AddSingleton<IWeatherStationCatalogService>(_ => new WeatherStationCatalogService(
       httpClients.StaticAssets));
     services.AddSingleton<IPlaceResolutionService, PlaceResolutionService>();

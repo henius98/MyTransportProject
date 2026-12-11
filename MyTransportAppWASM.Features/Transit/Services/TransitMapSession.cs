@@ -9,6 +9,7 @@ public sealed class TransitMapSession : IDisposable
 {
   private readonly ITransitTrackingService _transitTracking;
   private readonly ITransportStaticDataService _staticData;
+  private readonly ScheduledRailNetworkService _scheduledRailNetwork;
   private readonly ILocationService _locationService;
   private readonly ILogger<TransitMapSession> _logger;
   private int _refreshInProgress;
@@ -22,10 +23,12 @@ public sealed class TransitMapSession : IDisposable
     ILocationService locationService,
     IOptions<TransitOptions> transitOptions,
     IOptions<DefaultLocationOptions> defaultLocationOptions,
-    ILogger<TransitMapSession>? logger = null)
+    ILogger<TransitMapSession>? logger = null,
+    ScheduledRailNetworkService? scheduledRailNetwork = null)
   {
     _transitTracking = transitTracking;
     _staticData = staticData;
+    _scheduledRailNetwork = scheduledRailNetwork ?? new ScheduledRailNetworkService(staticData);
     _locationService = locationService;
     _logger = logger ?? NullLogger<TransitMapSession>.Instance;
 
@@ -410,16 +413,7 @@ public sealed class TransitMapSession : IDisposable
         var serviceDate = string.IsNullOrEmpty(SelectedStaticDate)
           ? DefaultStaticDate()
           : SelectedStaticDate;
-        // Request the daily network map without route_id so worker responses include trip_ids and share TransitTrackingService's cache.
-        var mapTask = _staticData.GetMapAsync(source, string.Empty, serviceDate, cancellationToken);
-        var frequenciesTask = FetchFrequenciesOrEmptyAsync(source, cancellationToken);
-        await Task.WhenAll(mapTask, frequenciesTask);
-        geoJson = await mapTask;
-        var frequencies = await frequenciesTask;
-        if (!string.IsNullOrWhiteSpace(geoJson))
-        {
-          geoJson = ScheduledRailMapEnricher.Enrich(geoJson, frequencies, routeId);
-        }
+        geoJson = await _scheduledRailNetwork.GetEnrichedRouteMapAsync(source, routeId, serviceDate, cancellationToken);
       }
       else
       {
@@ -446,25 +440,6 @@ public sealed class TransitMapSession : IDisposable
       SetStaticStatus("Static route map unavailable.", isError: true);
       _logger.LogWarning("Static route map failed: {Message}", ex.Message);
       return null;
-    }
-  }
-
-  private async Task<List<StaticFrequency>> FetchFrequenciesOrEmptyAsync(
-    TransportStaticData source,
-    CancellationToken cancellationToken)
-  {
-    try
-    {
-      return await _staticData.GetFrequenciesAsync(source, cancellationToken);
-    }
-    catch (OperationCanceledException)
-    {
-      throw;
-    }
-    catch (Exception ex)
-    {
-      _logger.LogDebug("Static frequencies enrichment skipped: {Message}", ex.Message);
-      return [];
     }
   }
 
