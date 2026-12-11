@@ -593,33 +593,42 @@ namespace MyTransportAppWASM.Core.Auth
 
     public async ValueTask DisposeAsync()
     {
-      if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-      _authSession.StateChanged -= HandleAuthStateChanged;
-      var detachListener = _onlineListenerAttached;
-      _onlineListenerAttached = false;
+      if (!BeginDispose(out var detachListener)) return;
       if (detachListener || _connectivityModule.LoadedModule is not null)
       {
         await DisposeConnectivityAsync(detachListener);
       }
 
-      _onlineDotNetRef?.Dispose();
-      _onlineDotNetRef = null;
-      _disposeCts.Cancel();
-      _disposeCts.Dispose();
-      _settingsLock.Dispose();
+      ReleaseManagedResources();
     }
 
     public void Dispose()
     {
-      if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-      _authSession.StateChanged -= HandleAuthStateChanged;
-      var detachListener = _onlineListenerAttached;
-      _onlineListenerAttached = false;
+      if (!BeginDispose(out var detachListener)) return;
       if (detachListener || _connectivityModule.LoadedModule is not null)
       {
         _ = DisposeConnectivityAsync(detachListener);
       }
 
+      ReleaseManagedResources();
+    }
+
+    private bool BeginDispose(out bool detachListener)
+    {
+      if (Interlocked.Exchange(ref _disposed, 1) != 0)
+      {
+        detachListener = false;
+        return false;
+      }
+
+      _authSession.StateChanged -= HandleAuthStateChanged;
+      detachListener = _onlineListenerAttached;
+      _onlineListenerAttached = false;
+      return true;
+    }
+
+    private void ReleaseManagedResources()
+    {
       _onlineDotNetRef?.Dispose();
       _onlineDotNetRef = null;
       _disposeCts.Cancel();

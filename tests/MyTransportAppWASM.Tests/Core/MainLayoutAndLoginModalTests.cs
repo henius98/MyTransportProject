@@ -35,13 +35,25 @@ public sealed class MainLayoutAndLoginModalTests : BunitContext
   }
 
   [Fact]
-  public void LoginModal_SignInButtonNavigatesToSafeReturnUrlAndBlocksExternalUrl()
+  public async Task LoginModal_SignInButtonNavigatesToSafeReturnUrlAndBlocksExternalUrl()
   {
     JSInterop.Mode = JSRuntimeMode.Loose;
+    var signedInUser = new FirebaseUser { Uid = "u-1", Email = "alice@example.com", DisplayName = "Alice" };
+    var authModule = JSInterop.SetupModule("./js/firebase-auth.js");
+    authModule.Setup<FirebaseUser?>("signInWithGoogle", _ => true).SetResult(signedInUser);
+    var configModule = JSInterop.SetupModule("./js/firebase-config.js");
+    configModule.SetupVoid("configureFirebase", _ => true).SetVoidResult();
+
     var authSession = new Mock<IAuthSessionService>();
     authSession.Setup(s => s.CurrentState).Returns(AuthSessionState.Anonymous);
     authSession.Setup(s => s.GetStateAsync()).ReturnsAsync(AuthSessionState.Anonymous);
-    var firebase = new FirebaseClientService(JSInterop.JSRuntime, Options.Create(new FirebaseOptions()));
+    var firebase = new FirebaseClientService(JSInterop.JSRuntime, Options.Create(new FirebaseOptions
+    {
+      ApiKey = "real-key",
+      AuthDomain = "app.firebaseapp.com",
+      ProjectId = "app-id",
+      AppId = "1:1:web:1"
+    }));
     var appState = new AppStateService();
 
     Services.AddSingleton(firebase);
@@ -51,11 +63,15 @@ public sealed class MainLayoutAndLoginModalTests : BunitContext
     var nav = Services.GetRequiredService<NavigationManager>();
     var cut = Render<LoginModal>();
 
-    // Open modal with an unsafe external URL — should never navigate externally
+    // Unsafe external URL must be ignored on sign-in
     appState.RequestShowLogin("https://evil.example/phish");
-    Assert.True(appState.IsLoginRequested);
-    Assert.Contains("Sign in with Google", cut.Markup);
+    await cut.Find("button.auth-btn").ClickAsync(new());
     Assert.Equal("http://localhost/", nav.Uri);
+
+    // Safe relative URL must be navigated to on sign-in
+    appState.RequestShowLogin("map");
+    await cut.Find("button.auth-btn").ClickAsync(new());
+    Assert.EndsWith("/map", nav.Uri);
   }
 
   private void RegisterLayoutServices()

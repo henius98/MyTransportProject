@@ -33,6 +33,7 @@ namespace MyTransportAppWASM.Core.Services
 
     private static bool IsPlaceholderApiKey(string value) =>
       string.IsNullOrWhiteSpace(value)
+      || string.Equals(value, "dummy_key", StringComparison.OrdinalIgnoreCase)
       || (value.StartsWith("__", StringComparison.Ordinal) && value.EndsWith("__", StringComparison.Ordinal))
       || value.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase);
 

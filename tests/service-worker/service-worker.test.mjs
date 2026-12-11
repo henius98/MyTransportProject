@@ -919,7 +919,9 @@ test("static-data-cache excludes subfolder /MyTransportProject/map SPA navigatio
     return new Response("<html>app</html>", { status: 200 });
   }, [], "https://example.com/MyTransportProject/");
 
-  const res = await dispatchFetch(handlers, "https://example.com/MyTransportProject/map");
-  assert.equal(res.status, 200);
-  assert.equal(fetched, 1);
+  const first = await dispatchFetch(handlers, "https://example.com/MyTransportProject/map");
+  const second = await dispatchFetch(handlers, "https://example.com/MyTransportProject/map");
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  assert.equal(fetched, 2);
 });

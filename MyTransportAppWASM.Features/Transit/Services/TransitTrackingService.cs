@@ -196,16 +196,7 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
       {
         ResetCore();
       }
-      if (!_disposed)
-      {
-        try
-        {
-          _refreshLock.Release();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-      }
+      ReleaseRefreshLockSafe();
     }
   }
 
@@ -219,7 +210,16 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
   public void Reset()
   {
     if (_disposed) return;
-    var acquireTask = _refreshLock.WaitAsync(0);
+    Task<bool> acquireTask;
+    try
+    {
+      acquireTask = _refreshLock.WaitAsync(0);
+    }
+    catch (ObjectDisposedException)
+    {
+      return;
+    }
+
     if (acquireTask.IsCompletedSuccessfully && acquireTask.Result)
     {
       try
@@ -228,21 +228,24 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
       }
       finally
       {
-        if (!_disposed)
-        {
-          try
-          {
-            _refreshLock.Release();
-          }
-          catch (ObjectDisposedException)
-          {
-          }
-        }
+        ReleaseRefreshLockSafe();
       }
     }
     else
     {
       Interlocked.Exchange(ref _pendingReset, 1);
+    }
+  }
+
+  private void ReleaseRefreshLockSafe()
+  {
+    if (_disposed) return;
+    try
+    {
+      _refreshLock.Release();
+    }
+    catch (ObjectDisposedException)
+    {
     }
   }
 

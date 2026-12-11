@@ -50,8 +50,9 @@
         @if (!string.IsNullOrWhiteSpace(_mapSearch))
         {
           <ul class="location-picker-results" aria-label="Matching forecast locations">
-            @foreach (var location in filteredLocations.Take(15))
+            @for (var i = 0; i < Math.Min(15, filteredLocations.Count); i++)
             {
+              var location = filteredLocations[i];
               <li @key="location.LocationId">
                 <button type="button" @onclick="() => SelectMapLocationAsync(location)">@location.LocationName (@location.LocationId)</button>
               </li>
@@ -137,7 +138,11 @@
       {
         await mapModule.InvokeVoidAsync("initializeMap", _mapSvg, _mapViewport, _mapTooltip);
       }
-      catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
+      catch (JSException ex)
+      {
+        Logger.LogWarning(ex, "Failed to initialize Malaysia map picker.");
+      }
+      catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
       {
       }
     }

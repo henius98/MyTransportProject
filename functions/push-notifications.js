@@ -114,7 +114,8 @@ export async function handlePushWebhook(
     return response
         .status(200)
         .json({sent: result.successCount, failed: result.failureCount});
-  } catch {
+  } catch (error) {
+    console.error("Push notification delivery failed:", error?.message ?? "unknown");
     return response.status(500).json({error: "Failed to deliver notification"});
   }
 }
