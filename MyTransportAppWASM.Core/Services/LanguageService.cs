@@ -95,5 +95,8 @@ namespace MyTransportAppWASM.Core.Services
         return key; // Fallback to key if translation not found
       }
     }
+
+    public string GetOrDefault(string key, string fallback) =>
+      _translations.TryGetValue(key, out var value) ? value : fallback;
   }
 }

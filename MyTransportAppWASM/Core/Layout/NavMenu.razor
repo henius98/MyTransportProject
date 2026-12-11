@@ -10,8 +10,9 @@
 <div class="@ContainerClass">
   <div class="top-row ps-3 navbar">
     <div class="container-fluid d-flex justify-content-start align-items-center flex-nowrap">
-      <div class="profile me-3 position-relative" @onclick="() => { }" @onclick:stopPropagation="true">
+      <div class="profile me-3 position-relative" @onclick="() => { }" @onclick:stopPropagation="true" @onkeydown="HandleProfileKeyDown">
         <button type="button" class="btn profile__trigger" @onclick="ToggleUserMenu"
+                aria-expanded="@showUserMenu.ToString().ToLowerInvariant()" aria-haspopup="true"
                 aria-label="@Language["UserProfile"]" title="@Language["UserProfile"]">
           @if (AuthState?.IsAuthenticated == true && AuthState.PictureUrl is { Length: > 0 } avatarUrl)
           {
@@ -251,7 +252,19 @@
     }
   }
 
-  private void BeginLogin() => AppState.RequestShowLogin(Navigation.Uri);
+  private void HandleProfileKeyDown(KeyboardEventArgs e)
+  {
+    if (e.Key == "Escape" && showUserMenu)
+    {
+      showUserMenu = false;
+    }
+  }
+
+  private void BeginLogin()
+  {
+    showUserMenu = false;
+    AppState.RequestShowLogin(Navigation.Uri);
+  }
 
   private async Task BeginLogOut()
   {

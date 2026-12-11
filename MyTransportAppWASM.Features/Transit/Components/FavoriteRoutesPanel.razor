@@ -98,10 +98,6 @@
   [Parameter]
   public EventCallback OnOpenPlanner { get; set; }
 
-  private string T(string key, string fallback)
-  {
-    if (Language is null) return fallback;
-    var localized = Language[key];
-    return string.Equals(localized, key, StringComparison.Ordinal) ? fallback : localized;
-  }
+  private string T(string key, string fallback) =>
+    Language?.GetOrDefault(key, fallback) ?? fallback;
 }

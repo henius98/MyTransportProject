@@ -58,10 +58,50 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private void ToggleCollapse() => isCollapsed = !isCollapsed;
   private void ExpandSearchPanel() => isSearchPanelCollapsed = false;
+  private static readonly string[] OverlayTabOrder = ["tracker", "planner", "favorites"];
+
   private void SelectTab(string tab)
   {
     activeTab = tab;
     ClearFavoriteStatus();
+  }
+
+  private void HandleTabKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+  {
+    var currentIndex = Array.IndexOf(OverlayTabOrder, activeTab);
+    if (currentIndex < 0) currentIndex = 0;
+
+    var nextIndex = e.Key switch
+    {
+      "ArrowRight" => (currentIndex + 1) % OverlayTabOrder.Length,
+      "ArrowLeft" => (currentIndex - 1 + OverlayTabOrder.Length) % OverlayTabOrder.Length,
+      "Home" => 0,
+      "End" => OverlayTabOrder.Length - 1,
+      _ => -1
+    };
+
+    if (nextIndex >= 0)
+    {
+      SelectTab(OverlayTabOrder[nextIndex]);
+    }
+  }
+
+  private async Task HandleTravelModeKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+  {
+    var currentIndex = Array.FindIndex(TravelModeOptions, opt => string.Equals(opt.Value, mode, StringComparison.Ordinal));
+    if (currentIndex < 0) currentIndex = 0;
+
+    var nextIndex = e.Key switch
+    {
+      "ArrowRight" or "ArrowDown" => (currentIndex + 1) % TravelModeOptions.Length,
+      "ArrowLeft" or "ArrowUp" => (currentIndex - 1 + TravelModeOptions.Length) % TravelModeOptions.Length,
+      _ => -1
+    };
+
+    if (nextIndex >= 0)
+    {
+      await SelectTravelMode(TravelModeOptions[nextIndex].Value);
+    }
   }
 
   private void ClearFavoriteStatus()

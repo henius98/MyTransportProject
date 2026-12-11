@@ -4,8 +4,8 @@
 
 <div class="d-flex gap-2 align-items-center w-100">
   <div class="position-relative flex-grow-1">
-    <input class="form-input w-100" id="@Id" @bind="_searchText" @bind:event="oninput" @bind:after="TriggerSearch"
-           @onkeyup="HandleKeyUp" @onkeydown="HandleKeyDown" role="combobox"
+    <input @ref="_searchInput" class="form-input w-100" id="@Id" @bind="_searchText" @bind:event="oninput" @bind:after="TriggerSearch"
+           @onkeyup="HandleKeyUp" @onkeydown="HandleKeyDown" @onfocusout="HandleFocusOut" role="combobox"
            aria-expanded="@(_showSuggestions ? "true" : "false")" aria-controls="@ListboxId" aria-autocomplete="list"
            title="Try Langkawi, Ds001, or 6.37, 99.79. Coordinates use decimal degrees, latitude first."
            aria-activedescendant="@(_activeIndex >= 0 && _suggestions.Count > _activeIndex ? $"suggestion-{_activeIndex}" : null)"
@@ -13,6 +13,7 @@
 
     @if (_showSuggestions)
     {
+      <div class="lang-switcher__backdrop" @onclick="() => _showSuggestions = false"></div>
       <div class="position-absolute w-100 mt-1 p-0"
            style="z-index: 1000; max-height: 250px; overflow-y: auto; background: var(--card-bg); border-radius: var(--radius-panel); border: var(--border-crisp); box-shadow: var(--shadow-container); overflow-x: hidden;">
         <ul id="@ListboxId" class="list-unstyled m-0" role="listbox">
@@ -36,6 +37,7 @@
                 <li @key="(suggestion.LocationId, suggestion.Name, suggestion.Lat, suggestion.Lng)"
                     id="suggestion-@currentIndex" class="p-2 autocomplete-suggestion @(isActive ? "autocomplete-suggestion--active" : "")"
                     role="option" aria-selected="@(isActive ? "true" : "false")"
+                    @onmousedown:preventDefault="true"
                     @onclick="() => SelectSuggestion(suggestion)" @onmouseover="() => _activeIndex = currentIndex">
                   <strong>@suggestion.Name</strong><br />
                   <small class="autocomplete-suggestion__meta @(isActive ? "" : "text-dim")">@(string.IsNullOrWhiteSpace(suggestion.LocationId) ? suggestion.FormattedAddress : $"MET ID: {suggestion.LocationId}")</small>
@@ -179,6 +181,11 @@
 
   protected override async Task OnAfterRenderAsync(bool firstRender)
   {
+    if (firstRender)
+    {
+      await JSRuntime.TryInvokeVoidSafeAsync("dialogHelper.attachArrowKeyGuard", _searchInput);
+    }
+
     if (_initializeMap && _mapModule?.LoadedModule is { } mapModule)
     {
       _initializeMap = false;
@@ -259,6 +266,12 @@
   }
 
   private int _activeIndex = -1;
+  private ElementReference _searchInput;
+
+  private void HandleFocusOut()
+  {
+    _showSuggestions = false;
+  }
 
   private async Task HandleKeyDown(KeyboardEventArgs e)
   {

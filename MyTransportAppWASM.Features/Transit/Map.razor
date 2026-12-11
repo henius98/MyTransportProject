@@ -7,26 +7,29 @@
     <div id="map"></div>
 
     <div class="@MapOverlayClass glass-panel">
-        <button type="button" class="overlay-header"
-             @onclick="ToggleCollapse" 
-             aria-expanded="@((!isCollapsed).ToString().ToLower())"
-             aria-controls="map-overlay-body"
-             aria-label="@(isCollapsed ? Language["ExpandTrackerPanel"] : Language["CollapseTrackerPanel"])"
-             title="@(isCollapsed ? Language["ExpandTrackerPanel"] : Language["CollapseTrackerPanel"])">
-            <div class="d-flex align-items-center gap-2">
-                <span class="collapsed-icon" aria-hidden="true">📍</span>
-                <h1 class="overlay-title m-0 fs-5">@Language["TransitMapTitle"]</h1>
-            </div>
-            <span class="collapse-chevron" aria-hidden="true">
-                <i class="bi @(isCollapsed ? "bi-chevron-up" : "bi-chevron-down")"></i>
-            </span>
-        </button>
+        <h1 class="m-0">
+            <button type="button" class="overlay-header"
+                 @onclick="ToggleCollapse" 
+                 aria-expanded="@((!isCollapsed).ToString().ToLower())"
+                 aria-controls="map-overlay-body"
+                 aria-label="@(isCollapsed ? Language["ExpandTrackerPanel"] : Language["CollapseTrackerPanel"])"
+                 title="@(isCollapsed ? Language["ExpandTrackerPanel"] : Language["CollapseTrackerPanel"])">
+                <span class="d-flex align-items-center gap-2">
+                    <span class="collapsed-icon" aria-hidden="true">📍</span>
+                    <span class="overlay-title m-0 fs-5">@Language["TransitMapTitle"]</span>
+                </span>
+                <span class="collapse-chevron" aria-hidden="true">
+                    <i class="bi @(isCollapsed ? "bi-chevron-up" : "bi-chevron-down")"></i>
+                </span>
+            </button>
+        </h1>
 
         <div id="map-overlay-body" class="overlay-body" hidden="@isCollapsed">
-            <div class="overlay-tabs" role="tablist" aria-label="@Language["MapOverlayTabsLabel"]">
+            <div class="overlay-tabs" role="tablist" aria-label="@Language["MapOverlayTabsLabel"]" @onkeydown="HandleTabKeyDown">
                 <button type="button"
                         id="tab-tracker"
                         role="tab"
+                        tabindex="@(activeTab == "tracker" ? 0 : -1)"
                         class="overlay-tab @(activeTab == "tracker" ? "overlay-tab--active" : "")"
                         aria-selected="@(activeTab == "tracker" ? "true" : "false")"
                         aria-controls="panel-tracker"
@@ -37,6 +40,7 @@
                 <button type="button"
                         id="tab-planner"
                         role="tab"
+                        tabindex="@(activeTab == "planner" ? 0 : -1)"
                         class="overlay-tab @(activeTab == "planner" ? "overlay-tab--active" : "")"
                         aria-selected="@(activeTab == "planner" ? "true" : "false")"
                         aria-controls="panel-planner"
@@ -47,6 +51,7 @@
                 <button type="button"
                         id="tab-favorites"
                         role="tab"
+                        tabindex="@(activeTab == "favorites" ? 0 : -1)"
                         class="overlay-tab @(activeTab == "favorites" ? "overlay-tab--active" : "")"
                         aria-selected="@(activeTab == "favorites" ? "true" : "false")"
                         aria-controls="panel-favorites"
@@ -119,13 +124,14 @@
                 }
 
                 <div id="planner-search-panel" class="planner-search-panel" hidden="@isSearchPanelCollapsed">
-                    <div class="travel-mode-strip mb-2" role="radiogroup" aria-label="@Language["TravelModeLabel"]">
+                    <div class="travel-mode-strip mb-2" role="radiogroup" aria-label="@Language["TravelModeLabel"]" @onkeydown="HandleTravelModeKeyDown">
                         @foreach (var travelOption in TravelModeOptions)
                         {
                             var isSelected = string.Equals(mode, travelOption.Value, StringComparison.Ordinal);
                             <button @key="travelOption.Value"
                                     type="button"
                                     role="radio"
+                                    tabindex="@(isSelected ? 0 : -1)"
                                     aria-checked="@(isSelected ? "true" : "false")"
                                     class="travel-mode-btn @(isSelected ? "travel-mode-btn--active" : "")"
                                     title="@Language[travelOption.LabelKey]"

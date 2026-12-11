@@ -16,7 +16,7 @@
   <p>End of Today · @MalaysiaTime.DisplayName</p>
 </section>
 
-<section class="task-countdown" aria-labelledby="task-countdown-title" aria-busy="@loading">
+<section class="task-countdown" aria-labelledby="task-countdown-title" aria-busy="@loading.ToString().ToLowerInvariant()">
   <h3 id="task-countdown-title"><span class="bi bi-hourglass-split" aria-hidden="true"></span> Next task</h3>
   @if (loading)
   {
@@ -74,8 +74,27 @@
   private int _loadVersion;
   private readonly CancellationTokenSource lifetime = new();
 
-  private GoogleTask? NextTask => tasks.Where(task => task.Status != "completed" && task.DueDate >= now.Date)
-      .OrderBy(task => task.DueDate).FirstOrDefault();
+  private GoogleTask? _cachedNextTask;
+  private DateTime _cachedNextTaskDate;
+
+  private GoogleTask? NextTask
+  {
+    get
+    {
+      if (_cachedNextTaskDate != now.Date)
+      {
+        RecomputeNextTask();
+      }
+      return _cachedNextTask;
+    }
+  }
+
+  private void RecomputeNextTask()
+  {
+    _cachedNextTaskDate = now.Date;
+    _cachedNextTask = tasks.Where(task => task.Status != "completed" && task.DueDate >= now.Date)
+        .OrderBy(task => task.DueDate).FirstOrDefault();
+  }
 
   protected override async Task OnParametersSetAsync()
   {
@@ -117,6 +136,7 @@
       if (version == _loadVersion && !lifetime.IsCancellationRequested)
       {
         now = MalaysiaTime.Now.DateTime;
+        RecomputeNextTask();
         loading = false;
       }
     }
