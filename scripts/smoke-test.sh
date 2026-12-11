@@ -134,7 +134,7 @@ echo "==> Verification screenshot saved to: ${SCREENSHOT_PATH}"
 verify_route "/weather"         "smoke-weather.png"  "-i" "Weather"
 verify_route "/map"             "smoke-map.png"      "-i" "Transit Map" "Provider"
 verify_route "/fortune"         "smoke-fortune.png"  "-i" "Fortune"
-verify_route "/privacy"         "smoke-privacy.png"  ""   "Privacy Policy"
+verify_route "/privacy/index.html" "smoke-privacy.png" ""   "Privacy Policy"
 verify_route "/google/calendar" "smoke-calendar.png" ""   "Calendar" "Sign in"
 verify_route "/google/tasks"    "smoke-tasks.png"    ""   "Tasks" "Sign in"
 
