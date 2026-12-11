@@ -8,6 +8,10 @@
       name="description"
       content="Real-time public transit tracking and weather-aware trip planning for Malaysia. Track buses, plan routes, and check weather forecasts."
     />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com https://maps.googleapis.com https://maps.gstatic.com https://accounts.google.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://maps.googleapis.com https://maps.gstatic.com https://*.googleapis.com https://*.gstatic.com https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.gstatic.com https://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://api.data.gov.my https://api.open-meteo.com https://api.data.gov.sg https://api.met.gov.my https://*.workers.dev; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com; worker-src 'self'; object-src 'none'; base-uri 'self';"
+    />
     <base href="/" />
     <link rel="preload" id="webassembly" />
     <link
@@ -17,56 +21,11 @@
     />
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
 
-    <!-- The splash is fully inlined below, so app styles can download without blocking FCP. -->
-    <link
-      rel="preload"
-      as="style"
-      href="css/app.css"
-      onload="
-        this.onload = null;
-        this.rel = 'stylesheet';
-      "
-    />
-    <link
-      rel="preload"
-      as="style"
-      href="MyTransportAppWASM.styles.css"
-      onload="
-        this.onload = null;
-        this.rel = 'stylesheet';
-      "
-    />
-    <noscript>
-      <link rel="stylesheet" href="css/app.css" />
-      <link rel="stylesheet" href="MyTransportAppWASM.styles.css" />
-    </noscript>
-
-    <!-- Non-critical CSS loaded asynchronously -->
-    <link
-      rel="preload"
-      as="style"
-      href="css/bootstrap-subset.css"
-      onload="
-        this.onload = null;
-        this.rel = 'stylesheet';
-      "
-    />
-    <noscript>
-      <link rel="stylesheet" href="css/bootstrap-subset.css" />
-    </noscript>
-
-    <link
-      rel="preload"
-      as="style"
-      href="css/icons.css"
-      onload="
-        this.onload = null;
-        this.rel = 'stylesheet';
-      "
-    />
-    <noscript>
-      <link rel="stylesheet" href="css/icons.css" />
-    </noscript>
+    <!-- App styles (CSP-clean without inline onload handlers) -->
+    <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="MyTransportAppWASM.styles.css" />
+    <link rel="stylesheet" href="css/bootstrap-subset.css" />
+    <link rel="stylesheet" href="css/icons.css" />
 
     <link rel="icon" type="image/svg+xml" href="myTransport.svg" />
     <link href="manifest.webmanifest" rel="manifest" />
@@ -181,28 +140,7 @@
   </head>
 
   <body>
-    <script>
-      // Pre-apply saved theme to avoid flash before Blazor and theme-manager load
-      (function () {
-        var saved = null;
-        try {
-          saved = localStorage.getItem("theme-mode-global");
-          if (!saved) {
-            localStorage.setItem("theme-mode-global", "light");
-          }
-        } catch {}
-        var isDark = saved === "dark"; // Default to Warm Technical Editorial light
-        if (isDark) {
-          document.body.classList.remove("theme-light");
-          document.body.classList.add("theme-dark");
-          document.documentElement.setAttribute("data-bs-theme", "dark");
-        } else {
-          document.body.classList.add("theme-light");
-          document.body.classList.remove("theme-dark");
-          document.documentElement.setAttribute("data-bs-theme", "light");
-        }
-      })();
-    </script>
+    <script src="js/theme-init.js"></script>
     <div id="app">
       <div id="app-splash">
         <img
@@ -236,132 +174,6 @@
       autostart="false"
       defer
     ></script>
-    <script>
-      (function () {
-        function startBlazor() {
-          Blazor.start({
-            loadBootResource: function (type, name, defaultUri, integrity) {
-              if (
-                (type !== "dotnetwasm" && type !== "assembly") ||
-                typeof DecompressionStream !== "function" ||
-                !window.wasmGzip ||
-                !window.wasmGzip.canVerifyIntegrity(integrity) ||
-                (navigator.serviceWorker && navigator.serviceWorker.controller)
-              ) {
-                return undefined;
-              }
-              var fallbackFetch = function () {
-                return fetch(
-                  defaultUri,
-                  integrity ? { integrity: integrity } : undefined,
-                );
-              };
-              var gzUri = new URL(defaultUri, document.baseURI);
-              gzUri.pathname += ".gz";
-              return window.wasmGzip
-                .fetchDecompressedWasm(gzUri.href, integrity)
-                .then(function (decompressed) {
-                  return decompressed || fallbackFetch();
-                });
-            },
-          });
-        }
-        if (document.readyState === "loading") {
-          document.addEventListener("DOMContentLoaded", startBlazor, {
-            once: true,
-          });
-        } else {
-          startBlazor();
-        }
-      })();
-    </script>
-    <script>
-      (function () {
-        var pendingStaticDataResetHour = null;
-        function postStaticDataResetHour(worker, resetHour) {
-          var messageType = window.staticDataCache && window.staticDataCache.CONFIG_MESSAGE_TYPE;
-          if (worker && typeof worker.postMessage === "function" && typeof resetHour === "number" && messageType) {
-            worker.postMessage({ type: messageType, resetHour: resetHour });
-          }
-        }
-        window.syncStaticDataResetHour = function (resetHour) {
-          pendingStaticDataResetHour = resetHour;
-          if (!("serviceWorker" in navigator)) {
-            return;
-          }
-          postStaticDataResetHour(navigator.serviceWorker.controller, resetHour);
-          if (navigator.serviceWorker.ready && typeof navigator.serviceWorker.ready.then === "function") {
-            navigator.serviceWorker.ready
-              .then(function (registration) {
-                if (registration && registration.active && pendingStaticDataResetHour !== null) {
-                  postStaticDataResetHour(registration.active, pendingStaticDataResetHour);
-                }
-              })
-              .catch(function () {});
-          }
-        };
-
-        if ("serviceWorker" in navigator) {
-          navigator.serviceWorker.addEventListener("controllerchange", function () {
-            if (pendingStaticDataResetHour !== null) {
-              postStaticDataResetHour(navigator.serviceWorker.controller, pendingStaticDataResetHour);
-            }
-          });
-          window.addEventListener(
-            "load",
-            function () {
-              var register = function () {
-                navigator.serviceWorker.register("service-worker.js", {
-                  updateViaCache: "none",
-                });
-              };
-              if ("requestIdleCallback" in window) {
-                requestIdleCallback(register, { timeout: 2500 });
-              } else {
-                setTimeout(register, 1000);
-              }
-            },
-            { once: true },
-          );
-        }
-      })();
-    </script>
-
-    <!-- Dialog Helper and Fallback -->
-    <script>
-      window.dialogHelper = {
-        showModal: function (id) {
-          var el = document.getElementById(id);
-          if (el && !el.open) el.showModal();
-        },
-        close: function (id) {
-          var el = document.getElementById(id);
-          if (el && el.open) el.close();
-        },
-      };
-
-      window.navigationHelper = {
-        collapseMobileMenu: function () {
-          var toggler = document.querySelector(".navbar-toggler");
-          if (toggler && toggler.checked) toggler.click();
-        },
-      };
-
-      if (!("closedBy" in HTMLDialogElement.prototype)) {
-        document.addEventListener("click", function (event) {
-          var dialog = event.target.closest("dialog");
-          if (dialog && dialog.getAttribute("closedby") === "any") {
-            if (event.target !== dialog) return;
-            var rect = dialog.getBoundingClientRect();
-            var isDialogContent =
-              rect.top <= event.clientY &&
-              event.clientY <= rect.top + rect.height &&
-              rect.left <= event.clientX &&
-              event.clientX <= rect.left + rect.width;
-            if (!isDialogContent) dialog.close();
-          }
-        });
-      }
-    </script>
+    <script src="js/pwa-lifecycle.js" defer></script>
   </body>
 </html>

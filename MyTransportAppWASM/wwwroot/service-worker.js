@@ -1,7 +1,10 @@
 // In development, cache static JSON assets (GTFS static schedules & MetMalaysia station catalog)
 // while allowing framework and application assemblies to fetch fresh from network without breaking hot reload.
 
-self.importScripts('./js/static-data-cache.js');
+self.importScripts('./js/static-data-cache.js', './js/push-worker-handler.js');
+if (self.pushWorkerHandler) {
+  self.pushWorkerHandler.registerListeners();
+}
 
 self.addEventListener('install', event => {
   self.skipWaiting();

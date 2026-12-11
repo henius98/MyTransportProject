@@ -165,9 +165,18 @@ test("status(uid) calls getFunctions with asia-southeast1 and updates registrati
   ]);
   assert.equal(storage.get("push-token"), "fcm-token-abc");
   assert.equal(storage.get("push-uid"), "user-123");
+  // Reuses existing root service-worker registration without registering firebase-messaging-sw.js
+  assert.equal(state.registeredWorkerUrls.length, 0);
+});
+
+test("enable(uid) registers the unified root service-worker.js when no registration exists yet", async () => {
+  const { state, pushNotifications } = await setup({ hasSubscription: false, incomingToken: "fcm-token-new" });
+  await pushNotifications.enable("user-123");
   assert.equal(state.registeredWorkerUrls.length, 1);
   const swUrl = new URL(state.registeredWorkerUrls[0].href);
-  assert.equal(swUrl.searchParams.get("sdkBase"), "https://cdn.example.com/firebase/10.14.1");
+  assert.equal(swUrl.pathname, "/MyTransportProject/service-worker.js");
+  assert.equal(swUrl.search, "");
+  assert.equal(state.registeredWorkerUrls[0].options.scope, "/MyTransportProject/");
 });
 
 test("status(uid) removes old token and adds new token when token changes", async () => {

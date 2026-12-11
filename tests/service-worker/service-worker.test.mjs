@@ -8,10 +8,13 @@ const devSource = await readFile(new URL("service-worker.js", wwwrootDir), "utf8
 const prodSource = await readFile(new URL("service-worker.published.js", wwwrootDir), "utf8");
 const wasmGzipSource = await readFile(new URL("js/wasm-gzip.js", wwwrootDir), "utf8");
 const staticDataCacheSource = await readFile(new URL("js/static-data-cache.js", wwwrootDir), "utf8");
+const pushWorkerHandlerSource = await readFile(new URL("js/push-worker-handler.js", wwwrootDir), "utf8");
+const pwaLifecycleSource = await readFile(new URL("js/pwa-lifecycle.js", wwwrootDir), "utf8");
 const indexHtmlSource = await readFile(new URL("index.html", wwwrootDir), "utf8");
 const localScripts = new Map([
   ["./js/wasm-gzip.js", wasmGzipSource],
-  ["./js/static-data-cache.js", staticDataCacheSource]
+  ["./js/static-data-cache.js", staticDataCacheSource],
+  ["./js/push-worker-handler.js", pushWorkerHandlerSource]
 ]);
 
 function createMockCache() {
@@ -567,10 +570,11 @@ test("prod worker bounds concurrent .wasm.gz pre-caching during install", async 
   assert.ok(peak > 1, `Expected parallel .wasm.gz fetches, saw peak ${peak}`);
 });
 
-test("index.html loadBootResource falls back once to defaultUri on rejected .gz fetch or integrity mismatch and skips .gz when unverifiable", async () => {
-  const match = indexHtmlSource.match(/<script>\s*\(function \(\) \{\s*function startBlazor\(\)[\s\S]*?<\/script>/);
-  assert.ok(match, "Expected startBlazor inline script in index.html");
-  const bootScript = match[0].replace(/^<script>|<\/script>$/g, "");
+test("pwa-lifecycle.js loadBootResource falls back once to defaultUri on rejected .gz fetch or integrity mismatch and skips .gz when unverifiable", async () => {
+  assert.match(indexHtmlSource, /<meta\s+http-equiv="Content-Security-Policy"/);
+  assert.match(indexHtmlSource, /<script src="js\/pwa-lifecycle\.js" defer><\/script>/);
+  assert.doesNotMatch(indexHtmlSource, /onload=/);
+  const bootScript = pwaLifecycleSource;
 
   const { rawWasm, gzBytes } = await createWasmGzipFixture();
 
@@ -864,13 +868,10 @@ test("prod worker routes uncached recreation_centres.json through static-data-ca
   assert.equal(second.status, 200);
   assert.equal(fetchCount, 1);
 
-  // Verify index.html loads static-data-cache.js and reuses CONFIG_MESSAGE_TYPE without hardcoding it
+  // Verify index.html loads static-data-cache.js and pwa-lifecycle.js without inline scripts
   assert.match(indexHtmlSource, /<script src="js\/static-data-cache\.js" defer><\/script>/);
+  assert.match(indexHtmlSource, /<script src="js\/pwa-lifecycle\.js" defer><\/script>/);
   assert.doesNotMatch(indexHtmlSource, /SET_STATIC_DATA_RESET_HOUR/);
-
-  const swMatch = indexHtmlSource.match(/<script>\s*\(function \(\) \{\s*var pendingStaticDataResetHour[\s\S]*?<\/script>/);
-  assert.ok(swMatch, "Expected syncStaticDataResetHour inline script in index.html");
-  const swScript = swMatch[0].replace(/^<script>|<\/script>$/g, "");
 
   const posted = [];
   const controller = { postMessage: (msg) => posted.push(msg) };
@@ -878,6 +879,7 @@ test("prod worker routes uncached recreation_centres.json through static-data-ca
   const context = createContext({
     window: windowObj,
     self: windowObj,
+    document: { readyState: "loading", addEventListener: () => {} },
     navigator: {
       serviceWorker: {
         controller,
@@ -888,9 +890,21 @@ test("prod worker routes uncached recreation_centres.json through static-data-ca
   });
   runInContext(staticDataCacheSource, context);
   windowObj.staticDataCache = context.staticDataCache;
-  runInContext(swScript, context);
+  runInContext(pwaLifecycleSource, context);
 
   windowObj.syncStaticDataResetHour(6);
   assert.equal(posted.length, 1);
   assert.deepEqual({ ...posted[0] }, { type: "SET_STATIC_DATA_RESET_HOUR", resetHour: 6 });
+});
+
+test("static-data-cache excludes subfolder /MyTransportProject/map on same origin while caching external /map endpoints", () => {
+  const selfObj = {
+    origin: "https://example.com",
+    registration: { scope: "https://example.com/MyTransportProject/" }
+  };
+  const ctx = createContext({ self: selfObj, URL });
+  runInContext(staticDataCacheSource, ctx);
+  assert.equal(selfObj.staticDataCache.isGtfsStaticRequest(new URL("https://example.com/MyTransportProject/map")), false);
+  assert.equal(selfObj.staticDataCache.isGtfsStaticRequest(new URL("https://example.com/MyTransportProject/map/")), false);
+  assert.equal(selfObj.staticDataCache.isGtfsStaticRequest(new URL("https://gtfs.workers.dev/rapid-rail/map?date=2026-12-11")), true);
 });
