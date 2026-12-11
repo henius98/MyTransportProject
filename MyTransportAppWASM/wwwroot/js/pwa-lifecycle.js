@@ -108,11 +108,26 @@
 window.dialogHelper = {
   showModal: function (id) {
     var el = document.getElementById(id);
-    if (el && !el.open) el.showModal();
+    if (el && typeof el.showModal === "function" && !el.open) el.showModal();
   },
   close: function (id) {
     var el = document.getElementById(id);
-    if (el && el.open) el.close();
+    if (el && typeof el.close === "function" && el.open) el.close();
+  },
+  showModalElement: function (el) {
+    if (el && typeof el.showModal === "function" && !el.open) el.showModal();
+  },
+  closeElement: function (el) {
+    if (el && typeof el.close === "function" && el.open) el.close();
+  },
+  attachArrowKeyGuard: function (input) {
+    if (!input || input.dataset.arrowGuardAttached) return;
+    input.dataset.arrowGuardAttached = "1";
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+      }
+    });
   },
 };
 

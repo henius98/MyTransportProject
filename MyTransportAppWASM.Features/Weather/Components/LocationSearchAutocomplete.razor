@@ -53,8 +53,8 @@
     </button>
   </div>
 
-  <dialog id="location-picker-modal" @ref="_mapDialog" @onclose="HandleDialogClosedAsync" aria-labelledby="map-modal-title" class="location-picker-dialog">
-    <div class="d-flex flex-column h-100">
+  <dialog id="location-picker-modal" @ref="_mapDialog" closedby="any" @onclick="CloseMapModal" @onclose="HandleDialogClosedAsync" aria-labelledby="map-modal-title" class="location-picker-dialog">
+    <div class="d-flex flex-column h-100" @onclick:stopPropagation="true">
       <div class="p-3 d-flex justify-content-between align-items-center" style="border-bottom: var(--hairline-dashed);">
         <h5 id="map-modal-title" class="m-0" style="font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; text-transform: none; letter-spacing: -0.02em; color: var(--text-color);">Select a Location</h5>
         <form method="dialog">
@@ -309,7 +309,7 @@
       var mapModule = await MapModuleLoader.TryGetAsync();
       if (mapModule == null) return;
 
-      await mapModule.InvokeVoidAsync("showDialog", _mapDialog);
+      await JSRuntime.TryShowModalAsync(_mapDialog);
       StateHasChanged();
 
       // Map the forecast coordinates directly onto the static SVG.
@@ -352,8 +352,8 @@
     if (_mapModule?.LoadedModule is { } mapModule)
     {
       await mapModule.TryInvokeVoidSafeAsync("disposeMap");
-      await mapModule.TryInvokeVoidSafeAsync("closeDialog", _mapDialog);
     }
+    await JSRuntime.TryCloseModalAsync(_mapDialog);
   }
 
   private async Task SelectMapLocation(MetLocation location)
