@@ -45,9 +45,7 @@ public sealed class TransportStaticDataService(HttpClient httpClient) : ITranspo
     {
       var url = BuildUrl(source, source.RouteInfoPath,
         $"?include=route_id,route_short_name,route_long_name&sort=route_id&limit={pageSize}&offset={offset}");
-      using var response = await GetBoundedResponseAsync(url, "Static route", cancellationToken);
-      using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-      using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+      using var document = await ReadBoundedJsonDocumentAsync(url, "Static route", cancellationToken);
       var rows = document.RootElement.GetProperty("data");
       foreach (var row in rows.EnumerateArray())
       {
@@ -98,37 +96,45 @@ public sealed class TransportStaticDataService(HttpClient httpClient) : ITranspo
 
   private async Task<string> FetchBoundedStringAsync(string url)
   {
-    using var response = await GetBoundedResponseAsync(url, "Static map", CancellationToken.None);
-    using var stream = await response.Content.ReadAsStreamAsync();
-    using var buffer = new MemoryStream();
-    var chunk = new byte[16 * 1024];
-    int bytesRead;
-    while ((bytesRead = await stream.ReadAsync(chunk)) > 0)
-    {
-      if (buffer.Length + bytesRead > MaxStaticPayloadBytes)
-      {
-        throw new InvalidOperationException("Static map payload exceeded maximum allowed size.");
-      }
-      buffer.Write(chunk, 0, bytesRead);
-    }
+    using var buffer = await ReadBoundedStreamAsync(url, "Static map", CancellationToken.None);
     return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
   }
 
-  private async Task<HttpResponseMessage> GetBoundedResponseAsync(string url, string payloadKind, CancellationToken cancellationToken)
+  private async Task<JsonDocument> ReadBoundedJsonDocumentAsync(string url, string payloadKind, CancellationToken cancellationToken)
   {
-    var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+    using var buffer = await ReadBoundedStreamAsync(url, payloadKind, cancellationToken);
+    return await JsonDocument.ParseAsync(buffer, cancellationToken: cancellationToken);
+  }
+
+  private async Task<MemoryStream> ReadBoundedStreamAsync(string url, string payloadKind, CancellationToken cancellationToken)
+  {
+    using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+    response.EnsureSuccessStatusCode();
+    if (response.Content.Headers.ContentLength > MaxStaticPayloadBytes)
+    {
+      throw new InvalidOperationException($"{payloadKind} payload exceeded maximum allowed size.");
+    }
+
+    using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+    var buffer = new MemoryStream();
     try
     {
-      response.EnsureSuccessStatusCode();
-      if (response.Content.Headers.ContentLength > MaxStaticPayloadBytes)
+      var chunk = new byte[16 * 1024];
+      int bytesRead;
+      while ((bytesRead = await stream.ReadAsync(chunk, cancellationToken)) > 0)
       {
-        throw new InvalidOperationException($"{payloadKind} payload exceeded maximum allowed size.");
+        if (buffer.Length + bytesRead > MaxStaticPayloadBytes)
+        {
+          throw new InvalidOperationException($"{payloadKind} payload exceeded maximum allowed size.");
+        }
+        buffer.Write(chunk, 0, bytesRead);
       }
-      return response;
+      buffer.Position = 0;
+      return buffer;
     }
     catch
     {
-      response.Dispose();
+      buffer.Dispose();
       throw;
     }
   }
@@ -153,9 +159,7 @@ public sealed class TransportStaticDataService(HttpClient httpClient) : ITranspo
     {
       var url = BuildUrl(source, source.FrequenciesPath,
         $"?include=trip_id,start_time,end_time,headway_secs&sort=trip_id,start_time&limit={pageSize}&offset={offset}");
-      using var response = await GetBoundedResponseAsync(url, "Static frequency", CancellationToken.None);
-      using var stream = await response.Content.ReadAsStreamAsync();
-      using var document = await JsonDocument.ParseAsync(stream);
+      using var document = await ReadBoundedJsonDocumentAsync(url, "Static frequency", CancellationToken.None);
       var rows = document.RootElement.GetProperty("data");
       foreach (var row in rows.EnumerateArray())
       {

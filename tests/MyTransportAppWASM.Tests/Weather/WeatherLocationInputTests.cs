@@ -188,11 +188,11 @@ public class WeatherLocationInputTests
       await renderer.RenderComponentAsync<LocationSearchAutocomplete>(ParameterView.FromDictionary(new Dictionary<string, object?>
       {
         [nameof(LocationSearchAutocomplete.Value)] = "",
-        [nameof(LocationSearchAutocomplete.ValueChanged)] = EventCallback.Factory.Create<string>(this, async _ =>
+        [nameof(LocationSearchAutocomplete.ValueChanged)] = EventCallback.Factory.Create<string>(this, _ =>
             {
               if (disposeDuringCallback && component is not null)
               {
-                await component.DisposeAsync();
+                component.Dispose();
               }
             })
       }));

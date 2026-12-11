@@ -23,7 +23,8 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
   private readonly MapCacheExpirationOptions _mapCacheExpiration;
   private DateTime? _staticCacheServiceDay;
   private bool _hasEstimatedVehicles;
-  private bool _disposed;
+  private int _disposed;
+  private int _lockDisposed;
   private List<BusLocation> _cachedVehicles = [];
   private DateTimeOffset? _lastUpdated;
 
@@ -77,11 +78,11 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
     bool force = false,
     CancellationToken cancellationToken = default)
   {
-    ObjectDisposedException.ThrowIf(_disposed, this);
+    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     await _refreshLock.WaitAsync(cancellationToken);
     try
     {
-      if (_disposed)
+      if (Volatile.Read(ref _disposed) != 0)
       {
         throw new ObjectDisposedException(nameof(TransitTrackingService));
       }
@@ -209,7 +210,7 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
 
   public void Reset()
   {
-    if (_disposed) return;
+    if (Volatile.Read(ref _disposed) != 0) return;
     Task<bool> acquireTask;
     try
     {
@@ -239,13 +240,25 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
 
   private void ReleaseRefreshLockSafe()
   {
-    if (_disposed) return;
+    if (Volatile.Read(ref _disposed) != 0)
+    {
+      DisposeRefreshLockOnce();
+      return;
+    }
     try
     {
       _refreshLock.Release();
     }
     catch (ObjectDisposedException)
     {
+    }
+  }
+
+  private void DisposeRefreshLockOnce()
+  {
+    if (Interlocked.Exchange(ref _lockDisposed, 1) == 0)
+    {
+      _refreshLock.Dispose();
     }
   }
 
@@ -281,9 +294,18 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
 
   public void Dispose()
   {
-    if (_disposed) return;
-    _disposed = true;
-    _refreshLock.Dispose();
+    if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+    try
+    {
+      var acquireTask = _refreshLock.WaitAsync(0);
+      if (acquireTask.IsCompletedSuccessfully && acquireTask.Result)
+      {
+        DisposeRefreshLockOnce();
+      }
+    }
+    catch (ObjectDisposedException)
+    {
+    }
   }
 
   private async Task<ProviderVehicleRefresh> FetchProviderVehiclesAsync(

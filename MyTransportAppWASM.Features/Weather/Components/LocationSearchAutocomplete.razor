@@ -1,6 +1,6 @@
 @inherits FeatureComponentBase
 @inject Microsoft.Extensions.Logging.ILogger<LocationSearchAutocomplete> Logger
-@implements IAsyncDisposable
+@implements IDisposable
 
 <div class="d-flex gap-2 align-items-center w-100">
   <div class="position-relative flex-grow-1">
@@ -206,10 +206,9 @@
     cts.Dispose();
   }
 
-  public ValueTask DisposeAsync()
+  public void Dispose()
   {
     _disposed = true;
     ResetDebounceCts();
-    return ValueTask.CompletedTask;
   }
 }

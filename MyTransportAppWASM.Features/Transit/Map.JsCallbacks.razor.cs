@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 
 namespace MyTransportAppWASM.Features.Transit;
@@ -51,7 +52,11 @@ public partial class Map
       {
         await mapModule.InvokeVoidAsync("syncMarkers", result.Vehicles);
       }
-      catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException) { }
+      catch (JSException ex)
+      {
+        Logger.LogDebug(ex, "Could not sync vehicle markers after user position update.");
+      }
+      catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
     }
     if (!_isDisposed) await InvokeAsync(StateHasChanged);
   }

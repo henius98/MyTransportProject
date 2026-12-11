@@ -67,11 +67,15 @@ async function workerRegistration(app) {
   });
 }
 
-async function listenInForeground(registration) {
+function detachForegroundListener() {
   if (foregroundListener) {
     foregroundListener();
     foregroundListener = null;
   }
+}
+
+async function listenInForeground(registration) {
+  detachForegroundListener();
   const { sdk, messaging } = await getContext();
   const unsubscribe = sdk.onMessage(messaging, (payload) => {
     const data = payload.data || payload.notification;
@@ -185,10 +189,7 @@ async function rollbackSubscription(sdk, messaging, registration) {
 }
 
 export async function disable(uid) {
-    if (foregroundListener) {
-      foregroundListener();
-      foregroundListener = null;
-    }
+    detachForegroundListener();
     const token = localStorage.getItem("push-token");
     const registration = supported()
       ? await navigator.serviceWorker.getRegistration(pushWorkerScopeUrl.href)

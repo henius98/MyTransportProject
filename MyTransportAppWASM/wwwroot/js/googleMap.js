@@ -3130,6 +3130,8 @@ function isSameVehicleSnapshot(previous, current) {
   );
 }
 
+let markerSyncSeq = 0;
+
 export async function syncMarkers(locations) {
   if (!map || !infoWindow || hasAuthFailureForKey()) return;
 
@@ -3140,10 +3142,11 @@ export async function syncMarkers(locations) {
   }
 
   const currentMapSeq = mapInitSeq;
+  const currentMarkerSeq = ++markerSyncSeq;
   try {
     await loadGoogleMaps();
     const { AdvancedMarkerElement } = await google.maps.importLibrary("marker");
-    if (!map || !infoWindow || currentMapSeq !== mapInitSeq) return;
+    if (!map || !infoWindow || currentMapSeq !== mapInitSeq || currentMarkerSeq !== markerSyncSeq) return;
     const currentIds = new Set();
 
     for (const loc of locations) {
@@ -3857,6 +3860,8 @@ export function cleanupMap() {
     infoWindow.close();
     infoWindow = null;
   }
+  markerSyncSeq++;
+  routeRenderSeq++;
   currentInfoWindowAnchor = null;
   activeStaticStopFeature = null;
   if (userMarker) {

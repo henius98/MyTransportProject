@@ -96,7 +96,7 @@
 
   public async Task OpenAsync()
   {
-    if (_disposed) return;
+    if (_disposed || _isLoadingMap) return;
     _isMapModalOpen = true;
     _isLoadingMap = true;
     _mapSearch = string.Empty;
@@ -111,7 +111,9 @@
       StateHasChanged();
 
       // Map the forecast coordinates directly onto the static SVG.
-      _mapLocations = await StationCatalog.GetAllStationsAsync();
+      var stations = await StationCatalog.GetAllStationsAsync();
+      if (_disposed) return;
+      _mapLocations = stations;
       RecomputeFilteredLocations();
     }
     catch (Exception ex)
@@ -190,6 +192,7 @@
   private async Task SelectMapLocationAsync(MetLocation location)
   {
     await CloseAsync();
+    if (_disposed) return;
     await OnLocationSelected.InvokeAsync(new PlaceSuggestion(
       location.Latitude,
       location.Longitude,
