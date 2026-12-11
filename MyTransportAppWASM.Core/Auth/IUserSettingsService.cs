@@ -5,6 +5,7 @@ namespace MyTransportAppWASM.Core.Auth
   {
     string? SyncError { get; }
     event Action? SyncStatusChanged;
+    event Action<UserSettings>? SettingsChanged;
     Task<UserSettings> GetSettingsAsync();
     Task UpdateThemeAsync(string theme);
     Task UpdateLanguageAsync(string language);

@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@implements IDisposable
 @inject IUserSettingsService UserSettings
 @inject FirebaseClientService Firebase
 @inject ThemeService Theme
@@ -18,7 +19,7 @@
 
     <main id="main-content" tabindex="-1" @onclick="@OptionalMouse(!isCollapsed, CollapseSidebar)">
         <article class="content px-4">
-            <ErrorBoundary>
+            <ErrorBoundary @ref="_errorBoundary">
                 <ChildContent>
                     @Body
                 </ChildContent>
@@ -42,7 +43,18 @@
     private bool isCollapsed = false;
     private bool isHovered = false;
     private int preferenceVersion;
+    private ErrorBoundary? _errorBoundary;
     private AuthSessionState? _lastAuthState = AuthSessionState.Pending;
+
+    protected override void OnInitialized()
+    {
+        UserSettings.SettingsChanged += HandleSettingsChanged;
+    }
+
+    protected override void OnParametersSet()
+    {
+        _errorBoundary?.Recover();
+    }
 
     private bool EffectiveIsCollapsed => isCollapsed && !isHovered;
 
@@ -85,13 +97,29 @@
         }
     }
 
+    private void HandleSettingsChanged(UserSettings settings)
+    {
+        _ = InvokeAsync(() => ApplyPreferencesSnapshotAsync(settings));
+    }
+
     private async Task ApplyPreferencesAsync()
+    {
+        try
+        {
+            var settings = await UserSettings.GetSettingsAsync();
+            await ApplyPreferencesSnapshotAsync(settings);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Could not apply preferences: {ex.Message}");
+        }
+    }
+
+    private async Task ApplyPreferencesSnapshotAsync(UserSettings settings)
     {
         var version = ++preferenceVersion;
         try
         {
-            var settings = await UserSettings.GetSettingsAsync();
-            if (version != preferenceVersion) return;
             await Theme.ApplyAsync(settings);
             if (version != preferenceVersion) return;
             var language = LanguageService.SupportedLanguages.Any(option => option.Code == settings.Language)
@@ -102,6 +130,11 @@
         {
             Console.Error.WriteLine($"Could not apply preferences: {ex.Message}");
         }
+    }
+
+    public void Dispose()
+    {
+        UserSettings.SettingsChanged -= HandleSettingsChanged;
     }
 
     private EventCallback<MouseEventArgs> OptionalMouse(bool enabled, Action handler) =>

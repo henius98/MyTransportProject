@@ -6,7 +6,7 @@
         <span class="switch-group__label">@CurrentOption.NativeLabel</span>
     </div>
 
-    <div class="btn-group lang-switcher__group">
+    <div class="btn-group lang-switcher__group" @onkeydown="HandleKeyDown">
         <button class="btn btn--secondary btn--sm dropdown-toggle lang-switcher__trigger"
                 type="button" aria-expanded="@(_isOpen.ToString().ToLower())" aria-haspopup="menu" aria-label="@Language["SelectLanguage"]" 
                 @onclick="ToggleDropdown">
@@ -47,6 +47,14 @@ Language.CurrentLanguageName) ?? LanguageService.SupportedLanguages[0];
         // Delay to allow click event to register before closing
         // Backdrop click dismisses dropdown immediately without focus-out delay
         _isOpen = false;
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape" && _isOpen)
+        {
+            _isOpen = false;
+        }
     }
 
     private async Task ChangeLanguage(string langCode)
