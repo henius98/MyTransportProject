@@ -13,7 +13,7 @@ public abstract class FeatureComponentBase : ComponentBase
 
   private Dictionary<Type, object>? _featureServices;
 
-  protected T GetFeatureService<T>() where T : notnull
+  protected T GetFeatureService<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>() where T : notnull
   {
     _featureServices ??= new Dictionary<Type, object>(2);
     if (_featureServices.TryGetValue(typeof(T), out var cached))

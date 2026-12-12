@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -29,7 +30,7 @@ internal static class FeatureServices
     typeof(GoogleCalendarWorkflowService)
   ];
 
-  public static T Resolve<T>(IServiceProvider rootServices) where T : notnull
+  public static T Resolve<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>(IServiceProvider rootServices) where T : notnull
   {
     // Component rendering tests register mock feature services directly on the root container.
     var existing = rootServices.GetService<T>();
