@@ -13,9 +13,6 @@ This directory contains browser-side JavaScript modules and interop bridges. Fil
 | `google-maps-core.js` | Google Maps Platform | `Core/Services/PlaceResolutionService.cs`, `googleMap.js` | Google Maps JS bootstrap loader and Geocoding (`geocodePlaceName`, `reverseGeocode`) |
 | `google-maps-geo.js` | Google Maps Platform | `googleMap.js` | Pure geometry, heading, color/duration formatting, and vehicle snapshot comparison helpers |
 | `google-maps-dom.js` | Google Maps Platform | `googleMap.js` | Pure SVG/DOM builders for route endpoint flags and transit callout pills |
-| `push-worker-handler.js` | Service Worker Push | `service-worker.js`, `service-worker.published.js` | Unified root Service Worker Web Push and `notificationclick` handler |
-| `pwa-lifecycle.js` | App Boot & PWA | `wwwroot/index.html` | CSP-clean Blazor `.wasm.gz` boot loader, root Service Worker registration, `syncStaticDataResetHour`, and native `<dialog>` helper |
-| `theme-init.js` | Theme Boot | `wwwroot/index.html` | Synchronous pre-render saved theme applier (replaces inline `<script>`) |
 
 ## 2. Firebase Services
 
@@ -25,7 +22,8 @@ This directory contains browser-side JavaScript modules and interop bridges. Fil
 | `firebase-auth.js` | Firebase Authentication | `MyTransportAppWASM.Core/Auth/FirebaseClientService.cs`, `MyTransportAppWASM.Core/Auth/FirebaseAuthSessionService.cs` | Google Sign-In with popup and One Tap credential exchange |
 | `firebase-firestore.js` | Cloud Firestore | `Core/Auth/FirebaseClientService.cs`, `Core/Auth/UserSettingsService.cs` | User profile & application settings document persistence |
 | `firebase-task-extensions.js` | Cloud Firestore | `Features/Google/Services/GoogleTasksWorkflowService.cs` | Task metadata, recurrence, and dependency tracking in Firestore |
-| `push-notifications.js` | Firebase Cloud Messaging | `Core/Auth/FirebaseClientService.cs`, `Core/Layout/MainLayout.razor`, `Core/Layout/NavMenu.razor`, `wwwroot/firebase-messaging-sw.js` | Push notification permission, FCM token registration, and notification routing |
+| `push-notifications.js` | Firebase Cloud Messaging | `Core/Auth/FirebaseClientService.cs`, `Core/Layout/MainLayout.razor`, `Core/Layout/NavMenu.razor`, `wwwroot/service-worker.js` | Push notification permission, FCM token registration, and foreground notification routing |
+| `push-worker-handler.js` | Service Worker Push | `wwwroot/service-worker.js`, `wwwroot/service-worker.published.js` | Unified root Service Worker Web Push and `notificationclick` handler |
 
 ## 3. Core Browser Utilities
 
@@ -34,6 +32,8 @@ This directory contains browser-side JavaScript modules and interop bridges. Fil
 | `browser-connectivity.js` | Browser Connectivity Events | `MyTransportAppWASM.Core/Auth/UserSettingsService.cs` | Listens for `window` `online` events to retry pending preference syncs |
 | `geolocation.js` | Browser Geolocation API | `Core/Services/LocationService.cs` | GPS coordinate retrieval with fast network fallback and localStorage caching |
 | `locationPicker.js` | Station Map Dialog | `Features/Weather/Components/LocationSearchAutocomplete.razor` | Interactive SVG Malaysia weather station map dialog (zoom, pan, tooltips) |
+| `pwa-lifecycle.js` | App Boot & PWA | `wwwroot/index.html` | CSP-clean Blazor `.wasm.gz` boot loader, root Service Worker registration, `syncStaticDataResetHour`, and native `<dialog>` helper |
 | `static-data-cache.js` | Static Data Cache Policy | `wwwroot/service-worker.js`, `wwwroot/service-worker.published.js`, `wwwroot/index.html`, `Program.cs` | Shared cache-first `static-data-cache-v1` policy with daily MYT reset expiry, stale pruning, and `StaticDataResetHour` persistence |
+| `theme-init.js` | Theme Boot | `wwwroot/index.html` | Synchronous pre-render saved theme applier (replaces inline `<script>`) |
 | `theme-manager.js` | Theme Management | `MyTransportAppWASM.Core/Services/ThemeService.cs` | Pre-Blazor theme flash prevention and body class synchronization |
 | `wasm-gzip.js` | Compressed WASM Loader | `wwwroot/index.html`, `wwwroot/service-worker.published.js` | Gzip decompression (`DecompressionStream`), WebAssembly header validation, and SHA-256 integrity verification for `.wasm.gz` assets |

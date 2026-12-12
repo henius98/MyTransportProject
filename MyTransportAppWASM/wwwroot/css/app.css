@@ -690,13 +690,14 @@ body .badge.bg-secondary {
 }
 
 div.modal,
-form.modal {
+form.modal,
+dialog.modal[open] {
   background: var(--card-bg);
   color: var(--text-color);
   border: var(--border-crisp);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-container);
-  width: 100%;
+  width: min(calc(100% - 2rem), 480px);
   max-width: 480px;
   height: auto; /* Override Bootstrap's height: 100% */
   max-height: 90vh;
@@ -705,6 +706,18 @@ form.modal {
   position: relative;
   text-align: center;
   display: block;
+}
+
+dialog.modal[open] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+}
+
+dialog.modal[open] > div {
+  padding: 1.5rem;
+  position: relative;
 }
 
 .modal__close {

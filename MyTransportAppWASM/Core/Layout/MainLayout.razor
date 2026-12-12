@@ -99,15 +99,18 @@
 
     private void HandleSettingsChanged(UserSettings settings)
     {
-        _ = InvokeAsync(() => ApplyPreferencesSnapshotAsync(settings));
+        var version = ++preferenceVersion;
+        _ = InvokeAsync(() => ApplyPreferencesSnapshotAsync(settings, version));
     }
 
     private async Task ApplyPreferencesAsync()
     {
+        var version = ++preferenceVersion;
         try
         {
             var settings = await UserSettings.GetSettingsAsync();
-            await ApplyPreferencesSnapshotAsync(settings);
+            if (version != preferenceVersion) return;
+            await ApplyPreferencesSnapshotAsync(settings, version);
         }
         catch (Exception ex)
         {
@@ -115,11 +118,11 @@
         }
     }
 
-    private async Task ApplyPreferencesSnapshotAsync(UserSettings settings)
+    private async Task ApplyPreferencesSnapshotAsync(UserSettings settings, int version)
     {
-        var version = ++preferenceVersion;
         try
         {
+            if (version != preferenceVersion) return;
             await Theme.ApplyAsync(settings);
             if (version != preferenceVersion) return;
             var language = LanguageService.SupportedLanguages.Any(option => option.Code == settings.Language)

@@ -159,7 +159,7 @@
                   <dialog @ref="_dayDialog" class="gcal-day-dialog" closedby="any"
                           aria-label="Events on @detailsDay.ToString("D", CultureInfo.CurrentCulture)"
                           @onclick="CloseDayDetails" @oncancel="CloseDayDetails" @onclose="CloseDayDetails">
-                    <div @onclick:stopPropagation="true">
+                    <div class="gcal-dialog-body" @onclick:stopPropagation="true">
                       <div class="gcal-dialog-heading">
                         <h2>@detailsDay.ToString("dddd, MMMM d", CultureInfo.CurrentCulture)</h2><button type="button"
                                                                                                        class="gcal-icon-button" aria-label="Close" autofocus @onclick="CloseDayDetails"><span class="bi bi-x-lg"
@@ -183,7 +183,7 @@
                   <dialog @ref="_editorDialog" class="gcal-editor-dialog" closedby="any"
                           aria-labelledby="google-event-editor-title"
                           @onclick="CloseEditor" @oncancel="CloseEditor" @onclose="CloseEditor">
-                    <div @onclick:stopPropagation="true">
+                    <div class="gcal-dialog-body" @onclick:stopPropagation="true">
                         <div class="gcal-dialog-heading">
                           <h2 id="google-event-editor-title">@(selectedEvent == null ? "Create event" : "Event details")</h2>
                           <button type="button" class="gcal-icon-button" aria-label="Close" autofocus @onclick="CloseEditor"><span
