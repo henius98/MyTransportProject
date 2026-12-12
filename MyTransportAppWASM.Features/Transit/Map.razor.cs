@@ -17,7 +17,8 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   private TransitMapSession Session => GetFeatureService<TransitMapSession>();
   private IPlaceResolutionService PlaceResolution => GetFeatureService<IPlaceResolutionService>();
 
-  private IJSObjectReference? mapModule;
+  private readonly TransitMapJsAdapter _mapAdapter = new();
+  internal TransitMapJsAdapter MapAdapter => _mapAdapter;
   private DotNetObjectReference<Map>? objRef;
   private readonly CancellationTokenSource _cts = new();
   private string origin = "";
@@ -58,10 +59,78 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private void ToggleCollapse() => isCollapsed = !isCollapsed;
   private void ExpandSearchPanel() => isSearchPanelCollapsed = false;
+  private static readonly string[] OverlayTabOrder = ["tracker", "planner", "favorites"];
+  private ElementReference _tabTrackerRef;
+  private ElementReference _tabPlannerRef;
+  private ElementReference _tabFavoritesRef;
+  private readonly Dictionary<string, ElementReference> _travelModeRefs = new(StringComparer.Ordinal);
+
   private void SelectTab(string tab)
   {
     activeTab = tab;
     ClearFavoriteStatus();
+  }
+
+  private async Task HandleTabKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+  {
+    var currentIndex = Array.IndexOf(OverlayTabOrder, activeTab);
+    if (currentIndex < 0) currentIndex = 0;
+
+    var nextIndex = e.Key switch
+    {
+      "ArrowRight" => (currentIndex + 1) % OverlayTabOrder.Length,
+      "ArrowLeft" => (currentIndex - 1 + OverlayTabOrder.Length) % OverlayTabOrder.Length,
+      "Home" => 0,
+      "End" => OverlayTabOrder.Length - 1,
+      _ => -1
+    };
+
+    if (nextIndex >= 0)
+    {
+      var nextTab = OverlayTabOrder[nextIndex];
+      SelectTab(nextTab);
+      var targetRef = nextTab switch
+      {
+        "planner" => _tabPlannerRef,
+        "favorites" => _tabFavoritesRef,
+        _ => _tabTrackerRef
+      };
+      await TryFocusAsync(targetRef);
+    }
+  }
+
+  private async Task HandleTravelModeKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+  {
+    var currentIndex = Array.FindIndex(TravelModeOptions, opt => string.Equals(opt.Value, mode, StringComparison.Ordinal));
+    if (currentIndex < 0) currentIndex = 0;
+
+    var nextIndex = e.Key switch
+    {
+      "ArrowRight" or "ArrowDown" => (currentIndex + 1) % TravelModeOptions.Length,
+      "ArrowLeft" or "ArrowUp" => (currentIndex - 1 + TravelModeOptions.Length) % TravelModeOptions.Length,
+      _ => -1
+    };
+
+    if (nextIndex >= 0)
+    {
+      var nextMode = TravelModeOptions[nextIndex].Value;
+      await SelectTravelMode(nextMode);
+      if (_travelModeRefs.TryGetValue(nextMode, out var radioRef))
+      {
+        await TryFocusAsync(radioRef);
+      }
+    }
+  }
+
+  private static async Task TryFocusAsync(ElementReference element)
+  {
+    try
+    {
+      await element.FocusAsync();
+    }
+    catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or InvalidOperationException)
+    {
+    }
   }
 
   private void ClearFavoriteStatus()
@@ -180,13 +249,13 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     isSearchPanelCollapsed = false;
     ClearFavoriteStatus();
 
-    if (mapModule != null && !_isDisposed)
+    if (_mapAdapter.IsLoaded && !_isDisposed)
     {
       try
       {
         await Task.WhenAll(
-            mapModule.InvokeVoidAsync("setAutocompleteValue", "origin-input", origin).AsTask(),
-            mapModule.InvokeVoidAsync("setAutocompleteValue", "destination-input", destination).AsTask());
+            _mapAdapter.SetAutocompleteValueAsync("origin-input", origin).AsTask(),
+            _mapAdapter.SetAutocompleteValueAsync("destination-input", destination).AsTask());
       }
       catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
       {
@@ -243,9 +312,9 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   private async Task SwapOriginAndDestination()
   {
     (origin, destination) = (destination, origin);
-    if (mapModule != null && !_isDisposed)
+    if (_mapAdapter.IsLoaded && !_isDisposed)
     {
-      await mapModule.InvokeVoidAsync("swapAutocompleteLocations", "origin-input", "destination-input");
+      await _mapAdapter.SwapAutocompleteLocationsAsync("origin-input", "destination-input");
     }
     if (!string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(destination) && Session.RouteOptions.Count > 0)
     {
@@ -282,19 +351,17 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     var seq = ++_staticOverlaySeq;
     try
     {
-      if (mapModule != null && !_isDisposed)
+      if (_mapAdapter.IsLoaded && !_isDisposed)
       {
-        await (preserveSelectedVehicle
-          ? mapModule.InvokeVoidAsync("clearStaticRoute", true)
-          : mapModule.InvokeVoidAsync("clearStaticRoute"));
+        await _mapAdapter.ClearStaticRouteAsync(preserveSelectedVehicle);
       }
 
       var geoJson = await loadGeoJsonAsync();
-      if (!_isDisposed && mapModule != null && seq == _staticOverlaySeq)
+      if (!_isDisposed && _mapAdapter.IsLoaded && seq == _staticOverlaySeq)
       {
         if (geoJson != null)
         {
-          await mapModule.InvokeVoidAsync("showStaticRoute", geoJson);
+          await _mapAdapter.ShowStaticRouteAsync(geoJson);
         }
         await SyncMarkersFromCacheAsync();
       }
@@ -403,11 +470,11 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private async Task UpdateMapThemeAsync()
   {
-    if (mapModule != null && !_isDisposed)
+    if (_mapAdapter.IsLoaded && !_isDisposed)
     {
       try
       {
-        await mapModule.InvokeVoidAsync("setMapTheme", Theme.IsDarkMode ? "DARK" : "LIGHT");
+        await _mapAdapter.SetMapThemeAsync(Theme.IsDarkMode);
       }
       catch (Exception ex)
       {
@@ -425,16 +492,11 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       objRef = DotNetObjectReference.Create(this);
       // Start GPS/cache lookup concurrently with module loading so initial center is ready sooner
       var locationTask = LocationService.GetCurrentLocationAsync();
-      mapModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/googleMap.js");
+      await _mapAdapter.LoadAsync(JS);
 
       if (_isDisposed)
       {
-        try
-        {
-          await mapModule.DisposeAsync();
-        }
-        catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException) { }
-        mapModule = null;
+        await _mapAdapter.DisposeAsync();
         return;
       }
 
@@ -480,10 +542,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private async ValueTask<bool> IsPageHiddenAsync()
   {
-    if (mapModule == null || _isDisposed) return false;
+    if (!_mapAdapter.IsLoaded || _isDisposed) return false;
     try
     {
-      return await mapModule.InvokeAsync<bool>("isPageHidden");
+      return await _mapAdapter.IsPageHiddenAsync();
     }
     catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
     {
@@ -493,12 +555,12 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private async Task InitializeMapOptimisticallyAsync(Task<Location?> locationTask)
   {
-    if (mapModule is null || _isDisposed) return;
+    if (!_mapAdapter.IsLoaded || _isDisposed) return;
 
     try
     {
       Session.ResetAuthFailure();
-      var apiKey = Config["GoogleMaps:ApiKey"];
+      var apiKey = Config["GoogleMaps:ApiKey"] ?? string.Empty;
 
       if (!locationTask.IsCompleted && LocationService.LastKnownLocation is null)
       {
@@ -511,7 +573,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       var initialLat = initialLocation?.Latitude ?? Session.DefaultLatitude;
       var initialLng = initialLocation?.Longitude ?? Session.DefaultLongitude;
 
-      var initMapTask = mapModule.InvokeVoidAsync("initGoogleMaps", "map", initialLat, initialLng, 14, apiKey, objRef,
+      var initMapTask = _mapAdapter.InitGoogleMapsAsync("map", initialLat, initialLng, 14, apiKey, objRef!,
         Theme.IsDarkMode ? "DARK" : "LIGHT", MalaysiaTime.IanaTimeZone).AsTask();
 
       if (resolvedEarly is null && !locationTask.IsCompleted)
@@ -532,7 +594,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
           || Math.Abs(position.Longitude - initialLng) > 1e-6;
         if (movedFromInitial)
         {
-          await mapModule.InvokeVoidAsync("updateUserMarker", position.Latitude, position.Longitude);
+          await _mapAdapter.UpdateUserMarkerAsync(position.Latitude, position.Longitude);
         }
 
         Session.ReportLiveLocation();
@@ -569,9 +631,9 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       string? resolved = await PlaceResolution.ReverseGeocodeAsync(lat, lng);
       if (_isDisposed || string.IsNullOrEmpty(resolved)) return;
       origin = resolved;
-      if (mapModule != null)
+      if (_mapAdapter.IsLoaded)
       {
-        await mapModule.InvokeVoidAsync("setAutocompleteValue", "origin-input", origin, new LatLngCoordinates(lat, lng));
+        await _mapAdapter.SetAutocompleteValueAsync("origin-input", origin, new LatLngCoordinates(lat, lng));
       }
     }
     catch (Exception ex)
@@ -583,14 +645,14 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private async Task InitializeAutocompleteAsync()
   {
-    if (mapModule is null || _isDisposed || objRef is null) return;
-    var apiKey = Config["GoogleMaps:ApiKey"];
+    if (!_mapAdapter.IsLoaded || _isDisposed || objRef is null) return;
+    var apiKey = Config["GoogleMaps:ApiKey"] ?? string.Empty;
 
     try
     {
       await Task.WhenAll(
-          mapModule.InvokeVoidAsync("initAutocomplete", "origin-input", objRef, "UpdateOrigin", apiKey).AsTask(),
-          mapModule.InvokeVoidAsync("initAutocomplete", "destination-input", objRef, "UpdateDestination", apiKey).AsTask()
+          _mapAdapter.InitAutocompleteAsync("origin-input", objRef, "UpdateOrigin", apiKey).AsTask(),
+          _mapAdapter.InitAutocompleteAsync("destination-input", objRef, "UpdateDestination", apiKey).AsTask()
       );
     }
     catch (Exception ex)
@@ -602,16 +664,16 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   private async Task RequestManualLocationUpdate()
   {
     var position = await LocationService.GetCurrentLocationAsync(forceRefresh: true);
-    if (_isDisposed || position == null || mapModule == null) return;
+    if (_isDisposed || position == null || !_mapAdapter.IsLoaded) return;
 
     try
     {
-      await mapModule.InvokeVoidAsync("updateUserMarker", position.Latitude, position.Longitude);
+      await _mapAdapter.UpdateUserMarkerAsync(position.Latitude, position.Longitude);
       var resolved = await PlaceResolution.ReverseGeocodeAsync(position.Latitude, position.Longitude);
       if (!string.IsNullOrEmpty(resolved)) origin = resolved;
 
-      if (_isDisposed || mapModule == null) return;
-      await mapModule.InvokeVoidAsync("setAutocompleteValue", "origin-input", origin,
+      if (_isDisposed || !_mapAdapter.IsLoaded) return;
+      await _mapAdapter.SetAutocompleteValueAsync("origin-input", origin,
         new LatLngCoordinates(position.Latitude, position.Longitude));
       await RefreshBusesAsync();
       StateHasChanged();
@@ -625,23 +687,23 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private async Task ResetRoutesAndRefreshBusesAsync()
   {
-    if (mapModule == null || _isDisposed || Session.MapAuthFailed) return;
+    if (!_mapAdapter.IsLoaded || _isDisposed || Session.MapAuthFailed) return;
     await ClearAllRoutesForRefreshAsync();
     await RefreshBusesAsync(force: true);
   }
 
   private async Task RefreshBusesAsync(bool force = true)
   {
-    if (mapModule == null || _isDisposed || Session.MapAuthFailed) return;
+    if (!_mapAdapter.IsLoaded || _isDisposed || Session.MapAuthFailed) return;
     var previousStatus = Session.LocationStatus;
     var result = await Session.RefreshVehiclesAsync(force, _cts.Token);
-    if (_isDisposed || result == null || mapModule == null || Session.MapAuthFailed) return;
+    if (_isDisposed || result == null || !_mapAdapter.IsLoaded || Session.MapAuthFailed) return;
 
     try
     {
       if (force || result.VehiclesChanged)
       {
-        await mapModule.InvokeVoidAsync("syncMarkers", result.Vehicles);
+        await _mapAdapter.SyncMarkersAsync(result.Vehicles);
       }
       if (!_isDisposed && (force || result.VehiclesChanged || !string.Equals(previousStatus, Session.LocationStatus, StringComparison.Ordinal)))
       {
@@ -658,10 +720,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private async Task SyncMarkersFromCacheAsync()
   {
-    if (mapModule == null || _isDisposed || Session.MapAuthFailed) return;
+    if (!_mapAdapter.IsLoaded || _isDisposed || Session.MapAuthFailed) return;
     try
     {
-      await mapModule.InvokeVoidAsync("syncMarkers", Session.GetDisplayedVehicles());
+      await _mapAdapter.SyncMarkersAsync(Session.GetDisplayedVehicles());
     }
     catch (OperationCanceledException) { }
     catch (ObjectDisposedException) { }
@@ -675,7 +737,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private async Task ShowRouteCoreAsync(FavoriteRoute? preferredFavorite, int? requestSeq = null)
   {
-    if (mapModule == null || _isDisposed) return;
+    if (!_mapAdapter.IsLoaded || _isDisposed) return;
 
     var seq = requestSeq ?? ++_routeRequestSeq;
     ClearFavoriteStatus();
@@ -703,7 +765,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       {
         plannedOrigin = "";
         plannedDestination = "";
-        var routeFound = await mapModule.InvokeAsync<bool>("showRouteByName", requestOrigin, requestDestination, requestMode);
+        var routeFound = await _mapAdapter.ShowRouteByNameAsync(requestOrigin, requestDestination, requestMode);
         if (_isDisposed || seq != _routeRequestSeq) return;
         Session.ApplyNonTransitRouteResult(requestMode, routeFound);
         StateHasChanged();
@@ -716,7 +778,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
           departureMode,
           MalaysiaTime.At(departureDateTime).ToString("O"));
 
-      var googleRoutes = await mapModule.InvokeAsync<List<GoogleRoute>>("getTransitRoutes", requestOrigin, requestDestination, routeOptions);
+      var googleRoutes = await _mapAdapter.GetTransitRoutesAsync(requestOrigin, requestDestination, routeOptions);
       if (_isDisposed || seq != _routeRequestSeq) return;
       var options = await Session.EnrichTransitRoutesAsync(googleRoutes, _cts.Token);
       if (_isDisposed || seq != _routeRequestSeq) return;
@@ -743,7 +805,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
           LocalizedDuration: r.OriginalRoute.LocalizedDuration,
           HeadwayMinutes: r.OriginalRoute.HeadwayMinutes)).ToList();
 
-        await mapModule.InvokeVoidAsync("drawMultipleRoutes", routeData, Session.ActiveRouteId, objRef);
+        await _mapAdapter.DrawMultipleRoutesAsync(routeData, Session.ActiveRouteId, objRef!);
         if (_isDisposed || seq != _routeRequestSeq) return;
         if (matchedFavorite is not null)
         {
@@ -768,7 +830,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     if (_isDisposed) return;
     Session.SetActiveRoute(route.OriginalRoute.RouteId, announceRoute: true, filterVehicles: true);
     isSearchPanelCollapsed = true;
-    if (mapModule == null)
+    if (!_mapAdapter.IsLoaded)
     {
       StateHasChanged();
       return;
@@ -776,7 +838,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
     try
     {
-      await mapModule.InvokeVoidAsync("setActiveRoute", Session.ActiveRouteId);
+      await _mapAdapter.SetActiveRouteAsync(Session.ActiveRouteId);
       await SyncMarkersFromCacheAsync();
       if (!_isDisposed) StateHasChanged();
     }
@@ -789,7 +851,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private async Task ClearRoute()
   {
-    if (mapModule == null || _isDisposed) return;
+    if (!_mapAdapter.IsLoaded || _isDisposed) return;
 
     _routeRequestSeq++;
     Session.ClearRoutes();
@@ -797,7 +859,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     plannedDestination = "";
     ClearFavoriteStatus();
     isSearchPanelCollapsed = false;
-    await TryInvokeMapCleanupAsync("clearRoute", "Clear route failed");
+    await TryInvokeMapCleanupAsync(() => _mapAdapter.ClearRouteAsync(), "Clear route failed");
     if (_isDisposed) return;
     await SyncMarkersFromCacheAsync();
     if (!_isDisposed) StateHasChanged();
@@ -805,7 +867,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private async Task ClearAllRoutesForRefreshAsync()
   {
-    if (mapModule == null || _isDisposed || Session.MapAuthFailed) return;
+    if (!_mapAdapter.IsLoaded || _isDisposed || Session.MapAuthFailed) return;
 
     var wasFiltered = Session.HasActiveVehicleFilter;
     _staticOverlaySeq++;
@@ -816,8 +878,8 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     ClearFavoriteStatus();
     isSearchPanelCollapsed = false;
 
-    await TryInvokeMapCleanupAsync("clearStaticRoute", "Refresh buses static route reset failed");
-    await TryInvokeMapCleanupAsync("clearRoute", "Refresh buses route reset failed");
+    await TryInvokeMapCleanupAsync(() => _mapAdapter.ClearStaticRouteAsync(), "Refresh buses static route reset failed");
+    await TryInvokeMapCleanupAsync(() => _mapAdapter.ClearRouteAsync(), "Refresh buses route reset failed");
     if (_isDisposed) return;
     if (wasFiltered)
     {
@@ -826,13 +888,13 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     if (!_isDisposed) StateHasChanged();
   }
 
-  private async Task TryInvokeMapCleanupAsync(string identifier, string failureAction)
+  private async Task TryInvokeMapCleanupAsync(Func<ValueTask> cleanupAction, string failureAction)
   {
-    if (mapModule == null || _isDisposed) return;
+    if (!_mapAdapter.IsLoaded || _isDisposed) return;
 
     try
     {
-      await mapModule.InvokeVoidAsync(identifier);
+      await cleanupAction();
     }
     catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
     {
@@ -871,16 +933,14 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       session.Dispose();
     }
 
-    if (mapModule != null)
+    if (_mapAdapter.IsLoaded)
     {
-      var module = mapModule;
-      mapModule = null;
-      await module.TryInvokeVoidSafeAsync("cleanupMap");
       try
       {
-        await module.DisposeAsync();
+        await _mapAdapter.CleanupMapAsync();
       }
       catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException) { }
+      await _mapAdapter.DisposeAsync();
     }
   }
 }

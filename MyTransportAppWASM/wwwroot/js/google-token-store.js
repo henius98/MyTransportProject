@@ -4,6 +4,7 @@ let storageAvailable = true;
 
 function getStorage() {
     if (typeof sessionStorage !== "undefined") return sessionStorage;
+    if (typeof localStorage !== "undefined") return localStorage;
     return null;
 }
 

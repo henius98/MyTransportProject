@@ -100,6 +100,11 @@ jobs:
           path: artifacts/
           if-no-files-found: ignore
 
+      - name: Configure GitHub Pages base href
+        run: |
+          sed -i 's/<base href="\/" \/>/<base href="\/MyTransportProject\/" \/>/g' MyTransportAppWASM/wwwroot/index.html
+          sed -i 's/<base href="\/" \/>/<base href="\/MyTransportProject\/" \/>/g' MyTransportAppWASM/wwwroot/privacy/index.html
+
       - name: Build and Publish
         run: dotnet publish MyTransportAppWASM/MyTransportAppWASM.csproj -c Release -o release --no-restore --nologo
 
@@ -110,11 +115,8 @@ jobs:
           cp release/wwwroot/index.html release/wwwroot/404.html
           # Add .nojekyll to bypass Jekyll
           touch release/wwwroot/.nojekyll
-
-          # Optional: Add script to handle base href dynamically if needed
-          sed -i 's/<base href="\/" \/>/<base href="\/MyTransportProject\/" \/>/g' release/wwwroot/index.html
-          sed -i 's/<base href="\/" \/>/<base href="\/MyTransportProject\/" \/>/g' release/wwwroot/404.html
-          sed -i 's/<base href="\/" \/>/<base href="\/MyTransportProject\/" \/>/g' release/wwwroot/privacy/index.html
+          # Verify every service-worker-assets.js SRI hash matches the published files
+          node scripts/verify-sw-integrity.mjs release/wwwroot
 
       - name: Deploy to GitHub Pages
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'

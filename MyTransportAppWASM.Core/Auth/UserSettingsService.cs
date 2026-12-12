@@ -54,6 +54,7 @@ namespace MyTransportAppWASM.Core.Auth
 
     public string? SyncError { get; private set; }
     public event Action? SyncStatusChanged;
+    public event Action<UserSettings>? SettingsChanged;
 
     public UserSettingsService(
         IBrowserStorageService localStorage,
@@ -111,7 +112,14 @@ namespace MyTransportAppWASM.Core.Auth
       // Force a fresh cloud read + pending-field merge + flush for the active account.
       _cachedSettings = null;
       _cachedUserId = null;
-      await LoadCurrentSettingsAsync();
+      var (_, merged) = await LoadCurrentSettingsAsync();
+      NotifySettingsChanged(merged);
+    }
+
+    private void NotifySettingsChanged(UserSettings settings)
+    {
+      if (Volatile.Read(ref _disposed) != 0) return;
+      SettingsChanged?.Invoke(CloneSettings(settings));
     }
 
     private async Task<string?> GetUserIdAsync()
@@ -225,6 +233,7 @@ namespace MyTransportAppWASM.Core.Auth
       {
         _cachedSettings = settings;
         _cachedUserId = uid;
+        NotifySettingsChanged(settings);
       }
     }
 

@@ -188,18 +188,21 @@ async function request(uid, service, path, method = "GET", body = null, etag = n
     return payload;
 }
 
+const maxPaginationPages = 50;
+
 async function listAll(uid, service, path, parameters = {}) {
     const context = await contextFor(uid);
     const version = sessionVersion;
     const items = [];
     const query = new URLSearchParams(parameters);
-    do {
+    for (let pageCount = 0; pageCount < maxPaginationPages; pageCount += 1) {
         const page = await request(uid, service, `${path}?${query}`);
         requireAccount(context, uid, version);
         items.push(...(page.items ?? []));
         if (!page.nextPageToken) return items;
         query.set("pageToken", page.nextPageToken);
-    } while (true);
+    }
+    return items;
 }
 
 function eventsPath(calendarId, eventId = null) {

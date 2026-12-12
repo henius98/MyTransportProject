@@ -14,7 +14,7 @@ Client-Side Blazor WebAssembly (.NET 10.0) dashboard for Malaysian public transi
 
 - **Lightweight startup**: Keep `Microsoft.Extensions.Http`, `Microsoft.Extensions.Caching.Memory`, `System.Net.Http.Json`, and `Microsoft.AspNetCore.Components.Authorization` out of `MyTransportAppWASM/Program.cs` and `MyTransportAppWASM.Core`.
 - **No AOT in Release**: `RunAOTCompilation=false` is intentional (GitHub Pages serves raw WASM; interpreted payload is ~7.4 MB vs ~29.2 MB AOT).
-- **Non-overlapping Service Worker scopes**: Offline cache SW owns app root; `firebase-messaging-sw.js` owns `firebase-cloud-messaging-push-scope/`.
+- **Unified root Service Worker**: Offline caching and FCM background push share the unified root Service Worker; never register a second worker on the app root.
 - **UI & CSS**: Keep minimal, shared CSS without heavy animations; keep `#app-splash` standalone in `wwwroot/index.html`.
 
 ## Verification Commands

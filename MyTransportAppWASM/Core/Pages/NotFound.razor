@@ -1,11 +1,13 @@
 @page "/not-found"
 @layout MainLayout
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 @implements IDisposable
 
-<div class="modal__backdrop" @onclick="GoHome">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="notfound-title" @onclick:stopPropagation="true">
-        <button type="button" class="modal__close" @onclick="GoHome" aria-label="Close">&times;</button>
+<dialog @ref="_notFoundDialog" class="modal" closedby="any" aria-labelledby="notfound-title"
+        @onclick="GoHome" @oncancel="GoHome" @onclose="GoHome">
+    <div @onclick:stopPropagation="true">
+        <button type="button" class="modal__close" @onclick="GoHome" aria-label="Close" autofocus>&times;</button>
 
         <div class="modal__icon">🔍</div>
 
@@ -36,12 +38,21 @@
             <button class="btn btn--primary" style="width: 100%; padding: 0.85rem 1rem;" @onclick="GoHome">
                 <span style="margin-right: 8px;">🏠</span> Return to Home
             </button>
-        </div>
     </div>
+</dialog>
 
 @code {
     private int secondsLeft = 10;
+    private ElementReference _notFoundDialog;
     private readonly CancellationTokenSource _cts = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JS.TryShowModalAsync(_notFoundDialog);
+        }
+    }
 
     protected override void OnInitialized()
     {

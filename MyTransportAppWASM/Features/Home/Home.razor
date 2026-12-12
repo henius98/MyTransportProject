@@ -1,6 +1,7 @@
 @page "/"
 @page "/index.html"
 @inject IUserSettingsService UserSettings
+@inject IJSRuntime JS
 
 <PageTitle>@Language["HomePageTitle"]</PageTitle>
 
@@ -61,16 +62,17 @@
         </div>
 
         <footer class="home-footer mt-4 text-center">
-            <a href="privacy" class="home-footer__link small text-decoration-none">@Language["PrivacyPolicy"]</a>
+            <a href="privacy/index.html" target="_blank" rel="noopener noreferrer" class="home-footer__link small text-decoration-none">@Language["PrivacyPolicy"]</a>
         </footer>
     </div>
 </div>
 
 @if (showWelcome)
 {
-    <div class="modal__backdrop" @onclick="CloseWelcome" @onclick:stopPropagation="true">
-        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title" @onclick:stopPropagation="true">
-            <button type="button" class="modal__close" aria-label="@Language["CloseWelcome"]" @onclick="CloseWelcome">&times;</button>
+    <dialog @ref="_welcomeDialog" class="modal" closedby="any" aria-labelledby="welcome-title"
+            @onclick="CloseWelcome" @oncancel="CloseWelcome" @onclose="CloseWelcome">
+        <div @onclick:stopPropagation="true">
+            <button type="button" class="modal__close" aria-label="@Language["CloseWelcome"]" autofocus @onclick="CloseWelcome">&times;</button>
             <div class="modal__icon" aria-hidden="true">👋</div>
             <h2 id="welcome-title" class="fw-bold">@Language["WelcomeModalTitle"]</h2>
             <p>@Language["WelcomeModalSubtitle"]</p>
@@ -101,7 +103,7 @@
 
             <button type="button" class="btn btn--primary w-100" @onclick="CloseWelcome">@Language["WelcomeModalCta"]</button>
         </div>
-    </div>
+    </dialog>
 }
 
 @code {
@@ -110,7 +112,16 @@
 
     private bool showWelcome;
     private int welcomeVersion;
+    private ElementReference _welcomeDialog;
     private AuthSessionState? _lastAuthState = AuthSessionState.Pending;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (showWelcome)
+        {
+            await JS.TryShowModalAsync(_welcomeDialog);
+        }
+    }
 
     protected override async Task OnParametersSetAsync()
     {

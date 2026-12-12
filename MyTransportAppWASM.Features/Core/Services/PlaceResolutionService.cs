@@ -27,7 +27,7 @@ namespace MyTransportAppWASM.Core.Services
       _stationCatalog = stationCatalog;
       var rawApiKey = configuration["GoogleMaps:ApiKey"]?.Trim() ?? string.Empty;
       _apiKey = IsPlaceholderApiKey(rawApiKey) ? string.Empty : rawApiKey;
-      _mapModule = jsRuntime is null ? null : new JsModuleLoader(jsRuntime, "./js/googleMap.js", passCancellationToken: true);
+      _mapModule = jsRuntime is null ? null : new JsModuleLoader(jsRuntime, "./js/google-maps-core.js", passCancellationToken: true);
       _logger = logger ?? NullLogger<PlaceResolutionService>.Instance;
     }
 

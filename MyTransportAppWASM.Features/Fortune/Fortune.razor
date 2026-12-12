@@ -75,7 +75,8 @@
             <button type="submit" class="btn btn--primary w-100" disabled="@isSaving">
               @if (isSaving)
               {
-                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                <span class="visually-hidden">@Language["Loading"]</span>
               }
               else
               {

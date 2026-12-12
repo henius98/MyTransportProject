@@ -1,11 +1,3 @@
-export function showDialog(dialog) {
-  dialog?.showModal();
-}
-
-export function closeDialog(dialog) {
-  if (dialog?.open) dialog.close();
-}
-
 let activeMap = null;
 
 export function initializeMap(svg, viewport, tooltip) {

@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com https://accounts.google.com https://maps.googleapis.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https: wss:; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://*.web.app; worker-src 'self' blob:; object-src 'none'; base-uri 'self';"
-    />
     <title>MyTransportAppWASM</title>
     <meta
       name="description"
       content="Real-time public transit tracking and weather-aware trip planning for Malaysia. Track buses, plan routes, and check weather forecasts."
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com https://maps.googleapis.com https://maps.gstatic.com https://accounts.google.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://maps.googleapis.com https://maps.gstatic.com https://*.googleapis.com https://*.gstatic.com https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.gstatic.com https://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://api.data.gov.my https://api.open-meteo.com https://api.data.gov.sg https://api-open.data.gov.sg https://api.met.gov.my https://*.workers.dev; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com; worker-src 'self'; object-src 'none'; base-uri 'self';"
     />
     <base href="/" />
     <link rel="preload" id="webassembly" />
@@ -21,7 +21,7 @@
     />
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
 
-    <!-- Stylesheets loaded without inline event handlers so strict script-src CSP applies. -->
+    <!-- App styles (CSP-clean without inline onload handlers) -->
     <link rel="stylesheet" href="css/app.css" />
     <link rel="stylesheet" href="MyTransportAppWASM.styles.css" />
     <link rel="stylesheet" href="css/bootstrap-subset.css" />
@@ -39,7 +39,7 @@
       content="#1E1E1C"
       media="(prefers-color-scheme: dark)"
     />
-    <link rel="apple-touch-icon" href="myTransport.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png" />
 
     <style>
       /* Glassmorphism Splash Screen */
@@ -136,10 +136,11 @@
         }
       }
     </style>
+
   </head>
 
   <body>
-    <script src="js/theme-manager.js"></script>
+    <script src="js/theme-init.js"></script>
     <div id="app">
       <div id="app-splash">
         <img
@@ -165,6 +166,7 @@
     <!-- Firebase manages popup completion and auth state natively, without a delayed opener reload. -->
     <!-- Populated by MSBuild OverrideHtmlAssetPlaceholders with fingerprinted .NET module mappings -->
     <script type="importmap"></script>
+    <script src="js/theme-manager.js" defer></script>
     <script src="js/wasm-gzip.js" defer></script>
     <script src="js/static-data-cache.js" defer></script>
     <script
@@ -172,6 +174,6 @@
       autostart="false"
       defer
     ></script>
-    <script src="js/app-boot.js" defer></script>
+    <script src="js/pwa-lifecycle.js" defer></script>
   </body>
 </html>

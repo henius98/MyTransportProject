@@ -233,12 +233,8 @@ firstTransit.DepartureStopName)
     }
   }
 
-  private string T(string key, string fallback)
-  {
-    if (Language is null) return fallback;
-    var localized = Language[key];
-    return string.Equals(localized, key, StringComparison.Ordinal) ? fallback : localized;
-  }
+  private string T(string key, string fallback) =>
+    Language?.GetOrDefault(key, fallback) ?? fallback;
 
   private static string GetVehicleEmoji(string? vehicleType) => (vehicleType ?? "").ToUpperInvariant() switch
   {

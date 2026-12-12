@@ -142,7 +142,8 @@
 @if (FetchOutlook)
 {
   <dialog id="@hourlyDialogId" class="hourly-forecast-dialog" closedby="any"
-          aria-labelledby="@(hourlyDialogId + "-title")">
+          aria-labelledby="@(hourlyDialogId + "-title")" @onclick="CloseHourlyForecastAsync">
+    <div @onclick:stopPropagation="true">
     <div class="d-flex justify-content-between align-items-start gap-3 p-3 border-bottom">
       <div>
         <h4 id="@(hourlyDialogId + "-title")" class="fs-5 mb-1">Hourly forecast · @selectedDate?.ToString("dddd, dd MMMM yyyy")</h4>
@@ -153,15 +154,12 @@
         }
       </div>
       <div class="d-flex align-items-center gap-2 flex-shrink-0">
-        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@isHourlyLoading"
+        <button type="button" class="btn btn--secondary btn--sm" disabled="@isHourlyLoading"
                 title="Fetch latest hourly forecast from Open-Meteo" @onclick="RefreshHourlyForecastAsync">
           <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Refresh
         </button>
         <form method="dialog">
-          <button type="submit" class="btn btn-sm btn-outline-secondary fs-5 lh-1" aria-label="Close hourly forecast"
-                  autofocus>
-            <span aria-hidden="true">&times;</span>
-          </button>
+          <button type="submit" class="btn-close" aria-label="Close hourly forecast" autofocus></button>
         </form>
       </div>
     </div>
@@ -191,7 +189,7 @@
       {
         <div role="status">
           <p>Hourly forecast is unavailable for this date. Please try again.</p>
-          <button type="button" class="btn btn-outline-primary btn-sm" @onclick="RefreshHourlyForecastAsync">Retry</button>
+          <button type="button" class="btn btn--secondary btn--sm" @onclick="RefreshHourlyForecastAsync">Retry</button>
         </div>
       }
       else
@@ -226,6 +224,7 @@
           </table>
         </div>
       }
+    </div>
     </div>
   </dialog>
 }
@@ -279,7 +278,7 @@
   // Filter logic
   private async Task ShowHourlyForecastAsync(WeatherTimeSlice slice)
   {
-    if (!FetchOutlook || slice.IsPlaceholder || _disposed)
+    if (!FetchOutlook || slice.IsPlaceholder || _disposed || Query == null)
       return;
 
     selectedDate = MalaysiaTime.Convert(slice.Time).Date;
@@ -293,6 +292,8 @@
       await LoadHourlyForecastAsync();
     }
   }
+
+  private Task CloseHourlyForecastAsync() => JS.TryCloseModalAsync(hourlyDialogId);
 
   private Task RefreshHourlyForecastAsync() => LoadHourlyForecastAsync(forceRefresh: true);
 

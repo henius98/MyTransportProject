@@ -299,8 +299,23 @@ async function loadMapModule(
     ...globalOverrides,
   });
 
+  const moduleCache = new Map();
+  const jsDir = new URL("../../MyTransportAppWASM/wwwroot/js/", import.meta.url);
+  const linkSibling = async (specifier) => {
+    if (!specifier.startsWith("./google-maps-") || !specifier.endsWith(".js")) {
+      assert.fail(`Unexpected static dependency: ${specifier}`);
+    }
+    if (!moduleCache.has(specifier)) {
+      const siblingSource = await readFile(new URL(specifier, jsDir), "utf8");
+      const siblingModule = new SourceTextModule(siblingSource, { context });
+      moduleCache.set(specifier, siblingModule);
+      await siblingModule.link(linkSibling);
+    }
+    return moduleCache.get(specifier);
+  };
+
   const module = new SourceTextModule(source, { context });
-  await module.link(() => assert.fail("Unexpected static dependency"));
+  await module.link(linkSibling);
   await module.evaluate();
   return module.namespace;
 }

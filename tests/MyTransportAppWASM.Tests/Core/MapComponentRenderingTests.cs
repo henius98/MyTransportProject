@@ -329,8 +329,7 @@ public class MapComponentRenderingTests
     {
       var root = await renderer.RenderComponentAsync<MapPage>();
       var mapComponent = activator.Component!;
-      typeof(MapPage).GetField("mapModule", BindingFlags.Instance | BindingFlags.NonPublic)!
-              .SetValue(mapComponent, mapModule.Object);
+      mapComponent.MapAdapter.Attach(mapModule.Object);
       typeof(MapPage).GetField("origin", BindingFlags.Instance | BindingFlags.NonPublic)!
               .SetValue(mapComponent, "UIAM Gombak");
       typeof(MapPage).GetField("destination", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -438,8 +437,7 @@ public class MapComponentRenderingTests
     {
       await renderer.RenderComponentAsync<MapPage>();
       var mapComponent = activator.Component!;
-      typeof(MapPage).GetField("mapModule", BindingFlags.Instance | BindingFlags.NonPublic)!
-              .SetValue(mapComponent, mapModule.Object);
+      mapComponent.MapAdapter.Attach(mapModule.Object);
 
       var selectProvider = typeof(MapPage).GetMethod("SelectStaticProvider", BindingFlags.Instance | BindingFlags.NonPublic)!;
       var selectRoute = typeof(MapPage).GetMethod("SelectStaticRoute", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -555,8 +553,7 @@ public class MapComponentRenderingTests
     {
       await renderer.RenderComponentAsync<MapPage>();
       var mapComponent = activator.Component!;
-      typeof(MapPage).GetField("mapModule", BindingFlags.Instance | BindingFlags.NonPublic)!
-              .SetValue(mapComponent, mapModule.Object);
+      mapComponent.MapAdapter.Attach(mapModule.Object);
 
       await mapComponent.OnVehicleSelected("Rapid Bus KL", "U4200", "420");
       Assert.Equal(1, clearCalls);
@@ -677,8 +674,7 @@ public class MapComponentRenderingTests
       Assert.Contains("RefreshBusesBtn", root.ToHtmlString());
 
       var mapComponent = activator.Component!;
-      typeof(MapPage).GetField("mapModule", BindingFlags.Instance | BindingFlags.NonPublic)!
-        .SetValue(mapComponent, mapModule.Object);
+      mapComponent.MapAdapter.Attach(mapModule.Object);
 
       var selectRoute = typeof(MapPage).GetMethod("SelectRoute", BindingFlags.Instance | BindingFlags.NonPublic)!;
       await (Task)selectRoute.Invoke(mapComponent, [plannedRoute])!;
@@ -743,8 +739,7 @@ public class MapComponentRenderingTests
     {
       await renderer.RenderComponentAsync<MapPage>();
       var mapComponent = activator.Component!;
-      typeof(MapPage).GetField("mapModule", BindingFlags.Instance | BindingFlags.NonPublic)!
-        .SetValue(mapComponent, mapModule.Object);
+      mapComponent.MapAdapter.Attach(mapModule.Object);
 
       await mapComponent.OnMapAuthError("Google Maps auth failed");
       var refreshBuses = typeof(MapPage).GetMethod("ResetRoutesAndRefreshBusesAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -833,8 +828,7 @@ public class MapComponentRenderingTests
     {
       await renderer.RenderComponentAsync<MapPage>();
       var mapComponent = activator.Component!;
-      typeof(MapPage).GetField("mapModule", BindingFlags.Instance | BindingFlags.NonPublic)!
-        .SetValue(mapComponent, mapModule.Object);
+      mapComponent.MapAdapter.Attach(mapModule.Object);
 
       var selectRoute = typeof(MapPage).GetMethod("SelectRoute", BindingFlags.Instance | BindingFlags.NonPublic)!;
       await (Task)selectRoute.Invoke(mapComponent, [plannedRoute])!;
@@ -1098,8 +1092,7 @@ public class MapComponentRenderingTests
     {
       var root = await renderer.RenderComponentAsync<MapPage>();
       var mapComponent = activator.Component!;
-      typeof(MapPage).GetField("mapModule", BindingFlags.Instance | BindingFlags.NonPublic)!
-        .SetValue(mapComponent, mapModule.Object);
+      mapComponent.MapAdapter.Attach(mapModule.Object);
       typeof(MapPage).GetField("origin", BindingFlags.Instance | BindingFlags.NonPublic)!
         .SetValue(mapComponent, "KL Sentral");
       typeof(MapPage).GetField("destination", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -1392,8 +1385,7 @@ public class MapComponentRenderingTests
     {
       await renderer.RenderComponentAsync<MapPage>();
       var mapComponent = activator.Component!;
-      typeof(MapPage).GetField("mapModule", BindingFlags.Instance | BindingFlags.NonPublic)!
-        .SetValue(mapComponent, mapModule.Object);
+      mapComponent.MapAdapter.Attach(mapModule.Object);
 
       var favorite = new FavoriteRoute { Id = "fav-1", Origin = "KL Sentral", Destination = "KLCC", TravelMode = "TRANSIT", LineSummary = "KJ" };
       var selectFavorite = typeof(MapPage).GetMethod("SelectFavoriteRouteAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;

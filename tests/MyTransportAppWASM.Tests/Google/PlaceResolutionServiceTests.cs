@@ -277,7 +277,7 @@ public class PlaceResolutionServiceTests
       js.Setup(j => j.InvokeAsync<IJSObjectReference>(
               "import",
               It.IsAny<CancellationToken>(),
-              It.Is<object[]>(args => args.Length == 1 && (string)args[0] == "./js/googleMap.js")))
+              It.Is<object[]>(args => args.Length == 1 && (string)args[0] == "./js/google-maps-core.js")))
           .ReturnsAsync(module.Object);
     }
 

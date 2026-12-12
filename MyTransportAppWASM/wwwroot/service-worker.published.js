@@ -1,16 +1,19 @@
 // Caution! Be sure you understand the caveats before publishing an application with
 // offline support. See https://aka.ms/blazor-offline-considerations
 
-self.importScripts('./service-worker-assets.js', './js/wasm-gzip.js', './js/static-data-cache.js');
+self.importScripts('./service-worker-assets.js', './js/wasm-gzip.js', './js/static-data-cache.js', './js/push-worker-handler.js');
 self.addEventListener('install', event => event.waitUntil(onInstall(event)));
 self.addEventListener('activate', event => event.waitUntil(onActivate(event)));
 self.addEventListener('message', event => self.staticDataCache.handleMessage(event));
 self.addEventListener('fetch', event => event.respondWith(onFetch(event)));
+if (self.pushWorkerHandler) {
+  self.pushWorkerHandler.registerListeners();
+}
 
 const cacheNamePrefix = 'offline-cache-';
 const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
 const offlineAssetsInclude = [ /\.dll$/, /\.pdb$/, /\.wasm/, /\.html/, /\.js$/, /\.json$/, /\.css$/, /\.woff$/, /\.png$/, /\.jpe?g$/, /\.gif$/, /\.ico$/, /\.blat$/, /\.dat$/, /\.webmanifest$/, /\.svg$/ ];
-const offlineAssetsExclude = [ /^service-worker\.js$/, /^firebase-messaging-sw\.js$/ ];
+const offlineAssetsExclude = [ /^service-worker\.js$/ ];
 
 // Base path resolved from registration scope to automatically support root and subfolder deployments (e.g. GitHub Pages)
 const base = (self.registration && self.registration.scope)
@@ -107,11 +110,18 @@ async function onFetch(event) {
     return self.staticDataCache.handleStaticDataRequest(event.request);
   }
 
-  // Navigation requests: serve index.html from cache
+  // Navigation requests: serve privacy/index.html for /privacy routes, otherwise index.html from cache
+  const isPrivacyNav = event.request.mode === 'navigate'
+    && (url.pathname === `${base}privacy` || url.pathname === `${base}privacy/`);
   const shouldServeIndexHtml = event.request.mode === 'navigate'
+    && !isPrivacyNav
     && !manifestUrlList.some(u => u === event.request.url);
 
-  const request = shouldServeIndexHtml ? new URL('index.html', baseUrl).href : event.request;
+  const request = isPrivacyNav
+    ? new URL('privacy/index.html', baseUrl).href
+    : shouldServeIndexHtml
+      ? new URL('index.html', baseUrl).href
+      : event.request;
   const cache = await caches.open(cacheName);
   const cachedResponse = await cache.match(request);
 

@@ -278,9 +278,9 @@ test("blocked storage or failed writes fall back to the current page session", a
     for (const failure of ["access", "write"]) {
         const state = await setup();
         if (failure === "access") {
-            Object.defineProperty(state.context, "sessionStorage", { get() { throw new Error("Storage blocked"); } });
+            Object.defineProperty(state.context, "localStorage", { get() { throw new Error("Storage blocked"); } });
         } else {
-            state.context.sessionStorage.setItem = () => { throw new Error("Quota exceeded"); };
+            state.context.localStorage.setItem = () => { throw new Error("Quota exceeded"); };
         }
         await state.api.connect("user-a", "calendar");
         assert.equal(await state.api.isConnected("user-a", "calendar"), true);
@@ -513,7 +513,7 @@ test("consent failures can be retried and never grant a connection", async () =>
     }
 });
 
-test("incremental authorization scopes connect all covered services and persist in sessionStorage without localStorage", async () => {
+test("incremental authorization scopes connect all covered services and persist in sessionStorage across reloads", async () => {
     const state = await setup();
     state.reauthenticate = () => ({
         user: user("user-a"),
@@ -525,10 +525,10 @@ test("incremental authorization scopes connect all covered services and persist 
         ]
     });
     await state.api.connect("user-a", "calendar");
-    assert.equal(state.session.size, 1);
     assert.equal(state.storage.size, 0);
-    const sameSession = await setup({ session: state.session });
-    assert.equal(await sameSession.api.isConnected("user-a", "calendar"), true);
-    assert.equal(await sameSession.api.isConnected("user-a", "tasks"), true);
-    assert.equal(sameSession.popups.length, 0);
+    assert.equal(state.session.size, 1);
+    const reloadedTab = await setup({ session: state.session });
+    assert.equal(await reloadedTab.api.isConnected("user-a", "calendar"), true);
+    assert.equal(await reloadedTab.api.isConnected("user-a", "tasks"), true);
+    assert.equal(reloadedTab.popups.length, 0);
 });

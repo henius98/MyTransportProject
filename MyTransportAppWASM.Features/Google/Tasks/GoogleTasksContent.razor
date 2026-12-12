@@ -3,7 +3,7 @@
 @using System.Globalization
 @implements IDisposable
 
-<div class="google-tasks-dashboard" aria-busy="@busy">
+<div class="google-tasks-dashboard" aria-busy="@busy.ToString().ToLowerInvariant()">
     <header class="tasks-topbar">
         <div class="tasks-brand">
             <span class="tasks-brand-icon bi bi-check2-circle" aria-hidden="true"></span>
@@ -175,7 +175,7 @@
                                                 class="tasks-item-content"
                                                 @onclick="() => SelectTask(list.Id, task)"
                                                 disabled="@busy"
-                                                aria-pressed="@(completed ? (bool?)null : selectedTask?.Id == task.Id && editingListId == list.Id)">
+                                                aria-pressed="@(completed ? null : (selectedTask?.Id == task.Id && editingListId == list.Id ? "true" : "false"))">
                                             <span class="tasks-item-title">@displayTitle</span>
                                             @if (!completed)
                                             {
@@ -210,7 +210,7 @@
                             </ul>
                             @if (completedTasks.Length > 0)
                             {
-                                <button type="button" class="tasks-completed-toggle" aria-expanded="@expandedCompleted.Contains(list.Id)" @onclick="() => ToggleCompleted(list.Id)">
+                                <button type="button" class="tasks-completed-toggle" aria-expanded="@expandedCompleted.Contains(list.Id).ToString().ToLowerInvariant()" @onclick="() => ToggleCompleted(list.Id)">
                                     <span class="bi @(expandedCompleted.Contains(list.Id) ? "bi-chevron-down" : "bi-chevron-right")" aria-hidden="true"></span>
                                     Completed (@completedTasks.Length)
                                 </button>

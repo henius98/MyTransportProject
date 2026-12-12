@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Components;
+
 namespace MyTransportAppWASM.Core.Utils;
 
 /// <summary>
@@ -27,4 +29,10 @@ public static class JsInteropExtensions
 
   public static Task TryCloseModalAsync(this IJSRuntime jsRuntime, string dialogId) =>
     jsRuntime.TryInvokeVoidSafeAsync("dialogHelper.close", dialogId);
+
+  public static Task TryShowModalAsync(this IJSRuntime jsRuntime, ElementReference dialog) =>
+    jsRuntime.TryInvokeVoidSafeAsync("dialogHelper.showModalElement", dialog);
+
+  public static Task TryCloseModalAsync(this IJSRuntime jsRuntime, ElementReference dialog) =>
+    jsRuntime.TryInvokeVoidSafeAsync("dialogHelper.closeElement", dialog);
 }

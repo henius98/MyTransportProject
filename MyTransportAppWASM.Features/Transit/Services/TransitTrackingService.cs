@@ -13,12 +13,9 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
   private readonly TransitRefreshCoordinator _transitRefresh;
   private readonly SemaphoreSlim _refreshLock = new(1, 1);
   private readonly ILogger<TransitTrackingService> _logger;
+  private readonly ScheduledRailNetworkService _scheduledRailNetwork;
   private readonly Dictionary<string, IReadOnlyDictionary<string, string>> _providerRouteMaps = new(StringComparer.OrdinalIgnoreCase);
   private readonly Dictionary<string, DateTimeOffset> _staticRouteRetryAfter = new(StringComparer.OrdinalIgnoreCase);
-  private readonly Dictionary<string, IReadOnlyList<StaticFrequency>> _providerFrequencies = new(StringComparer.OrdinalIgnoreCase);
-  private readonly Dictionary<string, DateTimeOffset> _providerFrequenciesRetryAfter = new(StringComparer.OrdinalIgnoreCase);
-  private readonly Dictionary<string, ScheduledRailDayNetwork> _scheduledDayNetworks = new(StringComparer.OrdinalIgnoreCase);
-  private readonly Dictionary<string, DateTimeOffset> _scheduledNetworkRetryAfter = new(StringComparer.OrdinalIgnoreCase);
   private readonly Func<DateTimeOffset> _utcNowProvider;
   private readonly MapCacheExpirationOptions _mapCacheExpiration;
   private DateTime? _staticCacheServiceDay;
@@ -36,7 +33,8 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
     IOptions<TransitOptions> transitOptions,
     ILogger<TransitTrackingService>? logger = null,
     ITransportStaticDataService? staticDataService = null,
-    IOptions<CacheExpirationOptions>? cacheExpiration = null)
+    IOptions<CacheExpirationOptions>? cacheExpiration = null,
+    ScheduledRailNetworkService? scheduledRailNetwork = null)
     : this(
         gtfsService,
         transitOptions.Value.Providers,
@@ -45,7 +43,8 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
         transitOptions.Value.Polling.MaximumSnapshotAgeSeconds,
         logger,
         staticDataService,
-        cacheExpiration: cacheExpiration)
+        cacheExpiration: cacheExpiration,
+        scheduledRailNetwork: scheduledRailNetwork)
   {
   }
 
@@ -58,10 +57,12 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
     ILogger<TransitTrackingService>? logger = null,
     ITransportStaticDataService? staticDataService = null,
     Func<DateTimeOffset>? utcNowProvider = null,
-    IOptions<CacheExpirationOptions>? cacheExpiration = null)
+    IOptions<CacheExpirationOptions>? cacheExpiration = null,
+    ScheduledRailNetworkService? scheduledRailNetwork = null)
   {
     _gtfsService = gtfsService;
     _staticDataService = staticDataService;
+    _scheduledRailNetwork = scheduledRailNetwork ?? new ScheduledRailNetworkService(staticDataService);
     _transportProviders = transportProviders;
     _logger = logger ?? NullLogger<TransitTrackingService>.Instance;
     _utcNowProvider = utcNowProvider ?? (() => DateTimeOffset.UtcNow);
@@ -139,7 +140,7 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
         ? RefreshMissingRouteMapsAsync(nearbyRealtimeProviders, refreshStartedAt, cancellationToken)
         : Task.CompletedTask;
       var scheduledNetworksTask = nearbyScheduleProviders.Count > 0
-        ? RefreshMissingScheduledNetworksAsync(nearbyScheduleProviders, refreshStartedAt, cancellationToken)
+        ? _scheduledRailNetwork.EnsureNetworksAsync(nearbyScheduleProviders, refreshStartedAt, cancellationToken)
         : Task.CompletedTask;
 
       await Task.WhenAll(vehicleRefreshTask, routeMapRefreshTask, scheduledNetworksTask);
@@ -158,7 +159,7 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
       }
 
       var updatedRouteNames = ApplyRouteShortNames(outcome.Vehicles, nearbyRealtimeProviders);
-      var estimatedVehicles = EstimateScheduledVehicles(nearbyScheduleProviders, nowAfterFetch);
+      var estimatedVehicles = _scheduledRailNetwork.EstimateVehicles(nearbyScheduleProviders, nowAfterFetch);
 
       var combinedVehicles = estimatedVehicles.Count == 0
         ? outcome.Vehicles
@@ -307,10 +308,7 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
   {
     _providerRouteMaps.Clear();
     _staticRouteRetryAfter.Clear();
-    _providerFrequencies.Clear();
-    _providerFrequenciesRetryAfter.Clear();
-    _scheduledDayNetworks.Clear();
-    _scheduledNetworkRetryAfter.Clear();
+    _scheduledRailNetwork.Clear();
   }
 
   public void Dispose()
@@ -464,181 +462,6 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
 
     return updated;
   }
-
-  private async Task RefreshMissingScheduledNetworksAsync(
-    IReadOnlyList<TransportProvider> nearbyScheduleProviders,
-    DateTimeOffset now,
-    CancellationToken cancellationToken)
-  {
-    if (_staticDataService == null) return;
-
-    var todayDate = GetServiceDate(now);
-    PruneStaleScheduledDayNetworks(todayDate);
-
-    var freqProviders = new List<TransportProvider>();
-    var queuedFreqKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    foreach (var provider in nearbyScheduleProviders)
-    {
-      if (!provider.HasFrequencyFeed) continue;
-      var freqKey = GetFrequencyKey(provider);
-      if (!queuedFreqKeys.Add(freqKey) || _providerFrequencies.ContainsKey(freqKey)) continue;
-      if (_providerFrequenciesRetryAfter.TryGetValue(freqKey, out var retryAt) && now < retryAt) continue;
-      freqProviders.Add(provider);
-    }
-
-    if (freqProviders.Count > 0)
-    {
-      var freqResults = await Task.WhenAll(
-        freqProviders.Select(provider => FetchProviderFrequenciesAsync(provider, cancellationToken)));
-      foreach (var (provider, frequencies) in freqResults)
-      {
-        var freqKey = GetFrequencyKey(provider);
-        if (frequencies != null)
-        {
-          _providerFrequenciesRetryAfter.Remove(freqKey);
-          _providerFrequencies[freqKey] = frequencies;
-        }
-        else
-        {
-          _providerFrequenciesRetryAfter[freqKey] = now.AddMinutes(1);
-        }
-      }
-    }
-
-    var mapRequests = new List<(TransportProvider Provider, IReadOnlyList<StaticFrequency> Frequencies)>();
-    var queuedDayKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    foreach (var provider in nearbyScheduleProviders)
-    {
-      if (!provider.HasFrequencyFeed) continue;
-      if (!_providerFrequencies.TryGetValue(GetFrequencyKey(provider), out var frequencies) || frequencies.Count == 0) continue;
-
-      var dayKey = GetScheduledDayKey(provider, todayDate);
-      if (!queuedDayKeys.Add(dayKey) || _scheduledDayNetworks.ContainsKey(dayKey)) continue;
-      if (_scheduledNetworkRetryAfter.TryGetValue(dayKey, out var retryAt) && now < retryAt) continue;
-      mapRequests.Add((provider, frequencies));
-    }
-
-    if (mapRequests.Count == 0) return;
-
-    var dayResults = await Task.WhenAll(
-      mapRequests.Select(req => FetchScheduledDayNetworkAsync(req.Provider, todayDate, req.Frequencies, cancellationToken)));
-
-    foreach (var (provider, network) in dayResults)
-    {
-      var dayKey = GetScheduledDayKey(provider, todayDate);
-      if (network != null)
-      {
-        _scheduledNetworkRetryAfter.Remove(dayKey);
-        _scheduledDayNetworks[dayKey] = network;
-      }
-      else
-      {
-        _scheduledNetworkRetryAfter[dayKey] = now.AddMinutes(1);
-      }
-    }
-  }
-
-  private async Task<(TransportProvider Provider, IReadOnlyList<StaticFrequency>? Frequencies)> FetchProviderFrequenciesAsync(
-    TransportProvider provider,
-    CancellationToken cancellationToken)
-  {
-    try
-    {
-      var frequencies = await _staticDataService!.GetFrequenciesAsync(provider.StaticData!, cancellationToken);
-      return (provider, frequencies);
-    }
-    catch (OperationCanceledException)
-    {
-      throw;
-    }
-    catch (Exception ex)
-    {
-      _logger.LogDebug("Static frequencies lookup failed for {Provider}: {Message}", provider.Name, ex.Message);
-      return (provider, null);
-    }
-  }
-
-  private async Task<(TransportProvider Provider, ScheduledRailDayNetwork? Network)> FetchScheduledDayNetworkAsync(
-    TransportProvider provider,
-    string serviceDate,
-    IReadOnlyList<StaticFrequency> frequencies,
-    CancellationToken cancellationToken)
-  {
-    try
-    {
-      var mapGeoJson = await _staticDataService!.GetMapAsync(provider.StaticData!, "", serviceDate, cancellationToken);
-      if (string.IsNullOrWhiteSpace(mapGeoJson))
-      {
-        return (provider, null);
-      }
-
-      return (provider, ScheduledRailPositionEstimator.CompileForServiceDay(mapGeoJson, frequencies));
-    }
-    catch (OperationCanceledException)
-    {
-      throw;
-    }
-    catch (Exception ex)
-    {
-      _logger.LogDebug("Scheduled rail map lookup failed for {Provider} ({Date}): {Message}", provider.Name, serviceDate, ex.Message);
-      return (provider, null);
-    }
-  }
-
-  private List<BusLocation> EstimateScheduledVehicles(
-    IReadOnlyList<TransportProvider> nearbyScheduleProviders,
-    DateTimeOffset utcNow)
-  {
-    if (nearbyScheduleProviders.Count == 0) return [];
-
-    var todayDate = GetServiceDate(utcNow);
-    var estimated = new List<BusLocation>();
-    foreach (var provider in nearbyScheduleProviders)
-    {
-      if (!provider.HasFrequencyFeed) continue;
-
-      if (!_scheduledDayNetworks.TryGetValue(GetScheduledDayKey(provider, todayDate), out var todayNetwork))
-      {
-        continue;
-      }
-
-      estimated.AddRange(ScheduledRailPositionEstimator.EstimateVehicles(todayNetwork, provider, utcNow));
-    }
-    return estimated;
-  }
-
-  private static string GetServiceDate(DateTimeOffset utcNow) =>
-    FormatServiceDate(MalaysiaTime.Convert(utcNow).Date);
-
-  private void PruneStaleScheduledDayNetworks(string todayDate)
-  {
-    if (_scheduledDayNetworks.Count == 0) return;
-
-    var suffix = $"|{todayDate}";
-    var staleKeys = new List<string>();
-    foreach (var key in _scheduledDayNetworks.Keys)
-    {
-      if (!key.EndsWith(suffix, StringComparison.Ordinal))
-      {
-        staleKeys.Add(key);
-      }
-    }
-
-    foreach (var key in staleKeys)
-    {
-      _scheduledDayNetworks.Remove(key);
-      _scheduledNetworkRetryAfter.Remove(key);
-    }
-  }
-
-  private static string FormatServiceDate(DateTime date) =>
-    date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-  private static string GetFrequencyKey(TransportProvider provider) =>
-    $"{provider.StaticData!.BaseUrl.Trim()}|{provider.StaticData.FrequenciesPath.Trim()}";
-
-  private static string GetScheduledDayKey(TransportProvider provider, string serviceDate) =>
-    $"{provider.StaticData!.BaseUrl.Trim()}|{serviceDate}";
 
   private static string GetRouteMapKey(TransportProvider provider) =>
     provider.StaticData!.BaseUrl.Trim();

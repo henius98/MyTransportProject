@@ -1,6 +1,39 @@
-let mapsApiPromise = null;
-let storedApiKey = null;
-let cachedGeocoder = null;
+import {
+  loadGoogleMaps,
+  formatDisplayName,
+  geocodePlaceName,
+  reverseGeocode,
+  getStoredApiKey,
+} from "./google-maps-core.js";
+import {
+  toLatLngLiteral,
+  normalizeRoutesTravelMode,
+  normalizeHexColor,
+  toValidDate,
+  formatDurationLabel,
+  distanceMeters,
+  headingDegrees,
+  resolveVehicleHeading,
+  getIconHeadingTransform,
+  isPageHidden,
+  isSameVehicleSnapshot,
+} from "./google-maps-geo.js";
+import {
+  getEndpointFlagConfig,
+  createEndpointFlagElement,
+  createCalloutPillElement,
+} from "./google-maps-dom.js";
+
+export {
+  loadGoogleMaps,
+  formatDisplayName,
+  geocodePlaceName,
+  reverseGeocode,
+  resolveVehicleHeading,
+  getIconHeadingTransform,
+  isPageHidden,
+};
+
 let map, userMarker, infoWindow;
 let mapElementId = null;
 let lastMapCenter = null;
@@ -22,166 +55,6 @@ const advancedMarkerEventHandlers = new WeakMap();
 let displayTimeZone = null;
 let pendingUserPosition = null;
 
-function ensureGoogleMapsBootstrap(key) {
-  if (window.google?.maps?.importLibrary) return;
-  ((g) => {
-    var h,
-      a,
-      k,
-      p = "The Google Maps JavaScript API",
-      c = "google",
-      l = "importLibrary",
-      q = "__ib__",
-      m = document,
-      b = window;
-    b = b[c] || (b[c] = {});
-    var d = b.maps || (b.maps = {}),
-      r = new Set(),
-      e = new URLSearchParams(),
-      u = () =>
-        h ||
-        (h = new Promise(async (f, n) => {
-          await (a = m.createElement("script"));
-          e.set("libraries", [...r] + "");
-          for (k in g)
-            e.set(
-              k.replace(/[A-Z]/g, (t) => "_" + t[0].toLowerCase()),
-              g[k],
-            );
-          e.set("callback", c + ".maps." + q);
-          a.src = `https://maps.${c}apis.com/maps/api/js?` + e;
-          d[q] = f;
-          a.onerror = () => (h = n(Error(p + " could not load.")));
-          a.nonce = m.querySelector("script[nonce]")?.nonce || "";
-          (m.head || m.body || m.documentElement).append(a);
-        }));
-    d[l]
-      ? console.warn(p + " only loads once. Ignoring:", g)
-      : (d[l] = (f, ...n) => r.add(f) && u().then(() => d[l](f, ...n)));
-  })({
-    key,
-    v: "weekly",
-    loading: "async",
-  });
-}
-
-export async function loadGoogleMaps(apiKey) {
-  if (apiKey) storedApiKey = apiKey;
-  if (mapsApiPromise) return mapsApiPromise;
-  if (window.google?.maps?.Map) return Promise.resolve();
-
-  const key = storedApiKey || apiKey;
-  if (!key) throw new Error("Google Maps API key not provided.");
-
-  ensureGoogleMapsBootstrap(key);
-  mapsApiPromise = google.maps.importLibrary("maps").catch((err) => {
-    mapsApiPromise = null;
-    if (!window.google?.maps?.Map) {
-      try {
-        delete window.google?.maps?.importLibrary;
-        delete window.google?.maps?.__ib__;
-      } catch (_) {}
-    }
-    throw err;
-  });
-
-  return mapsApiPromise;
-}
-
-export function formatDisplayName(displayName) {
-  if (!displayName) return "";
-  if (typeof displayName === "string") return displayName;
-  if (typeof displayName.text === "string") return displayName.text;
-  return String(displayName);
-}
-
-async function getGeocoder(apiKey) {
-  if (cachedGeocoder) return cachedGeocoder;
-  await loadGoogleMaps(apiKey);
-  const { Geocoder } = await google.maps.importLibrary("geocoding");
-  cachedGeocoder = new Geocoder();
-  return cachedGeocoder;
-}
-
-async function callGeocoder(geocoder, request) {
-  return new Promise((resolve, reject) => {
-    try {
-      const ret = geocoder.geocode(request, (results, status) => {
-        if (status === "OK" && results && results.length > 0) {
-          resolve(results);
-        } else if (
-          status === "ZERO_RESULTS" ||
-          (status === "OK" && (!results || results.length === 0))
-        ) {
-          resolve([]);
-        } else {
-          reject(new Error("Geocode failed: " + status));
-        }
-      });
-      if (ret && typeof ret.then === "function") {
-        ret.then(
-          (response) => resolve(response?.results ?? []),
-          (err) => {
-            const msg = String(err?.message || err);
-            if (msg.includes("ZERO_RESULTS")) resolve([]);
-            else reject(err);
-          },
-        );
-      }
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-async function geocodeFirst(apiKey, request) {
-  try {
-    const geocoder = await getGeocoder(apiKey);
-    const results = await callGeocoder(geocoder, request);
-    return results && results.length > 0 ? results[0] : null;
-  } catch (err) {
-    const msg = String(err?.message || err);
-    if (msg.includes("ZERO_RESULTS")) return null;
-    throw err;
-  }
-}
-
-export async function geocodePlaceName(name, apiKey) {
-  if (!name || typeof name !== "string" || !name.trim()) return null;
-  const match = await geocodeFirst(apiKey, {
-    address: name.trim(),
-    region: "my",
-  });
-  if (!match) return null;
-  const loc = match.geometry?.location;
-  const lat = typeof loc?.lat === "function" ? loc.lat() : loc?.lat;
-  const lng = typeof loc?.lng === "function" ? loc.lng() : loc?.lng;
-  return {
-    lat,
-    lng,
-    formattedAddress: match.formatted_address || "",
-  };
-}
-
-export async function reverseGeocode(lat, lng, apiKey) {
-  const numLat = Number(lat);
-  const numLng = Number(lng);
-  if (
-    !Number.isFinite(numLat) ||
-    !Number.isFinite(numLng) ||
-    numLat < -90 ||
-    numLat > 90 ||
-    numLng < -180 ||
-    numLng > 180
-  ) {
-    return null;
-  }
-  const match = await geocodeFirst(apiKey, {
-    location: { lat: numLat, lng: numLng },
-  });
-  return match?.formatted_address || null;
-}
-
 function notifyMapAuthError() {
   if (!activeDotNetHelper) return;
   activeDotNetHelper
@@ -194,13 +67,13 @@ function notifyMapAuthError() {
 
 function hasAuthFailureForKey(apiKey) {
   if (!gmAuthFailure) return false;
-  const effectiveKey = apiKey || storedApiKey || null;
+  const effectiveKey = apiKey || getStoredApiKey() || null;
   return gmAuthFailure.key === effectiveKey;
 }
 
 // Global auth failure handler for Google Maps JS API
 window.gm_authFailure = function () {
-  gmAuthFailure = { key: storedApiKey || null };
+  gmAuthFailure = { key: getStoredApiKey() || null };
   console.warn("Google Maps authentication failed (gm_authFailure triggered).");
   for (const [elementId, config] of Object.entries(autocompleteConfigs)) {
     if (config) {
@@ -1758,43 +1631,6 @@ export function clearRoute() {
   isRouteSelectionAnimated = false;
 }
 
-function toLatLngLiteral(pos) {
-  if (!pos) return null;
-  const lat = typeof pos.lat === "function" ? pos.lat() : pos.lat;
-  const lng = typeof pos.lng === "function" ? pos.lng() : pos.lng;
-  const numLat = Number(lat);
-  const numLng = Number(lng);
-  return Number.isFinite(numLat) && Number.isFinite(numLng)
-    ? { lat: numLat, lng: numLng }
-    : null;
-}
-
-function normalizeRoutesTravelMode(mode) {
-  const m = (mode || "").toUpperCase();
-  if (m === "DRIVING" || m === "DRIVE") return "DRIVING";
-  if (m === "WALKING" || m === "WALK") return "WALKING";
-  if (m === "BICYCLING" || m === "BICYCLE") return "BICYCLING";
-  if (m === "TRANSIT") return "TRANSIT";
-  return m || "TRANSIT";
-}
-
-function normalizeHexColor(color, fallback = "#1a73e8") {
-  if (typeof color !== "string") return fallback;
-  const trimmed = color.trim();
-  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed;
-  if (/^[0-9a-fA-F]{6}$/.test(trimmed)) return `#${trimmed}`;
-  return fallback;
-}
-
-function toValidDate(value) {
-  if (!value) return null;
-  const ms =
-    typeof value.getTime === "function"
-      ? value.getTime()
-      : new Date(value).getTime();
-  return Number.isFinite(ms) ? new Date(ms) : null;
-}
-
 function formatRouteTime(value) {
   const date = toValidDate(value);
   if (!date) return "";
@@ -1810,129 +1646,6 @@ function formatRouteTime(value) {
       minute: "2-digit",
     }).format(date);
   }
-}
-
-function formatDurationLabel(durationSeconds) {
-  const totalMins = Math.max(1, Math.round((durationSeconds || 0) / 60));
-  if (totalMins < 60) return `${totalMins} min`;
-  const hours = Math.floor(totalMins / 60);
-  const mins = totalMins % 60;
-  return mins > 0 ? `${hours} hr ${mins} min` : `${hours} hr`;
-}
-
-const ENDPOINT_FLAG_CONFIG = {
-  start: {
-    label: "START",
-    titlePrefix: "Start",
-    legacyLabel: "S",
-    className: "route-endpoint-flag--start",
-    svgPaths: [
-      // Solid start pennant flag
-      { fill: "currentColor", d: "M4 2l9.5 3.4L4 8.8V2z" },
-    ],
-  },
-  end: {
-    label: "END",
-    titlePrefix: "End",
-    legacyLabel: "E",
-    className: "route-endpoint-flag--end",
-    svgPaths: [
-      // Checkered finish flag
-      {
-        fill: "none",
-        stroke: "currentColor",
-        strokeWidth: "1.2",
-        d: "M4 2.2h9.5v6.6H4z",
-      },
-      {
-        fill: "currentColor",
-        d: "M4.5 2.7h3v2.8h-3zM10.5 2.7h2.5v2.8h-2.5zM7.5 5.5h3v2.8h-3z",
-      },
-    ],
-  },
-  both: {
-    label: "START / END",
-    titlePrefix: "Start / End",
-    legacyLabel: "S/E",
-    className: "route-endpoint-flag--both",
-    svgPaths: [
-      // Split pennant + checkered terminus flag
-      {
-        fill: "currentColor",
-        d: "M4 2h9.5l-2 3.4 2 3.4H4V2zm1.5 1.4v4h3v-2h2.2l-.9-2H5.5z",
-      },
-    ],
-  },
-};
-
-function getEndpointFlagConfig(kind) {
-  return ENDPOINT_FLAG_CONFIG[kind] || ENDPOINT_FLAG_CONFIG.start;
-}
-
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-function createEndpointFlagSvg(kind) {
-  const cfg = getEndpointFlagConfig(kind);
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("width", "12");
-  svg.setAttribute("height", "12");
-  svg.setAttribute("aria-hidden", "true");
-
-  // Flagpole shared by start, end, and combined flags
-  const pole = document.createElementNS(SVG_NS, "path");
-  pole.setAttribute("fill", "currentColor");
-  pole.setAttribute("d", "M2.5 1.5h1.5v13H2.5z");
-  svg.appendChild(pole);
-
-  for (const spec of cfg.svgPaths) {
-    const path = document.createElementNS(SVG_NS, "path");
-    if (spec.fill) path.setAttribute("fill", spec.fill);
-    if (spec.stroke) path.setAttribute("stroke", spec.stroke);
-    if (spec.strokeWidth) path.setAttribute("stroke-width", spec.strokeWidth);
-    path.setAttribute("d", spec.d);
-    svg.appendChild(path);
-  }
-
-  return svg;
-}
-
-function createEndpointFlagElement(kind, { clickable = false, ariaLabel = "" } = {}) {
-  const cfg = getEndpointFlagConfig(kind);
-  const root = document.createElement(clickable ? "button" : "div");
-  if (clickable) {
-    root.type = "button";
-  }
-  root.className = clickable
-    ? `route-endpoint-flag ${cfg.className} route-endpoint-flag--clickable`
-    : `route-endpoint-flag ${cfg.className}`;
-  root.setAttribute("data-endpoint-kind", kind);
-  if (ariaLabel) {
-    root.setAttribute("aria-label", ariaLabel);
-  }
-
-  const badge = document.createElement("span");
-  badge.className = "route-endpoint-flag__badge";
-
-  const iconWrap = document.createElement("span");
-  iconWrap.className = "route-endpoint-flag__icon";
-  iconWrap.setAttribute("aria-hidden", "true");
-  iconWrap.appendChild(createEndpointFlagSvg(kind));
-
-  const label = document.createElement("span");
-  label.className = "route-endpoint-flag__label";
-  label.textContent = cfg.label;
-
-  badge.appendChild(iconWrap);
-  badge.appendChild(label);
-
-  const stem = document.createElement("span");
-  stem.className = "route-endpoint-flag__stem";
-  stem.setAttribute("aria-hidden", "true");
-
-  root.appendChild(badge);
-  root.appendChild(stem);
-  return root;
 }
 
 function createEndpointFlagMarker(
@@ -1983,60 +1696,6 @@ function createEndpointFlagMarker(
     null,
     "Could not create endpoint flag marker:",
   );
-}
-
-function createTransitCalloutSvg() {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "14");
-  svg.setAttribute("height", "14");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("fill", "currentColor");
-  path.setAttribute(
-    "d",
-    "M12 2c-4 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h2l2-2h4l2 2h2v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-4-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-7H6V6h5v4zm5.5 7c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-7h-5V6h5v4z",
-  );
-  svg.appendChild(path);
-  return svg;
-}
-
-function createCalloutPillElement(
-  durationLabel,
-  headwayMinutes,
-  isActive,
-  showTransitIcon = true,
-) {
-  const pill = document.createElement("button");
-  pill.type = "button";
-  pill.className = isActive
-    ? "route-callout-pill route-callout-pill--active"
-    : "route-callout-pill";
-
-  if (showTransitIcon) {
-    const iconWrap = document.createElement("span");
-    iconWrap.className = "route-callout-icon";
-    iconWrap.appendChild(createTransitCalloutSvg());
-    pill.appendChild(iconWrap);
-  }
-
-  const textWrap = document.createElement("span");
-  textWrap.className = "route-callout-text";
-
-  const durationEl = document.createElement("span");
-  durationEl.className = "route-callout-duration";
-  durationEl.textContent = durationLabel;
-  textWrap.appendChild(durationEl);
-
-  if (Number.isFinite(headwayMinutes) && headwayMinutes > 0) {
-    const subEl = document.createElement("span");
-    subEl.className = "route-callout-sub";
-    subEl.textContent = `every ${headwayMinutes} min`;
-    textWrap.appendChild(subEl);
-  }
-
-  pill.appendChild(textWrap);
-  return pill;
 }
 
 async function createRouteEndpointMarkers(startPos, endPos) {
@@ -2931,66 +2590,6 @@ function getTransportMarker(location) {
     : unknownTransportMarker;
 }
 
-const MIN_HEADING_MOVEMENT_METERS = 15;
-const EARTH_RADIUS_METERS = 6371000;
-const DEG_TO_RAD = Math.PI / 180;
-
-function distanceMeters(from, to) {
-  // Equirectangular approximation is accurate enough for poll-to-poll distances.
-  const x =
-    (to.lng - from.lng) *
-    DEG_TO_RAD *
-    Math.cos(((from.lat + to.lat) / 2) * DEG_TO_RAD);
-  const y = (to.lat - from.lat) * DEG_TO_RAD;
-  return Math.hypot(x, y) * EARTH_RADIUS_METERS;
-}
-
-function headingDegrees(from, to) {
-  const lat1 = from.lat * DEG_TO_RAD;
-  const lat2 = to.lat * DEG_TO_RAD;
-  const dLng = (to.lng - from.lng) * DEG_TO_RAD;
-  const y = Math.sin(dLng) * Math.cos(lat2);
-  const x =
-    Math.cos(lat1) * Math.sin(lat2) -
-    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
-  return (Math.atan2(y, x) / DEG_TO_RAD + 360) % 360;
-}
-
-// Feed bearing 0 is treated as absent: the parser cannot distinguish an unset field,
-// and some feeds (KTMB) send 0 for every vehicle. The anchor only moves when a heading
-// is fixed, so slow vehicles still accumulate enough movement across polls.
-export function resolveVehicleHeading(state, location) {
-  const current = { lat: location.lat, lng: location.lng };
-  const bearing = location.bearing;
-  if (Number.isFinite(bearing) && bearing > 0 && bearing <= 360) {
-    return { heading: bearing % 360, anchor: current };
-  }
-  const anchor = state?.anchor;
-  if (
-    anchor &&
-    distanceMeters(anchor, current) >= MIN_HEADING_MOVEMENT_METERS
-  ) {
-    return { heading: headingDegrees(anchor, current), anchor: current };
-  }
-  return { heading: state?.heading ?? null, anchor: anchor ?? current };
-}
-
-// Side-view vehicle emojis face left (270deg). Flip horizontally on eastbound
-// headings (0..180deg) so the wheels remain at the bottom while tilting along the route.
-export function getIconHeadingTransform(heading) {
-  const normalized = ((Math.round(heading) % 360) + 360) % 360;
-  const isEast = normalized <= 180;
-  return {
-    heading: normalized,
-    tilt: isEast ? normalized - 90 : normalized - 270,
-    scaleX: isEast ? -1 : 1,
-  };
-}
-
-export function isPageHidden() {
-  return typeof document !== "undefined" && document.hidden === true;
-}
-
 const SELECTED_VEHICLE_Z_INDEX = 1000;
 
 function getVehicleMarkerKey(location) {
@@ -3127,24 +2726,7 @@ function updateTransportMarkerElement(
   };
 }
 
-function isSameVehicleSnapshot(previous, current) {
-  return (
-    !!previous &&
-    previous.lat === current.lat &&
-    previous.lng === current.lng &&
-    previous.bearing === current.bearing &&
-    previous.icon === current.icon &&
-    previous.transportType === current.transportType &&
-    previous.routeShortName === current.routeShortName &&
-    previous.routeId === current.routeId &&
-    previous.speed === current.speed &&
-    previous.timestamp === current.timestamp &&
-    Boolean(previous.isEstimated) === Boolean(current.isEstimated)
-  );
-}
-
 let markerSyncSeq = 0;
-
 export async function syncMarkers(locations) {
   if (!map || !infoWindow || hasAuthFailureForKey()) return;
 

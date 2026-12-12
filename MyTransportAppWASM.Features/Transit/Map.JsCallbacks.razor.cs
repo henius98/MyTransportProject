@@ -46,11 +46,11 @@ public partial class Map
     if (_isDisposed) return;
     var result = await Session.UpdateUserPositionAsync(lat, lng, _cts.Token);
     if (_isDisposed) return;
-    if (result != null && mapModule != null && !Session.MapAuthFailed)
+    if (result != null && _mapAdapter.IsLoaded && !Session.MapAuthFailed)
     {
       try
       {
-        await mapModule.InvokeVoidAsync("syncMarkers", result.Vehicles);
+        await _mapAdapter.SyncMarkersAsync(result.Vehicles);
       }
       catch (JSException ex)
       {

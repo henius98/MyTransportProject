@@ -43,16 +43,31 @@
     return shifted.toISOString().slice(0, 10);
   }
 
+  function getAppBasePath() {
+    if (typeof self !== "undefined" && self.registration && self.registration.scope) {
+      try {
+        var scopePath = new URL(self.registration.scope).pathname;
+        return scopePath.endsWith("/") ? scopePath : scopePath + "/";
+      } catch (_) {}
+    }
+    return "/";
+  }
+
   function isGtfsStaticRequest(url) {
     var selfOrigin = getSelfOrigin();
-    var isSelfMapRoute = Boolean(selfOrigin && url.origin === selfOrigin) &&
-      /\/map\/?$/.test(url.pathname);
+    var isSameOrigin = Boolean(selfOrigin && url.origin === selfOrigin);
+    var appMapPrefix = getAppBasePath() + "map";
+    var isSelfMapRoute = isSameOrigin &&
+      (url.pathname === appMapPrefix || url.pathname === appMapPrefix + "/");
     return !isSelfMapRoute && (
       (url.hostname === "api.data.gov.my" && url.pathname.includes("/gtfs-static/")) ||
       url.pathname.includes("/data/routes") ||
       url.pathname.includes("/data/frequencies") ||
-      url.pathname.endsWith("/map") ||
-      url.pathname.includes("/map/")
+      (!isSameOrigin && (
+        url.pathname.endsWith("/map") ||
+        url.pathname.includes("/map?") ||
+        url.pathname.includes("/map/")
+      ))
     );
   }
 

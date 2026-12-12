@@ -1,12 +1,13 @@
 @namespace MyTransportAppWASM.Features.Google.Calendar
 @inherits FeatureComponentBase
 @using System.Globalization
+@inject IJSRuntime JS
 @implements IDisposable
 
-<div class="gcal" aria-busy="@Calendar.Busy">
+<div class="gcal" aria-busy="@Calendar.Busy.ToString().ToLowerInvariant()">
   <header class="gcal-topbar">
     <div class="gcal-brand" aria-label="Calendar">
-      <button type="button" class="gcal-icon-button" aria-label="Toggle calendar sidebar" aria-expanded="@sidebarOpen"
+      <button type="button" class="gcal-icon-button" aria-label="Toggle calendar sidebar" aria-expanded="@sidebarOpen.ToString().ToLowerInvariant()"
               @onclick="() => sidebarOpen = !sidebarOpen"><span class="bi bi-list" aria-hidden="true"></span></button>
       <span class="gcal-brand-icon" aria-hidden="true"><span>@MalaysiaTime.Today.Day</span></span>
       <span>Calendar</span>
@@ -155,12 +156,13 @@
 
                 @if (dayDetails is { } detailsDay)
                 {
-                  <div class="gcal-overlay" @onclick="() => dayDetails = null">
-                    <section class="gcal-day-dialog" role="dialog" aria-modal="true"
-                             aria-label="Events on @detailsDay.ToString("D", CultureInfo.CurrentCulture)" @onclick:stopPropagation>
+                  <dialog @ref="_dayDialog" class="gcal-day-dialog" closedby="any"
+                          aria-label="Events on @detailsDay.ToString("D", CultureInfo.CurrentCulture)"
+                          @onclick="CloseDayDetails" @oncancel="CloseDayDetails" @onclose="CloseDayDetails">
+                    <div class="gcal-dialog-body" @onclick:stopPropagation="true">
                       <div class="gcal-dialog-heading">
                         <h2>@detailsDay.ToString("dddd, MMMM d", CultureInfo.CurrentCulture)</h2><button type="button"
-                                                                                                       class="gcal-icon-button" aria-label="Close" @onclick="() => dayDetails = null"><span class="bi bi-x-lg"
+                                                                                                       class="gcal-icon-button" aria-label="Close" autofocus @onclick="CloseDayDetails"><span class="bi bi-x-lg"
                                                                                                              aria-hidden="true"></span></button>
                       </div>
                       @foreach (var entry in Calendar.EventsOn(detailsDay))
@@ -172,18 +174,19 @@
                         }
                         <button type="button" class="gcal-day-create" @onclick="() => OpenNewEvent(detailsDay)"
                                 disabled="@(!Calendar.CanCreate)">Create event</button>
-                      </section>
                     </div>
-                  }
+                  </dialog>
+                }
 
-                  @if (showEditor)
-                  {
-                    <div class="gcal-overlay" @onclick="CloseEditor">
-                      <section class="gcal-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="google-event-editor-title"
-                               @onclick:stopPropagation>
+                @if (showEditor)
+                {
+                  <dialog @ref="_editorDialog" class="gcal-editor-dialog" closedby="any"
+                          aria-labelledby="google-event-editor-title"
+                          @onclick="CloseEditor" @oncancel="CloseEditor" @onclose="CloseEditor">
+                    <div class="gcal-dialog-body" @onclick:stopPropagation="true">
                         <div class="gcal-dialog-heading">
                           <h2 id="google-event-editor-title">@(selectedEvent == null ? "Create event" : "Event details")</h2>
-                          <button type="button" class="gcal-icon-button" aria-label="Close" @onclick="CloseEditor"><span
+                          <button type="button" class="gcal-icon-button" aria-label="Close" autofocus @onclick="CloseEditor"><span
                             class="bi bi-x-lg" aria-hidden="true"></span></button>
                           </div>
                           @if (!string.IsNullOrEmpty(Calendar.Error))
@@ -264,8 +267,8 @@
                                                 }
                                               </fieldset>
                                             </form>
-                                          </section>
-                                        </div>
+                                          </div>
+                                        </dialog>
                                       }
                                     </div>
 
@@ -290,9 +293,25 @@
   private bool showEditor;
   private bool showLunar = true;
   private bool sidebarOpen = true;
+  private ElementReference _dayDialog;
+  private ElementReference _editorDialog;
 
   private bool CanWrite => Calendar.CanWrite(calendarId);
   private bool CanEdit => Calendar.CanEdit(calendarId, selectedEvent);
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (dayDetails.HasValue)
+    {
+      await JS.TryShowModalAsync(_dayDialog);
+    }
+    if (showEditor)
+    {
+      await JS.TryShowModalAsync(_editorDialog);
+    }
+  }
+
+  private void CloseDayDetails() => dayDetails = null;
 
   protected override async Task OnInitializedAsync()
   {

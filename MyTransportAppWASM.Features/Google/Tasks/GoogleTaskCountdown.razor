@@ -16,7 +16,7 @@
   <p>End of Today · @MalaysiaTime.DisplayName</p>
 </section>
 
-<section class="task-countdown" aria-labelledby="task-countdown-title" aria-busy="@loading">
+<section class="task-countdown" aria-labelledby="task-countdown-title" aria-busy="@loading.ToString().ToLowerInvariant()">
   <h3 id="task-countdown-title"><span class="bi bi-hourglass-split" aria-hidden="true"></span> Next task</h3>
   @if (loading)
   {
@@ -149,6 +149,7 @@
       if (version == _loadVersion && !lifetime.IsCancellationRequested)
       {
         now = MalaysiaTime.Now.DateTime;
+        RecomputeNextTask();
         loading = false;
       }
     }
