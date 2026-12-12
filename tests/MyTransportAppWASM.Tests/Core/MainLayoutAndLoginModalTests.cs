@@ -80,7 +80,6 @@ public sealed class MainLayoutAndLoginModalTests : BunitContext
     var language = new LanguageService(new HttpClient());
     language.LoadDefaultLanguage();
 
-    var storage = new Mock<IBrowserStorageService>();
     var userSettings = new Mock<IUserSettingsService>();
     userSettings.Setup(s => s.GetSettingsAsync()).ReturnsAsync(new UserSettings());
     var authSession = new Mock<IAuthSessionService>();

@@ -251,6 +251,27 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
     }
     catch (ObjectDisposedException)
     {
+      return;
+    }
+
+    if (Volatile.Read(ref _disposed) != 0)
+    {
+      TryAcquireAndDisposeRefreshLock();
+    }
+  }
+
+  private void TryAcquireAndDisposeRefreshLock()
+  {
+    try
+    {
+      var acquireTask = _refreshLock.WaitAsync(0);
+      if (acquireTask.IsCompletedSuccessfully && acquireTask.Result)
+      {
+        DisposeRefreshLockOnce();
+      }
+    }
+    catch (ObjectDisposedException)
+    {
     }
   }
 
@@ -295,17 +316,7 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
   public void Dispose()
   {
     if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-    try
-    {
-      var acquireTask = _refreshLock.WaitAsync(0);
-      if (acquireTask.IsCompletedSuccessfully && acquireTask.Result)
-      {
-        DisposeRefreshLockOnce();
-      }
-    }
-    catch (ObjectDisposedException)
-    {
-    }
+    TryAcquireAndDisposeRefreshLock();
   }
 
   private async Task<ProviderVehicleRefresh> FetchProviderVehiclesAsync(

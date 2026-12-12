@@ -1,5 +1,5 @@
 @inherits FeatureComponentBase
-@inject Microsoft.Extensions.Logging.ILogger<LocationSearchAutocomplete> Logger
+@inject ILogger<LocationSearchAutocomplete> Logger
 @implements IDisposable
 
 <div class="d-flex gap-2 align-items-center w-100">
@@ -194,6 +194,7 @@
     _searchText = suggestion.Name;
     _showSuggestions = false;
     await ValueChanged.InvokeAsync(_searchText);
+    if (_disposed) return;
     await OnSuggestionSelected.InvokeAsync(suggestion);
   }
 

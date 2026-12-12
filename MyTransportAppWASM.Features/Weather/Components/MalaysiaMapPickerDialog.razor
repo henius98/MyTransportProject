@@ -1,6 +1,6 @@
 @inherits FeatureComponentBase
 @inject IJSRuntime JSRuntime
-@inject Microsoft.Extensions.Logging.ILogger<MalaysiaMapPickerDialog> Logger
+@inject ILogger<MalaysiaMapPickerDialog> Logger
 @implements IAsyncDisposable
 
 <dialog id="location-picker-modal" @ref="_mapDialog" @onclose="HandleDialogClosedAsync" aria-labelledby="map-modal-title" class="location-picker-dialog">
@@ -185,6 +185,7 @@
     if (_mapModule?.LoadedModule is { } mapModule)
     {
       await mapModule.TryInvokeVoidSafeAsync("disposeMap");
+      if (_disposed) return;
       await mapModule.TryInvokeVoidSafeAsync("closeDialog", _mapDialog);
     }
   }

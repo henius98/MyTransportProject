@@ -52,20 +52,34 @@ public sealed class GoogleWorkspaceService(IJSRuntime jsRuntime, FirebaseClientS
   public Task DeleteTaskExtensionsAsync(string uid, GoogleTaskReference[] deleted, CancellationToken cancellationToken = default) =>
       InvokeVoidAsync("deleteTaskExtensions", cancellationToken, uid, deleted);
 
+  private int _disposed;
+
   private async Task<T> InvokeAsync<
       [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors |
           DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)] T>(
       string identifier, CancellationToken cancellationToken, params object?[] args)
   {
+    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     var module = await _module.GetAsync(cancellationToken);
+    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     return await module.InvokeAsync<T>(identifier, cancellationToken, args);
   }
 
   private async Task InvokeVoidAsync(string identifier, CancellationToken cancellationToken, params object?[] args)
   {
+    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     var module = await _module.GetAsync(cancellationToken);
+    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     await module.InvokeVoidAsync(identifier, cancellationToken, args);
   }
 
-  public ValueTask DisposeAsync() => _module.DisposeAsync();
+  public ValueTask DisposeAsync()
+  {
+    if (Interlocked.Exchange(ref _disposed, 1) != 0)
+    {
+      return ValueTask.CompletedTask;
+    }
+
+    return _module.DisposeAsync();
+  }
 }

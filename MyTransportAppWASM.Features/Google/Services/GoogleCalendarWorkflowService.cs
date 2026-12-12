@@ -195,6 +195,7 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
     SelectedDay = targetDay;
     DisplayMonth = new(targetDay.Year, targetDay.Month, 1);
     _events.Clear();
+    _eventsByDayCache.Clear();
     _loadedCalendars.Clear();
     await RefreshAsync(userId, incrementTasks: false, cancellationToken);
   }

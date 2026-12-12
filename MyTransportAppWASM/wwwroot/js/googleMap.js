@@ -2229,7 +2229,12 @@ async function renderSingleRoute(
   routesTravelMode,
   fitViewport = true,
 ) {
+  const currentMapSeq = mapInitSeq;
+  const currentRouteSeq = routeRenderSeq;
   const { Polyline } = await google.maps.importLibrary("maps");
+  if (!map || currentMapSeq !== mapInitSeq || currentRouteSeq !== routeRenderSeq) {
+    return;
+  }
   clearRenderedRouteOverlays();
   renderedSingleRoute = {
     route,
@@ -2273,6 +2278,10 @@ async function renderSingleRoute(
     destinationLoc,
   );
   await createRouteEndpointMarkers(startPos, endPos);
+  if (!map || currentMapSeq !== mapInitSeq || currentRouteSeq !== routeRenderSeq) {
+    clearRenderedRouteOverlays();
+    return;
+  }
 
   const durationSec = route.durationMillis
     ? Math.round(route.durationMillis / 1000)
@@ -2291,6 +2300,10 @@ async function renderSingleRoute(
       null,
       routesTravelMode === "TRANSIT",
     );
+    if (!map || currentMapSeq !== mapInitSeq || currentRouteSeq !== routeRenderSeq) {
+      clearRenderedRouteOverlays();
+      return;
+    }
   }
 
   if (fitViewport && route.viewport) map.fitBounds(route.viewport);
