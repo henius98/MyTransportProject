@@ -62,7 +62,7 @@ public sealed class ScheduledRailNetworkService
     if (freqProviders.Count > 0)
     {
       var freqResults = await Task.WhenAll(
-        freqProviders.Select(provider => FetchProviderFrequenciesAsync(provider.Name, provider.StaticData!, cancellationToken)));
+        freqProviders.Select(async provider => (provider.StaticData!, await TryFetchFrequenciesAsync(provider.Name, provider.StaticData!, cancellationToken))));
       foreach (var (source, frequencies) in freqResults)
       {
         var freqKey = GetFrequencyKey(source);
@@ -156,7 +156,8 @@ public sealed class ScheduledRailNetworkService
     }
     else
     {
-      frequenciesTask = FetchFrequenciesOrEmptyAsync(source, cancellationToken);
+      frequenciesTask = TryFetchFrequenciesAsync(source.BaseUrl, source, cancellationToken)
+        .ContinueWith(static t => t.Result ?? (IReadOnlyList<StaticFrequency>)[], TaskContinuationOptions.ExecuteSynchronously);
     }
 
     await Task.WhenAll(mapTask, frequenciesTask);
@@ -182,28 +183,8 @@ public sealed class ScheduledRailNetworkService
     return ScheduledRailMapEnricher.Enrich(rawGeoJson, frequencies, routeId);
   }
 
-  private async Task<(TransportStaticData Source, IReadOnlyList<StaticFrequency>? Frequencies)> FetchProviderFrequenciesAsync(
-    string providerName,
-    TransportStaticData source,
-    CancellationToken cancellationToken)
-  {
-    try
-    {
-      var frequencies = await _staticDataService!.GetFrequenciesAsync(source, cancellationToken);
-      return (source, frequencies);
-    }
-    catch (OperationCanceledException)
-    {
-      throw;
-    }
-    catch (Exception ex)
-    {
-      _logger.LogDebug("Static frequencies lookup failed for {Provider}: {Message}", providerName, ex.Message);
-      return (source, null);
-    }
-  }
-
-  private async Task<IReadOnlyList<StaticFrequency>> FetchFrequenciesOrEmptyAsync(
+  private async Task<IReadOnlyList<StaticFrequency>?> TryFetchFrequenciesAsync(
+    string label,
     TransportStaticData source,
     CancellationToken cancellationToken)
   {
@@ -217,8 +198,8 @@ public sealed class ScheduledRailNetworkService
     }
     catch (Exception ex)
     {
-      _logger.LogDebug("Static frequencies fetch failed for {BaseUrl}: {Message}", source.BaseUrl, ex.Message);
-      return [];
+      _logger.LogDebug("Static frequencies fetch failed for {Label}: {Message}", label, ex.Message);
+      return null;
     }
   }
 

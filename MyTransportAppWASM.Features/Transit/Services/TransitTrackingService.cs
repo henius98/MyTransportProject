@@ -131,7 +131,7 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
         ? RefreshMissingRouteMapsAsync(nearbyRealtimeProviders, refreshStartedAt, cancellationToken)
         : Task.CompletedTask;
       var scheduledNetworksTask = nearbyScheduleProviders.Count > 0
-        ? RefreshMissingScheduledNetworksAsync(nearbyScheduleProviders, refreshStartedAt, cancellationToken)
+        ? _scheduledRailNetwork.EnsureNetworksAsync(nearbyScheduleProviders, refreshStartedAt, cancellationToken)
         : Task.CompletedTask;
 
       await Task.WhenAll(vehicleRefreshTask, routeMapRefreshTask, scheduledNetworksTask);
@@ -150,7 +150,7 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
       }
 
       var updatedRouteNames = ApplyRouteShortNames(outcome.Vehicles, nearbyRealtimeProviders);
-      var estimatedVehicles = EstimateScheduledVehicles(nearbyScheduleProviders, nowAfterFetch);
+      var estimatedVehicles = _scheduledRailNetwork.EstimateVehicles(nearbyScheduleProviders, nowAfterFetch);
 
       var combinedVehicles = estimatedVehicles.Count == 0
         ? outcome.Vehicles
@@ -373,17 +373,6 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
 
     return updated;
   }
-
-  private Task RefreshMissingScheduledNetworksAsync(
-    IReadOnlyList<TransportProvider> nearbyScheduleProviders,
-    DateTimeOffset now,
-    CancellationToken cancellationToken) =>
-    _scheduledRailNetwork.EnsureNetworksAsync(nearbyScheduleProviders, now, cancellationToken);
-
-  private List<BusLocation> EstimateScheduledVehicles(
-    IReadOnlyList<TransportProvider> nearbyScheduleProviders,
-    DateTimeOffset utcNow) =>
-    _scheduledRailNetwork.EstimateVehicles(nearbyScheduleProviders, utcNow);
 
   private static string GetRouteMapKey(TransportProvider provider) =>
     provider.StaticData!.BaseUrl.Trim();

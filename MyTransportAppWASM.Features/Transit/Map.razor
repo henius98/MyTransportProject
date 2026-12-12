@@ -26,7 +26,8 @@
 
         <div id="map-overlay-body" class="overlay-body" hidden="@isCollapsed">
             <div class="overlay-tabs" role="tablist" aria-label="@Language["MapOverlayTabsLabel"]" @onkeydown="HandleTabKeyDown">
-                <button type="button"
+                <button @ref="_tabTrackerRef"
+                        type="button"
                         id="tab-tracker"
                         role="tab"
                         tabindex="@(activeTab == "tracker" ? 0 : -1)"
@@ -37,7 +38,8 @@
                     <span aria-hidden="true">📡</span>
                     <span>@Language["LiveTrackerTab"]</span>
                 </button>
-                <button type="button"
+                <button @ref="_tabPlannerRef"
+                        type="button"
                         id="tab-planner"
                         role="tab"
                         tabindex="@(activeTab == "planner" ? 0 : -1)"
@@ -48,7 +50,8 @@
                     <span aria-hidden="true">🗺️</span>
                     <span>@Language["RoutePlannerTab"]</span>
                 </button>
-                <button type="button"
+                <button @ref="_tabFavoritesRef"
+                        type="button"
                         id="tab-favorites"
                         role="tab"
                         tabindex="@(activeTab == "favorites" ? 0 : -1)"
@@ -129,6 +132,7 @@
                         {
                             var isSelected = string.Equals(mode, travelOption.Value, StringComparison.Ordinal);
                             <button @key="travelOption.Value"
+                                    @ref="_travelModeRefs[travelOption.Value]"
                                     type="button"
                                     role="radio"
                                     tabindex="@(isSelected ? 0 : -1)"

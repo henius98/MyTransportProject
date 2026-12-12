@@ -120,6 +120,9 @@ window.dialogHelper = {
   closeElement: function (el) {
     if (el && typeof el.close === "function" && el.open) el.close();
   },
+};
+
+window.inputHelper = {
   attachArrowKeyGuard: function (input) {
     if (!input || input.dataset.arrowGuardAttached) return;
     input.dataset.arrowGuardAttached = "1";

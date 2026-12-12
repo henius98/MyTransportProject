@@ -60,6 +60,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   private void ToggleCollapse() => isCollapsed = !isCollapsed;
   private void ExpandSearchPanel() => isSearchPanelCollapsed = false;
   private static readonly string[] OverlayTabOrder = ["tracker", "planner", "favorites"];
+  private ElementReference _tabTrackerRef;
+  private ElementReference _tabPlannerRef;
+  private ElementReference _tabFavoritesRef;
+  private readonly Dictionary<string, ElementReference> _travelModeRefs = new(StringComparer.Ordinal);
 
   private void SelectTab(string tab)
   {
@@ -67,7 +71,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     ClearFavoriteStatus();
   }
 
-  private void HandleTabKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+  private async Task HandleTabKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
   {
     var currentIndex = Array.IndexOf(OverlayTabOrder, activeTab);
     if (currentIndex < 0) currentIndex = 0;
@@ -83,7 +87,15 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
     if (nextIndex >= 0)
     {
-      SelectTab(OverlayTabOrder[nextIndex]);
+      var nextTab = OverlayTabOrder[nextIndex];
+      SelectTab(nextTab);
+      var targetRef = nextTab switch
+      {
+        "planner" => _tabPlannerRef,
+        "favorites" => _tabFavoritesRef,
+        _ => _tabTrackerRef
+      };
+      await TryFocusAsync(targetRef);
     }
   }
 
@@ -101,7 +113,23 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
     if (nextIndex >= 0)
     {
-      await SelectTravelMode(TravelModeOptions[nextIndex].Value);
+      var nextMode = TravelModeOptions[nextIndex].Value;
+      await SelectTravelMode(nextMode);
+      if (_travelModeRefs.TryGetValue(nextMode, out var radioRef))
+      {
+        await TryFocusAsync(radioRef);
+      }
+    }
+  }
+
+  private static async Task TryFocusAsync(ElementReference element)
+  {
+    try
+    {
+      await element.FocusAsync();
+    }
+    catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or InvalidOperationException)
+    {
     }
   }
 

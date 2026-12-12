@@ -233,6 +233,7 @@ namespace MyTransportAppWASM.Core.Auth
       {
         _cachedSettings = settings;
         _cachedUserId = uid;
+        NotifySettingsChanged(settings);
       }
     }
 
@@ -264,19 +265,16 @@ namespace MyTransportAppWASM.Core.Auth
     public async Task UpdateThemeAsync(string theme)
     {
       await UpdateSettingsAsync(settings => settings with { Theme = theme }, "theme");
-      if (_cachedSettings is not null) NotifySettingsChanged(_cachedSettings);
     }
 
     public async Task UpdateLanguageAsync(string language)
     {
       await UpdateSettingsAsync(settings => settings with { Language = language }, "language");
-      if (_cachedSettings is not null) NotifySettingsChanged(_cachedSettings);
     }
 
     public async Task UpdateHasSeenWelcomeAsync(bool hasSeen)
     {
       await UpdateSettingsAsync(settings => settings with { HasSeenWelcome = hasSeen }, "hasSeenWelcome");
-      if (_cachedSettings is not null) NotifySettingsChanged(_cachedSettings);
     }
 
     public async Task UpdateFavoriteRoutesAsync(IReadOnlyList<FavoriteRoute> favoriteRoutes)
@@ -286,7 +284,6 @@ namespace MyTransportAppWASM.Core.Auth
       await UpdateSettingsAsync(
           settings => settings with { FavoriteRoutes = normalized },
           "favoriteRoutes");
-      if (_cachedSettings is not null) NotifySettingsChanged(_cachedSettings);
     }
 
     private static List<FavoriteRoute> NormalizeFavoriteRoutes(IReadOnlyList<FavoriteRoute> favoriteRoutes)

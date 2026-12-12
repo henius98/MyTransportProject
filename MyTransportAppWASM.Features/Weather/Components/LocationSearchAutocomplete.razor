@@ -13,7 +13,6 @@
 
     @if (_showSuggestions)
     {
-      <div class="lang-switcher__backdrop" @onclick="() => _showSuggestions = false"></div>
       <div class="position-absolute w-100 mt-1 p-0"
            style="z-index: 1000; max-height: 250px; overflow-y: auto; background: var(--card-bg); border-radius: var(--radius-panel); border: var(--border-crisp); box-shadow: var(--shadow-container); overflow-x: hidden;">
         <ul id="@ListboxId" class="list-unstyled m-0" role="listbox">
@@ -183,7 +182,7 @@
   {
     if (firstRender)
     {
-      await JSRuntime.TryInvokeVoidSafeAsync("dialogHelper.attachArrowKeyGuard", _searchInput);
+      await JSRuntime.TryInvokeVoidSafeAsync("inputHelper.attachArrowKeyGuard", _searchInput);
     }
 
     if (_initializeMap && _mapModule?.LoadedModule is { } mapModule)
