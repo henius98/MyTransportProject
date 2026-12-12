@@ -9,7 +9,13 @@ This directory contains browser-side JavaScript modules and interop bridges. Fil
 | `google-services.js` | Google Workspace | `Features/Google/Services/GoogleWorkspaceService.cs` | Google Calendar & Google Tasks REST API client |
 | `google-authorization.js` | Google Workspace / Identity | `Features/Google/Services/GoogleWorkspaceService.cs` | Google Identity Services OAuth 2.0 authorization code flow |
 | `google-token-store.js` | Google Workspace | `Features/Google/Services/GoogleWorkspaceService.cs` | Client token caching with session/local storage fallback |
-| `googleMap.js` | Google Maps Platform | `Core/Services/PlaceResolutionService.cs`, `Features/Transit/Services/TransitMapSession.cs`, `Features/Transit/Services/LiveRouting.cs`, `Features/Transit/Map.razor.cs` | Maps JS API, Places AutocompleteElement, Geocoding, markers, routes, polyline decoding |
+| `googleMap.js` | Google Maps Platform | `Features/Transit/Services/TransitMapJsAdapter.cs`, `Features/Transit/Map.razor.cs` | Transit map facade: map lifecycle, Places AutocompleteElement, markers, routes, static route overlays |
+| `google-maps-core.js` | Google Maps Platform | `Core/Services/PlaceResolutionService.cs`, `googleMap.js` | Google Maps JS bootstrap loader and Geocoding (`geocodePlaceName`, `reverseGeocode`) |
+| `google-maps-geo.js` | Google Maps Platform | `googleMap.js` | Pure geometry, heading, color/duration formatting, and vehicle snapshot comparison helpers |
+| `google-maps-dom.js` | Google Maps Platform | `googleMap.js` | Pure SVG/DOM builders for route endpoint flags and transit callout pills |
+| `push-worker-handler.js` | Service Worker Push | `service-worker.js`, `service-worker.published.js` | Unified root Service Worker Web Push and `notificationclick` handler |
+| `pwa-lifecycle.js` | App Boot & PWA | `wwwroot/index.html` | CSP-clean Blazor `.wasm.gz` boot loader, root Service Worker registration, `syncStaticDataResetHour`, and native `<dialog>` helper |
+| `theme-init.js` | Theme Boot | `wwwroot/index.html` | Synchronous pre-render saved theme applier (replaces inline `<script>`) |
 
 ## 2. Firebase Services
 
