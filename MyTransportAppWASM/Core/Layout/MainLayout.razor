@@ -120,7 +120,7 @@
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"Could not apply preferences: {ex.Message}");
+            Logger.LogWarning(ex, "Could not load user preferences.");
         }
     }
 

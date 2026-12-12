@@ -65,10 +65,17 @@ async function workerRegistration() {
   );
 }
 
+function detachForegroundListener() {
+  if (foregroundListener) {
+    foregroundListener();
+    foregroundListener = null;
+  }
+}
+
 async function listenInForeground(registration) {
-  if (foregroundListener) return;
+  detachForegroundListener();
   const { sdk, messaging } = await getContext();
-  foregroundListener = sdk.onMessage(messaging, (payload) => {
+  const unsubscribe = sdk.onMessage(messaging, (payload) => {
     const data = payload.data || payload.notification;
     if (!data?.title || !localStorage.getItem("push-token")) return;
     const scope = registration.scope;
@@ -87,6 +94,7 @@ async function listenInForeground(registration) {
       data: { url },
     });
   });
+  foregroundListener = typeof unsubscribe === "function" ? unsubscribe : () => {};
 }
 
 export async function status(uid) {
@@ -183,6 +191,7 @@ async function rollbackSubscription(sdk, messaging, registration) {
 }
 
 export async function disable(uid) {
+    detachForegroundListener();
     const token = localStorage.getItem("push-token");
     const registration = supported()
       ? await navigator.serviceWorker.getRegistration(

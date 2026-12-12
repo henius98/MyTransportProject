@@ -54,22 +54,26 @@ public sealed class GoogleWorkspaceService(IJSRuntime jsRuntime, FirebaseClientS
 
   private int _disposed;
 
+  private async Task<IJSObjectReference> GetModuleCheckedAsync(CancellationToken cancellationToken)
+  {
+    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+    var module = await _module.GetAsync(cancellationToken);
+    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+    return module;
+  }
+
   private async Task<T> InvokeAsync<
       [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors |
           DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)] T>(
       string identifier, CancellationToken cancellationToken, params object?[] args)
   {
-    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-    var module = await _module.GetAsync(cancellationToken);
-    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+    var module = await GetModuleCheckedAsync(cancellationToken);
     return await module.InvokeAsync<T>(identifier, cancellationToken, args);
   }
 
   private async Task InvokeVoidAsync(string identifier, CancellationToken cancellationToken, params object?[] args)
   {
-    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-    var module = await _module.GetAsync(cancellationToken);
-    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+    var module = await GetModuleCheckedAsync(cancellationToken);
     await module.InvokeVoidAsync(identifier, cancellationToken, args);
   }
 

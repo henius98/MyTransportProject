@@ -26,15 +26,6 @@
         document.documentElement.setAttribute('data-bs-theme', isDarkMode ? 'dark' : 'light');
     }
 
-    // Pre-apply saved theme immediately to avoid flash before Blazor mounts
-    var saved = safeGetItem('theme-mode-global');
-    if (!saved) {
-        safeSetItem('theme-mode-global', 'light');
-    }
-    if (document.body) {
-        applyThemeClasses(saved === 'dark');
-    }
-
     window.themeManager = {
         setTheme: function (isDarkMode) {
             var nextTheme = isDarkMode ? 'dark' : 'light';

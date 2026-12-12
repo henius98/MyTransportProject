@@ -14,7 +14,7 @@ Standalone Client-Side Blazor WebAssembly (.NET 10.0) dashboard for Malaysian pu
 - `Program.cs` registers core services, root `CascadingValueSource<T>` (`ThemeService`, `LanguageService`, `AuthSessionState`), and `IAppHttpClientFactory` without pulling `Microsoft.Extensions.Http`, `Microsoft.Extensions.Caching.Memory`, `System.Net.Http.Json`, or `Microsoft.AspNetCore.Components.Authorization` into the startup bundle.
 - Lazy-loaded feature services are provisioned on demand by `MyTransportAppWASM.Features/FeatureServices.cs` and owned by `FeatureServiceHost`.
 - Source-generated JSON (`AppJsonSerializerContext`, `FeaturesJsonSerializerContext`) pairs with `HttpJsonExtensions` for trim-safe HTTP JSON serialization.
-- `wwwroot/js/app-boot.js` starts Blazor via `Blazor.start({ loadBootResource })` using `wwwroot/js/wasm-gzip.js` to fetch `.wasm.gz`, decompress via `DecompressionStream('gzip')`, validate `\0asm`, and verify `sha256-` integrity before a service worker takes control.
+- `wwwroot/js/pwa-lifecycle.js` starts Blazor via `Blazor.start({ loadBootResource })` using `wwwroot/js/wasm-gzip.js` to fetch `.wasm.gz`, decompress via `DecompressionStream('gzip')`, validate `\0asm`, and verify `sha256-` integrity before a service worker takes control.
 - `#app-splash` in `wwwroot/index.html` retains the standalone dark Glassmorphism loading overlay with `--blazor-load-percentage`.
 
 ## External Integrations

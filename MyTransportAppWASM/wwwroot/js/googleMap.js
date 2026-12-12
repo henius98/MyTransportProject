@@ -1603,9 +1603,7 @@ let routeRenderSeq = 0;
 function clearRenderedRouteOverlays() {
   routePolylines.forEach((p) => {
     animatedDirectionPolylines.delete(p);
-    try {
-      window.google?.maps?.event?.clearInstanceListeners?.(p);
-    } catch (_) {}
+    window.google?.maps?.event?.clearInstanceListeners?.(p);
     p.setMap(null);
   });
   routePolylines = [];
