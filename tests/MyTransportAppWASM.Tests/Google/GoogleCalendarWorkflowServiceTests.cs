@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -96,8 +97,8 @@ public class GoogleCalendarWorkflowServiceTests
     var saved = await service.SaveEventAsync(
         "user-1", "primary", null, "Trip", "Notes", "KL", allDay: true, startDay, startDay.AddDays(1));
     Assert.NotNull(saved);
-    Assert.Equal(startDay.ToString("yyyy-MM-dd"), saved!.Start.Date);
-    Assert.Equal(startDay.AddDays(2).ToString("yyyy-MM-dd"), saved.End.Date);
+    Assert.Equal(startDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), saved!.Start.Date);
+    Assert.Equal(startDay.AddDays(2).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), saved.End.Date);
     Assert.Contains(service.Events, e => e.Id == "created-1" && e.CalendarId == "primary");
     Assert.Equal("Event saved to Google Calendar.", service.Status);
 
@@ -195,8 +196,8 @@ public class GoogleCalendarWorkflowServiceTests
                 {
                     Id = $"evt-{calId}",
                     Summary = $"{calId} event",
-                    Start = new() { Date = MalaysiaTime.Today.ToString("yyyy-MM-dd") },
-                    End = new() { Date = MalaysiaTime.Today.AddDays(1).ToString("yyyy-MM-dd") }
+                    Start = new() { Date = MalaysiaTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                    End = new() { Date = MalaysiaTime.Today.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }
                 }
         ]);
 

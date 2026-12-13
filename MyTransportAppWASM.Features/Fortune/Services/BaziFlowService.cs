@@ -79,7 +79,10 @@ namespace MyTransportAppWASM.Features.Fortune.Services
       }
       catch (Exception ex)
       {
-        _logger.LogDebug("Error fetching profile: {Message}", ex.Message);
+        if (_logger.IsEnabled(LogLevel.Debug))
+        {
+          _logger.LogDebug("Error fetching profile: {Message}", ex.Message);
+        }
         return null;
       }
     }
@@ -115,7 +118,7 @@ namespace MyTransportAppWASM.Features.Fortune.Services
       }
     }
 
-    public async Task<FortuneData?> GetDateFortuneAsync(string date, CancellationToken cancellationToken = default)
+    public async Task<FortuneData?> GetDateFortuneAsync(string targetDate, CancellationToken cancellationToken = default)
     {
       if (httpClient.BaseAddress is null)
       {
@@ -124,7 +127,7 @@ namespace MyTransportAppWASM.Features.Fortune.Services
 
       var cachedInMemory = _cachedFortune;
       if (cachedInMemory is { Data: not null } &&
-          string.Equals(cachedInMemory.Date, date, StringComparison.Ordinal))
+          string.Equals(cachedInMemory.Date, targetDate, StringComparison.Ordinal))
       {
         return cachedInMemory.Data;
       }
@@ -138,7 +141,7 @@ namespace MyTransportAppWASM.Features.Fortune.Services
             storedJson,
             FeaturesJsonSerializerContext.Default.CachedDateFortune);
           if (stored is { Data: not null } &&
-              string.Equals(stored.Date, date, StringComparison.Ordinal))
+              string.Equals(stored.Date, targetDate, StringComparison.Ordinal))
           {
             NormalizeFortuneData(stored.Data);
             _cachedFortune = stored;
@@ -147,13 +150,16 @@ namespace MyTransportAppWASM.Features.Fortune.Services
         }
         catch (JsonException ex)
         {
-          _logger.LogDebug("Ignoring corrupt fortune cache: {Message}", ex.Message);
+          if (_logger.IsEnabled(LogLevel.Debug))
+          {
+            _logger.LogDebug("Ignoring corrupt fortune cache: {Message}", ex.Message);
+          }
         }
       }
 
       try
       {
-        var request = new DateFortuneRequest { Date = date };
+        var request = new DateFortuneRequest { Date = targetDate };
         using var response = await httpClient.PostJsonAsync(
             "/api/v1/date-fortune",
             request,
@@ -168,7 +174,7 @@ namespace MyTransportAppWASM.Features.Fortune.Services
           if (result?.Data is { } fortune)
           {
             NormalizeFortuneData(fortune);
-            var entry = new CachedDateFortune { Date = date, Data = fortune };
+            var entry = new CachedDateFortune { Date = targetDate, Data = fortune };
             _cachedFortune = entry;
             var serialized = JsonSerializer.Serialize(
               entry,
@@ -185,7 +191,10 @@ namespace MyTransportAppWASM.Features.Fortune.Services
       }
       catch (Exception ex)
       {
-        _logger.LogDebug("Error fetching date fortune: {Message}", ex.Message);
+        if (_logger.IsEnabled(LogLevel.Debug))
+        {
+          _logger.LogDebug("Error fetching date fortune: {Message}", ex.Message);
+        }
         return null;
       }
     }

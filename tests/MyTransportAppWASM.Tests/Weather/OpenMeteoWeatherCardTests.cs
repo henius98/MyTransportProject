@@ -164,8 +164,8 @@ public class OpenMeteoWeatherCardTests
       planner.Verify(service => service.GetHourlyForecastAsync(
               It.IsAny<WeatherQuery>(),
               Day.Time.Date,
-              It.IsAny<CancellationToken>(),
-              true), Times.Once);
+              true,
+              It.IsAny<CancellationToken>()), Times.Once);
     });
   }
 
@@ -178,8 +178,8 @@ public class OpenMeteoWeatherCardTests
       planner.Setup(service => service.GetHourlyForecastAsync(
                   It.IsAny<WeatherQuery>(),
                   Day.Time.Date,
-                  It.IsAny<CancellationToken>(),
-                  false))
+                  false,
+                  It.IsAny<CancellationToken>()))
               .ReturnsAsync(new WeatherProviderResult
               {
                 IsCached = true,
@@ -188,8 +188,8 @@ public class OpenMeteoWeatherCardTests
       planner.Setup(service => service.GetHourlyForecastAsync(
                   It.IsAny<WeatherQuery>(),
                   Day.Time.Date,
-                  It.IsAny<CancellationToken>(),
-                  true))
+                  true,
+                  It.IsAny<CancellationToken>()))
               .Returns(freshResponse.Task);
 
       await ClickAsync(card, renderer, "ShowHourlyForecastAsync", Day);
@@ -214,8 +214,8 @@ public class OpenMeteoWeatherCardTests
       planner.Verify(service => service.GetHourlyForecastAsync(
               It.IsAny<WeatherQuery>(),
               Day.Time.Date,
-              It.IsAny<CancellationToken>(),
-              true), Times.Once);
+              true,
+              It.IsAny<CancellationToken>()), Times.Once);
     });
   }
 
@@ -228,8 +228,8 @@ public class OpenMeteoWeatherCardTests
       planner.Setup(service => service.GetHourlyForecastAsync(
                   It.IsAny<WeatherQuery>(),
                   Day.Time.Date,
-                  It.IsAny<CancellationToken>(),
-                  false))
+                  false,
+                  It.IsAny<CancellationToken>()))
               .Returns(pending.Task);
       var firstClick = ClickAsync(card, renderer, "ShowHourlyForecastAsync", Day);
       Assert.Contains("Loading hourly forecast", await renderer.Dispatcher.InvokeAsync(html.ToHtmlString));
@@ -238,8 +238,8 @@ public class OpenMeteoWeatherCardTests
       planner.Setup(service => service.GetHourlyForecastAsync(
                   It.IsAny<WeatherQuery>(),
                   nextDay.Time.Date,
-                  It.IsAny<CancellationToken>(),
-                  false))
+                  false,
+                  It.IsAny<CancellationToken>()))
               .ReturnsAsync(new WeatherProviderResult { Periods = [nextDay] });
       await ClickAsync(card, renderer, "ShowHourlyForecastAsync", nextDay);
       pending.SetResult(new WeatherProviderResult { Periods = [Day with { Summary = "Stale selection" }] });
@@ -255,8 +255,8 @@ public class OpenMeteoWeatherCardTests
       planner.Setup(service => service.GetHourlyForecastAsync(
               It.IsAny<WeatherQuery>(),
               It.IsAny<DateTime>(),
-              It.IsAny<CancellationToken>(),
-              It.IsAny<bool>()))
+              It.IsAny<bool>(),
+              It.IsAny<CancellationToken>()))
           .ReturnsAsync(result);
 
   private static Task ClickAsync(OpenMeteoWeatherCard card, HtmlRenderer renderer, string method, params object[] args) =>

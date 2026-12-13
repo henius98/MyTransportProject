@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -132,11 +133,11 @@ public class GoogleCalendarRenderingTests
         .ReturnsAsync(tasksConnected);
     var groups = taskGroups ?? [];
     module.Setup(js => js.InvokeAsync<GoogleTaskList[]>("listTaskLists", It.IsAny<CancellationToken>(), It.IsAny<object?[]>()))
-        .ReturnsAsync(groups.Select((_, index) => new GoogleTaskList { Id = index.ToString() }).ToArray());
+        .ReturnsAsync(groups.Select((_, index) => new GoogleTaskList { Id = index.ToString(CultureInfo.InvariantCulture) }).ToArray());
     module.Setup(js => js.InvokeAsync<GoogleTask[]>("listTasks", It.IsAny<CancellationToken>(), It.IsAny<object?[]>()))
         .Returns((string _, CancellationToken _, object?[]? args) => failTasks
             ? ValueTask.FromException<GoogleTask[]>(new JSException("Offline"))
-            : ValueTask.FromResult(groups[int.Parse((string)args![1]!)]));
+            : ValueTask.FromResult(groups[int.Parse((string)args![1]!, CultureInfo.InvariantCulture)]));
     List<MyTransportAppWASM.Features.Google.Models.GoogleCalendar> calendars = [new() { Id = "primary", Summary = "Personal", Primary = true, AccessRole = "owner" }];
     if (subscribedHolidays)
       calendars.Add(new() { Id = Holidays, Summary = "Holidays in Malaysia", AccessRole = "reader" });
@@ -149,8 +150,8 @@ public class GoogleCalendarRenderingTests
           return ValueTask.FromResult<GoogleCalendarEvent[]>([new()
                 {
                     Id = "same-id", Summary = isHoliday ? "Malaysia holiday fixture" : "Personal appointment",
-                    Start = new() { Date = MalaysiaTime.Today.ToString("yyyy-MM-dd") },
-                    End = new() { Date = MalaysiaTime.Today.AddDays(1).ToString("yyyy-MM-dd") }
+                    Start = new() { Date = MalaysiaTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                    End = new() { Date = MalaysiaTime.Today.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }
                 }]);
         });
     module.Setup(js => js.DisposeAsync()).Returns(ValueTask.CompletedTask);

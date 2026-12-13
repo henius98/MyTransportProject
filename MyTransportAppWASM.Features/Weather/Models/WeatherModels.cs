@@ -48,7 +48,7 @@ namespace MyTransportAppWASM.Features.Weather.Models
     public DateTimeOffset? Sunset { get; init; }
     public string? Summary { get; init; }
     public string? Icon { get; init; }
-    public bool IsPlaceholder { get; init; } = false;
+    public bool IsPlaceholder { get; init; }
   }
 
   public record WeatherProviderResult

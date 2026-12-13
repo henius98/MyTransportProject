@@ -129,7 +129,7 @@ internal sealed class OpenMeteoWeatherAdapter(KeyedWeatherProviderOptions option
         var timeSpan = MalaysiaTime.Convert(query.Return.Value).Date - MalaysiaTime.Today;
         days = Math.Max(1, Math.Min(WeatherForecastLimits.OpenMeteoForecastDays, timeSpan.Days + 2));
       }
-      formatted = formatted.Replace("{forecast_days}", days.ToString(), StringComparison.OrdinalIgnoreCase);
+      formatted = formatted.Replace("{forecast_days}", days.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
     }
 
     return new Uri(formatted, UriKind.Absolute);

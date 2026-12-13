@@ -84,7 +84,7 @@ namespace MyTransportAppWASM
       }
     }
 
-    private static void ConfigureLogging(ILoggingBuilder logging, IConfiguration configuration)
+    private static void ConfigureLogging(ILoggingBuilder logging, WebAssemblyHostConfiguration configuration)
     {
       logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 

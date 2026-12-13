@@ -14,7 +14,7 @@ public class JsModuleLoaderTests
     var importTcs = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
 
     js.SetupSequence(runtime => runtime.InvokeAsync<IJSObjectReference>("import", It.IsAny<object?[]>()))
-        .Returns(ValueTask.FromException<IJSObjectReference>(new JSException("Offline")))
+        .ThrowsAsync(new JSException("Offline"))
         .Returns(new ValueTask<IJSObjectReference>(importTcs.Task));
     module.Setup(m => m.DisposeAsync()).Returns(ValueTask.CompletedTask);
 

@@ -198,7 +198,10 @@ public sealed class ScheduledRailNetworkService
     }
     catch (Exception ex)
     {
-      _logger.LogDebug("Static frequencies fetch failed for {Label}: {Message}", label, ex.Message);
+      if (_logger.IsEnabled(LogLevel.Debug))
+      {
+        _logger.LogDebug("Static frequencies fetch failed for {Label}: {Message}", label, ex.Message);
+      }
       return null;
     }
   }
@@ -227,7 +230,10 @@ public sealed class ScheduledRailNetworkService
     }
     catch (Exception ex)
     {
-      _logger.LogDebug("Scheduled rail map lookup failed for {Provider} ({Date}): {Message}", providerName, serviceDate, ex.Message);
+      if (_logger.IsEnabled(LogLevel.Debug))
+      {
+        _logger.LogDebug("Scheduled rail map lookup failed for {Provider} ({Date}): {Message}", providerName, serviceDate, ex.Message);
+      }
       return (source, null);
     }
   }

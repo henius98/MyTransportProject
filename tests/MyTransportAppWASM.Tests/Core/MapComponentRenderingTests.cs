@@ -306,7 +306,7 @@ public class MapComponentRenderingTests
         {
           syncedVehicles = args?[0] as IReadOnlyList<BusLocation>;
         })
-        .Returns(ValueTask.FromResult<object>(null!));
+        .ReturnsAsync((object)null!);
 
     var activator = new MapActivator();
     var userSettings = CreateUserSettingsMock();
@@ -414,7 +414,7 @@ public class MapComponentRenderingTests
         {
           syncedVehicles = args?[0] as IReadOnlyList<BusLocation>;
         })
-        .Returns(ValueTask.FromResult<object>(null!));
+        .ReturnsAsync((object)null!);
 
     var activator = new MapActivator();
     var userSettings = CreateUserSettingsMock();
@@ -519,18 +519,18 @@ public class MapComponentRenderingTests
             preserveClearCalls++;
           }
         })
-        .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+        .ReturnsAsync(Mock.Of<IJSVoidResult>());
     mapModule
         .Setup(m => m.InvokeAsync<IJSVoidResult>("showStaticRoute", It.IsAny<object?[]?>()))
         .Callback(() => showCalls++)
-        .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+        .ReturnsAsync(Mock.Of<IJSVoidResult>());
     mapModule
         .Setup(m => m.InvokeAsync<IJSVoidResult>("syncMarkers", It.IsAny<object?[]?>()))
         .Callback<string, object?[]?>((_, args) =>
         {
           syncedVehicles = args?[0] as IReadOnlyList<BusLocation>;
         })
-        .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+        .ReturnsAsync(Mock.Of<IJSVoidResult>());
 
     var activator = new MapActivator();
     var userSettings = CreateUserSettingsMock();
@@ -638,18 +638,18 @@ public class MapComponentRenderingTests
     mapModule
       .Setup(m => m.InvokeAsync<IJSVoidResult>("clearStaticRoute", It.IsAny<object?[]?>()))
       .Callback(() => clearStaticCalls++)
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
     mapModule
       .Setup(m => m.InvokeAsync<IJSVoidResult>("clearRoute", It.IsAny<object?[]?>()))
       .Callback(() => clearRouteCalls++)
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
     mapModule
       .Setup(m => m.InvokeAsync<IJSVoidResult>("syncMarkers", It.IsAny<object?[]?>()))
       .Callback<string, object?[]?>((_, args) =>
       {
         syncedVehicles = args?[0] as IReadOnlyList<BusLocation>;
       })
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
 
     var activator = new MapActivator();
     var userSettings = CreateUserSettingsMock();
@@ -801,11 +801,11 @@ public class MapComponentRenderingTests
     mapModule
       .Setup(m => m.InvokeAsync<IJSVoidResult>("clearRoute", It.IsAny<object?[]?>()))
       .Callback(() => clearRouteCalls++)
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
     mapModule
       .Setup(m => m.InvokeAsync<IJSVoidResult>("syncMarkers", It.IsAny<object?[]?>()))
       .Callback<string, object?[]?>((_, args) => syncedVehicles = args?[0] as IReadOnlyList<BusLocation>)
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
 
     var activator = new MapActivator();
     var userSettings = CreateUserSettingsMock();
@@ -1031,7 +1031,7 @@ public class MapComponentRenderingTests
       Options.Create(new TransitOptions()),
       Options.Create(new DefaultLocationOptions { Latitude = 3.139, Longitude = 101.6869 }));
 
-    IReadOnlyList<FavoriteRoute> persistedFavorites = [];
+    List<FavoriteRoute> persistedFavorites = [];
     var userSettings = new Mock<IUserSettingsService>();
     userSettings.Setup(s => s.GetSettingsAsync())
       .ReturnsAsync(() => new UserSettings { FavoriteRoutes = persistedFavorites.Select(r => r with { }).ToList() });
@@ -1051,7 +1051,7 @@ public class MapComponentRenderingTests
       {
         autocompleteCalls.Add(((string)args![0]!, (string)args[1]!));
       })
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
     mapModule
       .Setup(m => m.InvokeAsync<List<GoogleRoute>>("getTransitRoutes", It.IsAny<object?[]?>()))
       .ReturnsAsync([route400, routeKj]);
@@ -1061,14 +1061,14 @@ public class MapComponentRenderingTests
       {
         drawnActiveRouteId = (int)args![1]!;
       })
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
     mapModule
       .Setup(m => m.InvokeAsync<IJSVoidResult>("syncMarkers", It.IsAny<object?[]?>()))
       .Callback<string, object?[]?>((_, args) =>
       {
         syncedVehicles = args?[0] as IReadOnlyList<BusLocation>;
       })
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
 
     var authState = new AuthSessionState(new FirebaseUser { Uid = "alice", DisplayName = "Alice" }, IsInitialized: true);
     var activator = new MapActivator();
@@ -1147,7 +1147,7 @@ public class MapComponentRenderingTests
 
     var loadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var releaseLoad = new TaskCompletionSource<UserSettings>(TaskCreationOptions.RunContinuationsAsynchronously);
-    IReadOnlyList<FavoriteRoute>? persistedFavorites = null;
+    List<FavoriteRoute>? persistedFavorites = null;
 
     var userSettings = new Mock<IUserSettingsService>();
     userSettings.Setup(s => s.GetSettingsAsync())
@@ -1249,7 +1249,7 @@ public class MapComponentRenderingTests
       }
     };
 
-    IReadOnlyList<FavoriteRoute>? persistedFavorites = null;
+    List<FavoriteRoute>? persistedFavorites = null;
     var userSettings = new Mock<IUserSettingsService>();
     userSettings.Setup(s => s.GetSettingsAsync())
       .ReturnsAsync(new UserSettings { FavoriteRoutes = existingRoutes.Select(r => r with { }).ToList() });
@@ -1344,7 +1344,7 @@ public class MapComponentRenderingTests
     var mapModule = new Mock<IJSObjectReference>();
     mapModule
       .Setup(m => m.InvokeAsync<IJSVoidResult>("setAutocompleteValue", It.IsAny<object?[]?>()))
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
     mapModule
       .Setup(m => m.InvokeAsync<List<GoogleRoute>>("getTransitRoutes", It.IsAny<object?[]?>()))
       .Returns(() =>
@@ -1355,13 +1355,13 @@ public class MapComponentRenderingTests
     mapModule
       .Setup(m => m.InvokeAsync<IJSVoidResult>("drawMultipleRoutes", It.IsAny<object?[]?>()))
       .Callback(() => drawCalls++)
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
     mapModule
       .Setup(m => m.InvokeAsync<IJSVoidResult>("clearRoute", It.IsAny<object?[]?>()))
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
     mapModule
       .Setup(m => m.InvokeAsync<IJSVoidResult>("syncMarkers", It.IsAny<object?[]?>()))
-      .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+      .ReturnsAsync(Mock.Of<IJSVoidResult>());
 
     var userSettings = CreateUserSettingsMock();
     var js = new Mock<IJSRuntime>();

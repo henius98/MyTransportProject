@@ -89,7 +89,10 @@ namespace MyTransportAppWASM.Core.Services
       }
       catch (Exception ex)
       {
-        _logger.LogDebug("Failed to query weather stations for suggestions: {Message}", ex.Message);
+        if (_logger.IsEnabled(LogLevel.Debug))
+        {
+          _logger.LogDebug("Failed to query weather stations for suggestions: {Message}", ex.Message);
+        }
       }
 
       // If no static station matched and API key is present, resolve real place via Google Geocoding
@@ -141,7 +144,10 @@ namespace MyTransportAppWASM.Core.Services
       }
       catch (Exception ex)
       {
-        _logger.LogDebug("{Action} via JS failed: {Message}", failureAction, ex.Message);
+        if (_logger.IsEnabled(LogLevel.Debug))
+        {
+          _logger.LogDebug("{Action} via JS failed: {Message}", failureAction, ex.Message);
+        }
       }
 
       return default;

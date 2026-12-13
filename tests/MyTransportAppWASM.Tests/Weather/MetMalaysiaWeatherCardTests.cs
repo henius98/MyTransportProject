@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Components;
@@ -201,7 +202,7 @@ public class MetMalaysiaWeatherCardTests
         parameters["date_end"].Split('@')[0]);
   }
 
-  private static string CurrentMalaysiaDate() => MalaysiaTime.Now.ToString("yyyy-MM-dd");
+  private static string CurrentMalaysiaDate() => MalaysiaTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
   private sealed class CapturingHandler(Action<Uri> onRequest) : HttpMessageHandler
   {

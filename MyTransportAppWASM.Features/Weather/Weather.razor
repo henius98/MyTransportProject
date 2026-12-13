@@ -297,7 +297,7 @@
       query.Departure = departureDate.HasValue ? MalaysiaTime.At(departureDate.Value) : null;
       query.Return = returnDate.HasValue ? MalaysiaTime.At(returnDate.Value) : null;
 
-      var result = await WeatherPlannerService.GetPlanAsync(query, _cts.Token);
+      var result = await WeatherPlannerService.GetPlanAsync(query, cancellationToken: _cts.Token);
       if (_isDisposed) return;
 
       if (!result.IsValid)

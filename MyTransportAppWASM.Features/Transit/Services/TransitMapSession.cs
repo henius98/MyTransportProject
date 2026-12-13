@@ -459,7 +459,7 @@ public sealed class TransitMapSession : IDisposable
   }
 
   private static string? ResolveStaticRouteId(
-    IReadOnlyList<StaticRoute> routes,
+    List<StaticRoute> routes,
     string? routeId,
     string? routeShortName)
   {
@@ -469,7 +469,7 @@ public sealed class TransitMapSession : IDisposable
       ?? MatchStaticRouteId(routes, routeShortName);
   }
 
-  private static string? MatchStaticRouteId(IReadOnlyList<StaticRoute> routes, string? candidate)
+  private static string? MatchStaticRouteId(List<StaticRoute> routes, string? candidate)
   {
     var trimmed = candidate?.Trim();
     if (string.IsNullOrEmpty(trimmed)) return null;

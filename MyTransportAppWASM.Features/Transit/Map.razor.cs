@@ -1,5 +1,5 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MyTransportAppWASM.Features.Transit;
 
@@ -12,7 +12,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   [CascadingParameter] private AuthSessionState? AuthState { get; set; }
   [Inject] private ILocationService LocationService { get; set; } = default!;
   [Inject] private IUserSettingsService UserSettings { get; set; } = default!;
-  [Inject] private ILogger<Map> Logger { get; set; } = NullLogger<Map>.Instance;
+  [Inject] private ILogger<Map> Logger { get; set; } = default!;
 
   private TransitMapSession Session => GetFeatureService<TransitMapSession>();
   private IPlaceResolutionService PlaceResolution => GetFeatureService<IPlaceResolutionService>();
@@ -212,7 +212,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
         format = "You can save up to {0} favorite routes. Remove one to add another.";
       }
 
-      favoriteStatusMessage = string.Format(format, MyTransportAppWASM.Core.Auth.UserSettings.MaxFavoriteRoutes);
+      favoriteStatusMessage = string.Format(
+        CultureInfo.CurrentCulture,
+        format,
+        MyTransportAppWASM.Core.Auth.UserSettings.MaxFavoriteRoutes);
       isFavoriteErrorStatus = true;
       StateHasChanged();
       return;
@@ -259,7 +262,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       }
       catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
       {
-        if (!_isDisposed) Logger.LogDebug("Autocomplete sync for favorite route failed: {Message}", ex.Message);
+        if (!_isDisposed && Logger.IsEnabled(LogLevel.Debug))
+        {
+          Logger.LogDebug("Autocomplete sync for favorite route failed: {Message}", ex.Message);
+        }
       }
     }
 
@@ -368,7 +374,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     }
     catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
     {
-      if (!_isDisposed && ex is JSException)
+      if (!_isDisposed && ex is JSException && Logger.IsEnabled(LogLevel.Debug))
       {
         Logger.LogDebug("Static route map update failed: {Message}", ex.Message);
       }
@@ -444,7 +450,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     }
     catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
     {
-      if (!_isDisposed)
+      if (!_isDisposed && Logger.IsEnabled(LogLevel.Debug))
       {
         Logger.LogDebug("Could not load favorite routes: {Message}", ex.Message);
       }
@@ -478,7 +484,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       }
       catch (Exception ex)
       {
-        if (!_isDisposed) Logger.LogDebug("Theme update failed: {Message}", ex.Message);
+        if (!_isDisposed && Logger.IsEnabled(LogLevel.Debug))
+        {
+          Logger.LogDebug("Theme update failed: {Message}", ex.Message);
+        }
       }
     }
   }
@@ -639,7 +648,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     catch (Exception ex)
     {
       if (_isDisposed) return;
-      Logger.LogDebug("Reverse geocode failed: {Message}", ex.Message);
+      if (Logger.IsEnabled(LogLevel.Debug))
+      {
+        Logger.LogDebug("Reverse geocode failed: {Message}", ex.Message);
+      }
     }
   }
 
@@ -657,7 +669,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     }
     catch (Exception ex)
     {
-      if (!_isDisposed) Logger.LogDebug("Autocomplete init failed: {Message}", ex.Message);
+      if (!_isDisposed && Logger.IsEnabled(LogLevel.Debug))
+      {
+        Logger.LogDebug("Autocomplete init failed: {Message}", ex.Message);
+      }
     }
   }
 
@@ -942,5 +957,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException) { }
       await _mapAdapter.DisposeAsync();
     }
+
+    GC.SuppressFinalize(this);
   }
 }

@@ -5,8 +5,8 @@ namespace MyTransportAppWASM.Features.Weather.Services
   {
     Task<WeatherPlanResult> GetPlanAsync(
       WeatherQuery query,
-      CancellationToken cancellationToken = default,
-      bool forceRefresh = false);
+      bool forceRefresh = false,
+      CancellationToken cancellationToken = default);
 
     Task<WeatherProviderResult> RefreshProviderAsync(
       string providerName,
@@ -16,9 +16,9 @@ namespace MyTransportAppWASM.Features.Weather.Services
 
     Task<WeatherProviderResult> GetHourlyForecastAsync(
       WeatherQuery query,
-      DateTime date,
-      CancellationToken cancellationToken = default,
-      bool forceRefresh = false);
+      DateTime targetDate,
+      bool forceRefresh = false,
+      CancellationToken cancellationToken = default);
 
     Task ResolveNearestLocationAsync(
       WeatherQuery query,

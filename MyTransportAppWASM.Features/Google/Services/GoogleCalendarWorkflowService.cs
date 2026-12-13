@@ -285,8 +285,8 @@ public sealed class GoogleCalendarWorkflowService(IGoogleWorkspaceService worksp
     }
   }
 
-  private Task RunBusyAsync(Func<Task> action, CancellationToken cancellationToken) =>
-      RunBusyAsync<object?>(async () =>
+  private async Task RunBusyAsync(Func<Task> action, CancellationToken cancellationToken) =>
+      await RunBusyAsync<object?>(async () =>
       {
         await action();
         return null;

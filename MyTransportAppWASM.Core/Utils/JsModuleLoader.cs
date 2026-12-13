@@ -117,9 +117,9 @@ public sealed class JsModuleLoader : IAsyncDisposable
 
   private async Task<IJSObjectReference> ImportCoreAsync()
   {
-    var importTask = (_passCancellationToken
-      ? _jsRuntime.InvokeAsync<IJSObjectReference>("import", CancellationToken.None, [_modulePath])
-      : _jsRuntime.InvokeAsync<IJSObjectReference>("import", _modulePath)).AsTask();
+    var importTask = _passCancellationToken
+      ? _jsRuntime.InvokeAsync<IJSObjectReference>("import", CancellationToken.None, [_modulePath]).AsTask()
+      : _jsRuntime.InvokeAsync<IJSObjectReference>("import", _modulePath).AsTask();
 
     if (_prepareAsync is null)
     {

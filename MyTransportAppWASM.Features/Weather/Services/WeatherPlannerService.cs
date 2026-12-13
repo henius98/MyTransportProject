@@ -53,8 +53,8 @@ namespace MyTransportAppWASM.Features.Weather.Services
 
     public async Task<WeatherPlanResult> GetPlanAsync(
       WeatherQuery query,
-      CancellationToken cancellationToken = default,
-      bool forceRefresh = false)
+      bool forceRefresh = false,
+      CancellationToken cancellationToken = default)
     {
       ArgumentNullException.ThrowIfNull(query);
 
@@ -207,13 +207,13 @@ namespace MyTransportAppWASM.Features.Weather.Services
 
     public async Task<WeatherProviderResult> GetHourlyForecastAsync(
       WeatherQuery query,
-      DateTime date,
-      CancellationToken cancellationToken = default,
-      bool forceRefresh = false)
+      DateTime targetDate,
+      bool forceRefresh = false,
+      CancellationToken cancellationToken = default)
     {
       ArgumentNullException.ThrowIfNull(query);
 
-      if (!_openMeteo.TryBuildHourlyEndpoint(query, date, out var uri) || uri is null)
+      if (!_openMeteo.TryBuildHourlyEndpoint(query, targetDate, out var uri) || uri is null)
       {
         return BuildSample(
           _openMeteo,
@@ -222,10 +222,10 @@ namespace MyTransportAppWASM.Features.Weather.Services
           Array.Empty<WeatherTimeSlice>());
       }
 
-      var result = await FetchProviderDataAsync(_openMeteo, uri, "Outlook", cancellationToken, forceRefresh);
+      var result = await FetchProviderDataAsync(_openMeteo, uri, "Outlook", forceRefresh, cancellationToken);
 
       var periods = result.Periods
-        .Where(p => !p.IsPlaceholder && MalaysiaTime.Convert(p.Time).Date == date.Date)
+        .Where(p => !p.IsPlaceholder && MalaysiaTime.Convert(p.Time).Date == targetDate.Date)
         .OrderBy(p => p.Time)
         .ToList();
 
@@ -238,7 +238,7 @@ namespace MyTransportAppWASM.Features.Weather.Services
       bool forceRefresh,
       CancellationToken cancellationToken)
     {
-      var result = await FetchProviderDataAsync(adapter, uri, "Realtime", cancellationToken, forceRefresh);
+      var result = await FetchProviderDataAsync(adapter, uri, "Realtime", forceRefresh, cancellationToken);
 
       if (result.Periods.Count > 1)
       {
@@ -260,7 +260,7 @@ namespace MyTransportAppWASM.Features.Weather.Services
       bool forceRefresh,
       CancellationToken cancellationToken)
     {
-      var result = await FetchProviderDataAsync(adapter, uri, "Outlook", cancellationToken, forceRefresh);
+      var result = await FetchProviderDataAsync(adapter, uri, "Outlook", forceRefresh, cancellationToken);
 
       if (result.Periods.Count > 0)
       {
@@ -287,8 +287,8 @@ namespace MyTransportAppWASM.Features.Weather.Services
       IWeatherProviderAdapter adapter,
       Uri endpoint,
       string label,
-      CancellationToken cancellationToken = default,
-      bool forceRefresh = false)
+      bool forceRefresh = false,
+      CancellationToken cancellationToken = default)
     {
       var fallback = CreatePlaceholder();
       if (!adapter.Options.Enabled)

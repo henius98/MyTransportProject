@@ -48,7 +48,10 @@ public sealed class BrowserStorageService(IJSRuntime jsRuntime, ILogger<BrowserS
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger?.LogDebug(ex, "Failed to read localStorage key '{Key}'.", key);
+      if (logger?.IsEnabled(LogLevel.Debug) == true)
+      {
+        logger.LogDebug(ex, "Failed to read localStorage key '{Key}'.", key);
+      }
       return null;
     }
   }
@@ -78,7 +81,10 @@ public sealed class BrowserStorageService(IJSRuntime jsRuntime, ILogger<BrowserS
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger?.LogDebug(ex, "Failed to remove localStorage key '{Key}'.", key);
+      if (logger?.IsEnabled(LogLevel.Debug) == true)
+      {
+        logger.LogDebug(ex, "Failed to remove localStorage key '{Key}'.", key);
+      }
     }
   }
 }

@@ -42,8 +42,8 @@ public class GoogleWorkspaceServiceTests
     var runtime = new Mock<IJSRuntime>(MockBehavior.Strict);
     var module = new Mock<IJSObjectReference>(MockBehavior.Strict);
     runtime.SetupSequence(js => js.InvokeAsync<IJSObjectReference>("import", It.IsAny<object?[]>()))
-        .Returns(ValueTask.FromException<IJSObjectReference>(new JSException("Offline")))
-        .Returns(ValueTask.FromResult(module.Object));
+        .ThrowsAsync(new JSException("Offline"))
+        .ReturnsAsync(module.Object);
     module.Setup(js => js.InvokeAsync<bool>("isConnected", It.IsAny<CancellationToken>(), It.IsAny<object?[]>()))
         .ReturnsAsync(true);
     module.Setup(js => js.DisposeAsync()).Returns(ValueTask.CompletedTask);

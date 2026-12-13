@@ -6,6 +6,11 @@ namespace MyTransportAppWASM.Tests
 {
   public class BaziFlowServiceTests
   {
+    private static readonly string[] ExpectedApiDirections = ["South", "West"];
+    private static readonly int[] ExpectedApiHours = [10, 14, 20];
+    private static readonly string[] ExpectedCachedDirections = ["South"];
+    private static readonly int[] ExpectedCachedHours = [10, 14];
+
     [Fact]
     public async Task GetDateFortuneAsync_PreservesApiDirectionsAndHours_WhenReturnedByApi()
     {
@@ -30,8 +35,8 @@ namespace MyTransportAppWASM.Tests
 
       Assert.NotNull(fortune);
       Assert.Equal("Good day for travel", fortune.Almanac);
-      Assert.Equal(new[] { "South", "West" }, fortune.FavorableDirections);
-      Assert.Equal(new[] { 10, 14, 20 }, fortune.LuckyHours);
+      Assert.Equal(ExpectedApiDirections, fortune.FavorableDirections);
+      Assert.Equal(ExpectedApiHours, fortune.LuckyHours);
     }
 
     [Fact]
@@ -151,8 +156,8 @@ namespace MyTransportAppWASM.Tests
 
       Assert.NotNull(fromStorage);
       Assert.Equal("Good day for travel", fromStorage.Almanac);
-      Assert.Equal(new[] { "South" }, fromStorage.FavorableDirections);
-      Assert.Equal(new[] { 10, 14 }, fromStorage.LuckyHours);
+      Assert.Equal(ExpectedCachedDirections, fromStorage.FavorableDirections);
+      Assert.Equal(ExpectedCachedHours, fromStorage.LuckyHours);
       Assert.Equal(1, handler.CallCount);
     }
 

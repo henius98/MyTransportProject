@@ -38,12 +38,9 @@ public sealed class TransitRefreshCoordinator
     TimeSpan maximumBackoff,
     TimeSpan maximumSnapshotAge)
   {
-    if (normalInterval <= TimeSpan.Zero)
-      throw new ArgumentOutOfRangeException(nameof(normalInterval));
-    if (maximumBackoff < normalInterval)
-      throw new ArgumentOutOfRangeException(nameof(maximumBackoff));
-    if (maximumSnapshotAge < normalInterval)
-      throw new ArgumentOutOfRangeException(nameof(maximumSnapshotAge));
+    ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(normalInterval, TimeSpan.Zero);
+    ArgumentOutOfRangeException.ThrowIfLessThan(maximumBackoff, normalInterval);
+    ArgumentOutOfRangeException.ThrowIfLessThan(maximumSnapshotAge, normalInterval);
 
     _normalInterval = normalInterval;
     _maximumBackoff = maximumBackoff;

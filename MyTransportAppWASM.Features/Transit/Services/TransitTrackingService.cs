@@ -83,10 +83,7 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
     await _refreshLock.WaitAsync(cancellationToken);
     try
     {
-      if (Volatile.Read(ref _disposed) != 0)
-      {
-        throw new ObjectDisposedException(nameof(TransitTrackingService));
-      }
+      ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
       if (Interlocked.Exchange(ref _pendingReset, 0) != 0)
       {
         ResetCore();
@@ -420,7 +417,10 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
     }
     catch (Exception ex)
     {
-      _logger.LogDebug("Static route lookup failed for {Provider}: {Message}", provider.Name, ex.Message);
+      if (_logger.IsEnabled(LogLevel.Debug))
+      {
+        _logger.LogDebug("Static route lookup failed for {Provider}: {Message}", provider.Name, ex.Message);
+      }
       return (provider, null);
     }
   }

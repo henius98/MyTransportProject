@@ -188,7 +188,10 @@ namespace MyTransportAppWASM.Core.Auth
         {
           // A failed read must not be treated as a missing document, otherwise stale
           // local settings could overwrite a user's Firestore settings.
-          _logger.LogDebug("Could not load cloud settings; using this device's settings: {Message}", ex.Message);
+          if (_logger.IsEnabled(LogLevel.Debug))
+          {
+            _logger.LogDebug("Could not load cloud settings; using this device's settings: {Message}", ex.Message);
+          }
           if (pendingFields.Count > 0)
           {
             await EnsureOnlineListenerAsync();

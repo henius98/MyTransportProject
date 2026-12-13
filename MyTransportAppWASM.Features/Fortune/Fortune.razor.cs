@@ -11,13 +11,13 @@ namespace MyTransportAppWASM.Features.Fortune
     private LanguageService Language { get; set; } = default!;
 
     private bool isLoading = true;
-    private bool isSaving = false;
-    private bool hasApiKey = false;
-    private string? errorMessage = null;
-    private string? apiKeyError = null;
-    private string? birthDateError = null;
-    private string? birthHourError = null;
-    private string? birthMinuteError = null;
+    private bool isSaving;
+    private bool hasApiKey;
+    private string? errorMessage;
+    private string? apiKeyError;
+    private string? birthDateError;
+    private string? birthHourError;
+    private string? birthMinuteError;
     private bool _disposed;
     private readonly CancellationTokenSource _cts = new();
 
@@ -154,6 +154,7 @@ namespace MyTransportAppWASM.Features.Fortune
       _disposed = true;
       _cts.Cancel();
       _cts.Dispose();
+      GC.SuppressFinalize(this);
     }
 
     public class SetupModel
@@ -162,7 +163,7 @@ namespace MyTransportAppWASM.Features.Fortune
       public int Gender { get; set; } = 1;
       public string BirthDate { get; set; } = MalaysiaTime.Now.AddYears(-30).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
       public int BirthHour { get; set; } = 12;
-      public int BirthMinute { get; set; } = 0;
+      public int BirthMinute { get; set; }
     }
   }
 }

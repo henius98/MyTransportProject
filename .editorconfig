@@ -17,6 +17,11 @@ dotnet_diagnostic.CA1848.severity = none
 dotnet_diagnostic.CA2016.severity = suggestion
 dotnet_diagnostic.CA2213.severity = warning
 
+# C# test files
+[tests/**/*.cs]
+# Allow Method_Scenario_ExpectedResult naming with underscores in xUnit tests.
+dotnet_diagnostic.CA1707.severity = none
+
 # Razor files
 [*.razor]
 indent_style = space

@@ -140,7 +140,7 @@ public class WeatherLocationInputTests
     var query = await CreateInitializedQueryAsync(planner);
     query.PendingSearchText = "Kuala Lumpur";
 
-    var plan = await planner.GetPlanAsync(query, cts.Token);
+    var plan = await planner.GetPlanAsync(query, cancellationToken: cts.Token);
 
     Assert.True(plan.IsValid);
     placeResolution.Verify(
@@ -160,7 +160,7 @@ public class WeatherLocationInputTests
     var query = await CreateInitializedQueryAsync(planner);
     query.PendingSearchText = "Kuala Lumpur";
 
-    await Assert.ThrowsAsync<OperationCanceledException>(() => planner.GetPlanAsync(query, cts.Token));
+    await Assert.ThrowsAsync<OperationCanceledException>(() => planner.GetPlanAsync(query, cancellationToken: cts.Token));
   }
 
   [Fact]
@@ -241,7 +241,7 @@ public class WeatherLocationInputTests
     return (placeResolution, stationCatalog);
   }
 
-  private static IWeatherPlannerService CreatePlanner(
+  private static WeatherPlannerService CreatePlanner(
       IPlaceResolutionService placeResolution,
       IWeatherStationCatalogService stationCatalog)
   {
@@ -256,7 +256,7 @@ public class WeatherLocationInputTests
         stationCatalog);
   }
 
-  private static async Task<WeatherQuery> CreateInitializedQueryAsync(IWeatherPlannerService planner)
+  private static async Task<WeatherQuery> CreateInitializedQueryAsync(WeatherPlannerService planner)
   {
     var query = new WeatherQuery
     {

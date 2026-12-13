@@ -31,7 +31,7 @@ public class NavMenuRenderingTests
     var configModule = new Mock<IJSObjectReference>();
     configModule
         .Setup(m => m.InvokeAsync<IJSVoidResult>("configureFirebase", It.IsAny<object?[]?>()))
-        .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+        .ReturnsAsync(Mock.Of<IJSVoidResult>());
 
     var pushModule = new Mock<IJSObjectReference>();
     pushModule
@@ -129,7 +129,7 @@ public class NavMenuRenderingTests
     var configModule = new Mock<IJSObjectReference>();
     configModule
         .Setup(m => m.InvokeAsync<IJSVoidResult>("configureFirebase", It.IsAny<object?[]?>()))
-        .Returns(ValueTask.FromResult(Mock.Of<IJSVoidResult>()));
+        .ReturnsAsync(Mock.Of<IJSVoidResult>());
 
     var pushModule = new Mock<IJSObjectReference>();
     pushModule
