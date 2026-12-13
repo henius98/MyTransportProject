@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "env -u 'DOTNET_ROOT(x86)' dotnet watch --project MyTransportAppWASM",
     "test:unit": "dotnet test MyTransportApp.slnx",
     "test:node": "node --experimental-vm-modules --test \"tests/firebase/config/*.test.mjs\" \"tests/firebase/push/*.test.mjs\" \"tests/service-worker/*.test.mjs\" \"tests/google-services/*.test.mjs\"",
     "test": "npm run test:unit && npm run test:node",
