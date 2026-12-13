@@ -7,6 +7,8 @@ namespace MyTransportAppWASM.Features.Transit.Services;
 internal static class ScheduledRailMapEnricher
 {
   private readonly record struct TripStopEndpoint(int ArrSecs, string? StopName, int FeatureIndex);
+  private readonly record struct StopTripEntry(string TripId, int ArrSecs, int DwellSecs);
+  private readonly record struct ParsedStopSchedule(int FeatureIndex, List<StopTripEntry> Entries);
 
   private sealed class TripEnrichmentMeta
   {
@@ -21,7 +23,8 @@ internal static class ScheduledRailMapEnricher
     int HeadwaySecs,
     int DirectionId,
     string Endpoint,
-    bool IsTerminus);
+    bool IsTerminus,
+    int DwellSecs = 0);
 
   public static string Enrich(
     string mapGeoJson,
@@ -82,23 +85,23 @@ internal static class ScheduledRailMapEnricher
     }
 
     Dictionary<string, string[]>? sortedRouteTrips = null;
-    var parsedStops = new List<(int FeatureIndex, List<(string TripId, int ArrSecs)> Entries)>(pendingStops.Count);
+    var parsedStops = new List<ParsedStopSchedule>(pendingStops.Count);
 
     foreach (var stop in pendingStops)
     {
-      if (!ScheduledRailMapParser.TryResolveStopTripArrivals(
-            stop.ArrivalsRaw,
-            stop.TripIds,
-            stop.RouteId,
+      if (!ScheduledRailMapParser.TryResolveStopTripTimes(
+            stop,
             routeTripIds,
             ref sortedRouteTrips,
+            allowDepartureOnlyFallback: false,
             out var alignedTripIds,
-            out var arrivals))
+            out var arrivals,
+            out var departures))
       {
         continue;
       }
 
-      var entries = new List<(string TripId, int ArrSecs)>(alignedTripIds.Count);
+      var entries = new List<StopTripEntry>(alignedTripIds.Count);
       for (var i = 0; i < alignedTripIds.Count; i++)
       {
         var tripId = alignedTripIds[i];
@@ -107,7 +110,8 @@ internal static class ScheduledRailMapEnricher
           continue;
         }
 
-        entries.Add((tripId, arrSecs));
+        var depSecs = ScheduledRailMapParser.ResolveDepartureSecs(departures, i, arrSecs);
+        entries.Add(new StopTripEntry(tripId, arrSecs, depSecs - arrSecs));
 
         var meta = GetOrCreateTripMeta(tripMeta, tripId);
         if (meta.FirstStop is not { } firstStop || arrSecs < firstStop.ArrSecs)
@@ -123,7 +127,7 @@ internal static class ScheduledRailMapEnricher
 
       if (entries.Count > 0)
       {
-        parsedStops.Add((stop.FeatureIndex, entries));
+        parsedStops.Add(new ParsedStopSchedule(stop.FeatureIndex, entries));
       }
     }
 
@@ -150,7 +154,7 @@ internal static class ScheduledRailMapEnricher
   }
 
   private static Dictionary<int, List<StopFrequencyWindow>> ComputeStopArrivalWindows(
-    List<(int FeatureIndex, List<(string TripId, int ArrSecs)> Entries)> parsedStops,
+    List<ParsedStopSchedule> parsedStops,
     Dictionary<string, List<CompiledFrequencyWindow>> freqByTrip,
     Dictionary<string, TripEnrichmentMeta> tripMeta)
   {
@@ -174,7 +178,7 @@ internal static class ScheduledRailMapEnricher
 
       var arrivalWindows = new List<StopFrequencyWindow>();
 
-      foreach (var (tripId, arrSecs) in entries)
+      foreach (var (tripId, arrSecs, dwellSecs) in entries)
       {
         tripMeta.TryGetValue(tripId, out var meta);
         var directionId = ScheduledRailMapParser.InferDirectionId(tripId, meta?.ShapeId);
@@ -204,13 +208,14 @@ internal static class ScheduledRailMapEnricher
                 freq.HeadwaySecs,
                 directionId,
                 endpoint,
-                isTerminus));
+                isTerminus,
+                dwellSecs));
             }
           }
         }
         else
         {
-          arrivalWindows.Add(new StopFrequencyWindow(arrSecs, arrSecs, 1, directionId, endpoint, isTerminus));
+          arrivalWindows.Add(new StopFrequencyWindow(arrSecs, arrSecs, 1, directionId, endpoint, isTerminus, dwellSecs));
         }
       }
 
@@ -306,7 +311,9 @@ internal static class ScheduledRailMapEnricher
     cmp = a.StartSecs.CompareTo(b.StartSecs);
     if (cmp != 0) return cmp;
     cmp = a.EndSecs.CompareTo(b.EndSecs);
-    return cmp != 0 ? cmp : a.HeadwaySecs.CompareTo(b.HeadwaySecs);
+    if (cmp != 0) return cmp;
+    cmp = a.HeadwaySecs.CompareTo(b.HeadwaySecs);
+    return cmp != 0 ? cmp : a.DwellSecs.CompareTo(b.DwellSecs);
   }
 
   private static void SortAndDeduplicateWindows(List<StopFrequencyWindow> windows)
@@ -350,6 +357,10 @@ internal static class ScheduledRailMapEnricher
         writer.WriteString("endpoint", window.Endpoint);
       }
       writer.WriteBoolean("is_terminus", window.IsTerminus);
+      if (window.DwellSecs > 0)
+      {
+        writer.WriteNumber("dwell", window.DwellSecs);
+      }
       writer.WriteEndObject();
     }
     writer.WriteEndArray();

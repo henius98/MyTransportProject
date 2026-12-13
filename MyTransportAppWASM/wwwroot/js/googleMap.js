@@ -3024,11 +3024,24 @@ const STOP_TIME_NEXT_LIMIT = 4;
 const MAX_FREQUENCY_EXPANSION_STEPS = 2000;
 let stopTabGroupSeq = 0;
 
-function recordStopTimeEntry(unique, hours, minutes, seconds) {
+function recordStopTimeEntry(unique, seconds, departureSeconds = seconds) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
   const display = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+  const validDeparture =
+    Number.isFinite(departureSeconds) && departureSeconds > seconds
+      ? departureSeconds
+      : seconds;
   const existing = unique.get(display);
-  if (!existing || seconds < existing.seconds) {
-    unique.set(display, { seconds, display });
+  if (!existing) {
+    unique.set(display, { seconds, departureSeconds: validDeparture, display });
+    return;
+  }
+  if (seconds < existing.seconds) {
+    existing.seconds = seconds;
+  }
+  if (validDeparture > existing.departureSeconds) {
+    existing.departureSeconds = validDeparture;
   }
 }
 
@@ -3055,13 +3068,12 @@ function expandFrequencyWindows(windows) {
     ) {
       continue;
     }
+    const dwell =
+      Number.isFinite(Number(w?.dwell)) && Number(w.dwell) > 0
+        ? Number(w.dwell)
+        : 0;
     for (let secs = start; secs <= end; secs += headway) {
-      recordStopTimeEntry(
-        unique,
-        Math.floor(secs / 3600),
-        Math.floor((secs % 3600) / 60),
-        secs,
-      );
+      recordStopTimeEntry(unique, secs, secs + dwell);
     }
   }
   return sortStopTimeEntries(unique);
@@ -3126,27 +3138,61 @@ function formatDirectionGroupLabels(group) {
     : { prefix: "Direction", name: dirNumber };
 }
 
-function parseStopTimeList(rawValue) {
-  const rawTokens = Array.isArray(rawValue)
-    ? rawValue.flatMap((item) =>
-        typeof item === "string" ? item.split(",") : [formatStopPropertyValue(item)],
-      )
-    : typeof rawValue === "string"
-      ? rawValue.split(",")
-      : [];
+function splitStopTimeTokens(rawValue) {
+  return (
+    Array.isArray(rawValue)
+      ? rawValue.flatMap((item) =>
+          typeof item === "string"
+            ? item.split(",")
+            : [formatStopPropertyValue(item)],
+        )
+      : typeof rawValue === "string"
+        ? rawValue.split(",")
+        : []
+  )
+    .map((raw) => String(raw ?? "").trim())
+    .filter(Boolean);
+}
+
+function parseStopTimeToken(token) {
+  const match = token.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const secs = match[3] ? Number(match[3]) : 0;
+  if (minutes >= 60 || secs >= 60) return null;
+  return hours * 3600 + minutes * 60 + secs;
+}
+
+function parseStopTimeList(rawValue, rawDeparturesValue = null) {
+  const arrivalTokens = splitStopTimeTokens(rawValue);
+  const departureTokens = splitStopTimeTokens(rawDeparturesValue);
+  const primaryTokens =
+    arrivalTokens.length > 0 ? arrivalTokens : departureTokens;
+  const alignedDepartures =
+    arrivalTokens.length > 0 && departureTokens.length === arrivalTokens.length
+      ? departureTokens
+      : null;
 
   const unique = new Map();
-  for (const raw of rawTokens) {
-    const token = String(raw ?? "").trim();
-    if (!token) continue;
-    const match = token.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-    if (match) {
-      const hours = Number(match[1]);
-      const minutes = Number(match[2]);
-      const secs = match[3] ? Number(match[3]) : 0;
-      recordStopTimeEntry(unique, hours, minutes, hours * 3600 + minutes * 60 + secs);
+  for (let i = 0; i < primaryTokens.length; i++) {
+    const token = primaryTokens[i];
+    const parsedSeconds = parseStopTimeToken(token);
+    if (parsedSeconds !== null) {
+      const parsedDepSeconds = alignedDepartures
+        ? parseStopTimeToken(alignedDepartures[i])
+        : null;
+      recordStopTimeEntry(
+        unique,
+        parsedSeconds,
+        parsedDepSeconds ?? parsedSeconds,
+      );
     } else if (!unique.has(token)) {
-      unique.set(token, { seconds: Number.POSITIVE_INFINITY, display: token });
+      unique.set(token, {
+        seconds: Number.POSITIVE_INFINITY,
+        departureSeconds: Number.POSITIVE_INFINITY,
+        display: token,
+      });
     }
   }
 
@@ -3189,9 +3235,12 @@ function createStopTimeGrid(entries, nextDisplay, scrollable = false) {
 }
 
 function appendStopScheduleEntries(container, entries, nowSeconds) {
-  const upcoming = entries.filter(
-    (entry) => Number.isFinite(entry.seconds) && entry.seconds >= nowSeconds,
-  );
+  const upcoming = entries.filter((entry) => {
+    const cutoff = Number.isFinite(entry.departureSeconds)
+      ? entry.departureSeconds
+      : entry.seconds;
+    return Number.isFinite(cutoff) && cutoff >= nowSeconds;
+  });
   const nextDisplay = upcoming[0]?.display ?? null;
 
   if (entries.length <= STOP_TIME_INLINE_LIMIT) {
@@ -3352,7 +3401,10 @@ function buildStopInfoContent(feature) {
   const expandedGroups = expandFrequencyGroups(props.frequency_arrivals);
   let arrivalGroups = expandedGroups;
   if (arrivalGroups.length === 0) {
-    const fallbackEntries = parseStopTimeList(props.arrival_times);
+    const fallbackEntries = parseStopTimeList(
+      props.arrival_times,
+      props.departure_times,
+    );
     if (fallbackEntries.length > 0) {
       arrivalGroups = [
         { direction: null, endpoint: "", isTerminus: false, entries: fallbackEntries },

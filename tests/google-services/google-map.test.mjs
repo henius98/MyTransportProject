@@ -2945,6 +2945,170 @@ test("clicking a static stop toggles an InfoWindow with GeoJSON properties witho
   assert.equal(closedCount, closesAfterBusOpen + 2);
 });
 
+test("stop popup keeps single-time pills in Next until departure_times or dwell passes", async () => {
+  const mock = createMockGoogleMaps();
+  mock.maps.SymbolPath = { CIRCLE: 0 };
+  const openedInfo = [];
+  let dataClickListener = null;
+
+  class RecordingInfoWindow {
+    constructor(opts = {}) {
+      this.content = opts.content ?? null;
+    }
+    setContent(content) {
+      this.content = content;
+    }
+    setPosition(pos) {
+      this.position = pos;
+    }
+    open() {
+      openedInfo.push({ content: this.content });
+    }
+    close() {}
+  }
+
+  mock.maps.Data = class {
+    constructor() {
+      this.features = [];
+    }
+    addGeoJson() {
+      return this.features;
+    }
+    setStyle() {}
+    addListener(event, handler) {
+      if (event === "click") dataClickListener = handler;
+    }
+    forEach() {}
+    remove() {}
+    setMap() {}
+  };
+
+  const origImport = mock.maps.importLibrary;
+  mock.maps.importLibrary = async (lib) => {
+    const m = await origImport(lib);
+    if (lib === "maps") {
+      return { ...m, InfoWindow: RecordingInfoWindow };
+    }
+    return m;
+  };
+
+  let currentIso = "2026-06-03T06:04:00+08:00";
+  const RealDate = Date;
+  class FixedDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) {
+        super(currentIso);
+      } else {
+        super(...args);
+      }
+    }
+    static now() {
+      return new RealDate(currentIso).getTime();
+    }
+  }
+
+  const api = await loadMapModule(
+    mock,
+    {
+      createElement: createFakeElement,
+      createElementNS: (_ns, tag) => createFakeElement(tag),
+      getElementById: () => createFakeElement("div"),
+    },
+    {},
+    { Date: FixedDate },
+  );
+
+  const { dotNetHelper } = createDotNetRecorder();
+  await api.initGoogleMaps(
+    "map",
+    3.14,
+    101.69,
+    13,
+    "test-api-key",
+    dotNetHelper,
+    "DARK",
+    "Asia/Kuala_Lumpur",
+  );
+  await api.showStaticRoute(JSON.stringify({ type: "FeatureCollection", features: [] }));
+
+  const createStop = (props) => ({
+    getProperty: (key) => props[key],
+    forEachProperty: (cb) => {
+      for (const [k, v] of Object.entries(props)) cb(v, k);
+    },
+    getGeometry: () => ({ get: () => ({ lat: () => 3.14, lng: () => 101.69 }) }),
+  });
+
+  const getNextPillText = () => {
+    const schedule = openedInfo
+      .at(-1)
+      .content.children.find((c) => c.className === "bus-info-schedule");
+    const grid = schedule.children[1];
+    return grid.children.find((p) => p.className.includes("is-next"))?.textContent ?? null;
+  };
+
+  // Plain stop (KTMB-style): arrives 06:03:00, departs 06:05:00.
+  const ktmbProps = {
+    kind: "stop",
+    stop_id: "KL01",
+    stop_name: "KL SENTRAL",
+    route_id: "2",
+    arrival_times: "06:03:00, 06:13:00",
+    departure_times: "06:05:00, 06:13:00",
+  };
+  currentIso = "2026-06-03T06:04:00+08:00";
+  dataClickListener({ feature: createStop(ktmbProps) });
+  assert.equal(getNextPillText(), "06:03");
+
+  currentIso = "2026-06-03T06:05:01+08:00";
+  dataClickListener({ feature: createStop(ktmbProps) });
+  assert.equal(getNextPillText(), "06:13");
+
+  // Frequency stop (Rapid Rail KL-style): 06:03 with 120s dwell (departs 06:05).
+  const railProps = {
+    kind: "stop",
+    stop_id: "KJ2",
+    stop_name: "TAMAN MELATI",
+    route_id: "KJ",
+    arrival_times: "06:03:00",
+    departure_times: "06:05:00",
+    frequency_arrivals: [
+      { start: 21780, end: 22380, headway: 600, dwell: 120 },
+    ],
+  };
+  currentIso = "2026-06-03T06:04:00+08:00";
+  dataClickListener({ feature: createStop(railProps) });
+  assert.equal(getNextPillText(), "06:03");
+
+  currentIso = "2026-06-03T06:05:01+08:00";
+  dataClickListener({ feature: createStop(railProps) });
+  assert.equal(getNextPillText(), "06:13");
+
+  // Departure-only stop (no arrival_times): falls back to departure_times.
+  const departureOnlyProps = {
+    kind: "stop",
+    stop_id: "DEP1",
+    stop_name: "ORIGIN ONLY",
+    route_id: "2",
+    departure_times: "06:05:00, 06:20:00",
+  };
+  currentIso = "2026-06-03T06:04:00+08:00";
+  dataClickListener({ feature: createStop(departureOnlyProps) });
+  assert.equal(getNextPillText(), "06:05");
+
+  // Invalid minute/second tokens (>= 60) are not treated as valid scheduled times.
+  const invalidTimeProps = {
+    kind: "stop",
+    stop_id: "BAD1",
+    stop_name: "INVALID TIME STOP",
+    route_id: "2",
+    arrival_times: "06:99:00, 06:15:00",
+  };
+  currentIso = "2026-06-03T06:04:00+08:00";
+  dataClickListener({ feature: createStop(invalidTimeProps) });
+  assert.equal(getNextPillText(), "06:15");
+});
+
 test("route arrow breath animation respects prefers-reduced-motion", async () => {
   const createdPolylines = [];
   class TrackingPolyline {

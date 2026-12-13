@@ -187,6 +187,56 @@ internal static class ScheduledRailMapParser
     return false;
   }
 
+  public static bool TryResolveStopTripTimes(
+    StopScheduleFeature stop,
+    Dictionary<string, SortedSet<string>> routeTripIds,
+    ref Dictionary<string, string[]>? sortedRouteTrips,
+    bool allowDepartureOnlyFallback,
+    out IReadOnlyList<string> alignedTripIds,
+    out string[] primaryTimes,
+    out string[]? departures)
+  {
+    departures = null;
+    var hasArrivals = !string.IsNullOrWhiteSpace(stop.ArrivalsRaw);
+    if (!hasArrivals && !allowDepartureOnlyFallback)
+    {
+      alignedTripIds = [];
+      primaryTimes = [];
+      return false;
+    }
+
+    if (!TryResolveStopTripArrivals(
+          hasArrivals ? stop.ArrivalsRaw : stop.DeparturesRaw,
+          stop.TripIds,
+          stop.RouteId,
+          routeTripIds,
+          ref sortedRouteTrips,
+          out alignedTripIds,
+          out primaryTimes))
+    {
+      return false;
+    }
+
+    if (hasArrivals && !string.IsNullOrWhiteSpace(stop.DeparturesRaw))
+    {
+      var parsedDepartures = SplitTimeList(stop.DeparturesRaw);
+      if (parsedDepartures.Length == alignedTripIds.Count)
+      {
+        departures = parsedDepartures;
+      }
+    }
+
+    return true;
+  }
+
+  public static int ResolveDepartureSecs(string[]? departures, int index, int arrSecs) =>
+    departures != null &&
+    (uint)index < (uint)departures.Length &&
+    TryParseGtfsTimeSecs(departures[index], out var parsedDepSecs) &&
+    parsedDepSecs > arrSecs
+      ? parsedDepSecs
+      : arrSecs;
+
   public static bool TryParseGtfsTimeSecs(string? raw, out int seconds)
   {
     seconds = 0;

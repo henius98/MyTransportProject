@@ -807,4 +807,60 @@ public sealed class ScheduledRailPositionEstimatorTests
     Assert.True(leg2Mid.Speed > 15f);
     Assert.InRange(leg2Mid.Lng, 101.0295f, 101.0305f);
   }
+
+  [Fact]
+  public void EnrichMapGeoJsonWithFrequencies_EmitsDwellSecondsOnlyWhenDepartureExceedsArrival()
+  {
+    const string mapGeoJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.70, 3.10] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "S1", "stop_name": "ORIGIN",
+              "trip_ids": ["KJ_0"],
+              "arrival_times": "06:00:00",
+              "departure_times": "06:00:45"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.72, 3.12] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "S2", "stop_name": "TERMINUS",
+              "trip_ids": ["KJ_0"],
+              "arrival_times": "06:05:00",
+              "departure_times": "06:05:00"
+            }
+          }
+        ]
+      }
+      """;
+
+    IReadOnlyList<StaticFrequency> frequencies =
+    [
+      new("KJ_0", "6:00:00", "6:10:00", 300)
+    ];
+
+    var enriched = ScheduledRailMapEnricher.Enrich(mapGeoJson, frequencies, "KJ");
+    using var doc = System.Text.Json.JsonDocument.Parse(enriched);
+    var features = doc.RootElement.GetProperty("features");
+
+    var originWindow = features[0].GetProperty("properties").GetProperty("frequency_arrivals")[0];
+    Assert.Equal(45, originWindow.GetProperty("dwell").GetInt32());
+
+    var terminusWindow = features[1].GetProperty("properties").GetProperty("frequency_arrivals")[0];
+    Assert.False(terminusWindow.TryGetProperty("dwell", out _));
+  }
+
+  [Theory]
+  [InlineData(-1)]
+  [InlineData(2)]
+  public void ResolveDepartureSecs_ReturnsArrival_WhenIndexIsOutOfRange(int index)
+  {
+    string[] departures = ["06:05:00", "06:15:00"];
+    Assert.Equal(21600, ScheduledRailMapParser.ResolveDepartureSecs(departures, index, 21600));
+  }
 }

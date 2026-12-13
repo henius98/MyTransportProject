@@ -238,27 +238,16 @@ internal static class ScheduledRailPositionEstimator
         continue;
       }
 
-      var hasArrivals = !string.IsNullOrWhiteSpace(stop.ArrivalsRaw);
-      if (!ScheduledRailMapParser.TryResolveStopTripArrivals(
-            hasArrivals ? stop.ArrivalsRaw : stop.DeparturesRaw,
-            stop.TripIds,
-            stop.RouteId,
+      if (!ScheduledRailMapParser.TryResolveStopTripTimes(
+            stop,
             routeTripIds,
             ref sortedRouteTrips,
+            allowDepartureOnlyFallback: true,
             out var alignedTripIds,
-            out var primaryTimes))
+            out var primaryTimes,
+            out var departures))
       {
         continue;
-      }
-
-      string[]? departures = null;
-      if (hasArrivals && !string.IsNullOrWhiteSpace(stop.DeparturesRaw))
-      {
-        var parsedDepartures = ScheduledRailMapParser.SplitTimeList(stop.DeparturesRaw);
-        if (parsedDepartures.Length == alignedTripIds.Count)
-        {
-          departures = parsedDepartures;
-        }
       }
 
       for (var i = 0; i < alignedTripIds.Count; i++)
@@ -269,11 +258,7 @@ internal static class ScheduledRailPositionEstimator
           continue;
         }
 
-        var depSecs = departures != null &&
-                      ScheduledRailMapParser.TryParseGtfsTimeSecs(departures[i], out var parsedDepSecs) &&
-                      parsedDepSecs > arrSecs
-          ? parsedDepSecs
-          : arrSecs;
+        var depSecs = ScheduledRailMapParser.ResolveDepartureSecs(departures, i, arrSecs);
 
         // Register trip metadata even for unshaped routes when stop trip_ids are present.
         tripMeta.TryAdd(tripId, new TripMeta(stop.RouteId, null, ScheduledRailMapParser.InferDirectionId(tripId, null)));
