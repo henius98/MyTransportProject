@@ -1,0 +1,214 @@
+<div class="map-weather-hud" @onkeydown="HandleKeyDown">
+  <div class="map-weather-hud__controls">
+    @if (Preferences.ShowCenterChip && CenterSnapshot is not null)
+    {
+      var current = CenterSnapshot.CurrentSlice;
+      var ageText = GetAgeText(CenterSnapshot.RetrievedAt, CenterSnapshot.IsStaleFallback);
+      <div class="map-weather-chip @(isChipExpanded ? "map-weather-chip--expanded" : "")">
+        <button type="button"
+                class="map-weather-chip__toggle"
+                aria-expanded="@isChipExpanded.ToString().ToLowerInvariant()"
+                aria-controls="map-weather-chip-details"
+                aria-label="@T("MapWeatherChipToggleLabel", "Toggle map weather details")"
+                @onclick="ToggleChipExpanded">
+          <span class="map-weather-chip__main">
+            <span class="map-weather-chip__emoji" aria-hidden="true">
+              @MapWeatherCoordinator.GetWeatherEmoji(current?.Icon, current?.Summary)
+            </span>
+            <span class="map-weather-chip__temp tabular-nums">
+              @(current?.TemperatureC.HasValue == true ? $"{Math.Round(current.TemperatureC.Value):0}°" : "--")
+            </span>
+            @if (current?.ProbabilityOfRain.HasValue == true)
+            {
+              <span class="map-weather-chip__rain tabular-nums">
+                💧@($"{Math.Round(current.ProbabilityOfRain.Value * 100):0}%")
+              </span>
+            }
+          </span>
+
+          @if (CenterSnapshot.NextHours.Count > 0)
+          {
+            <span class="map-weather-chip__hours tabular-nums">
+              @foreach (var slice in CenterSnapshot.NextHours)
+              {
+                <span @key="slice.Time" class="map-weather-chip__hour-item">
+                  <span>@MalaysiaTime.Convert(slice.Time).ToString("HH:mm")</span>
+                  <span aria-hidden="true">@MapWeatherCoordinator.GetWeatherEmoji(slice.Icon, slice.Summary)</span>
+                  <span>@(slice.TemperatureC.HasValue ? $"{Math.Round(slice.TemperatureC.Value):0}°" : "--")</span>
+                </span>
+              }
+            </span>
+          }
+
+          @if (!string.IsNullOrEmpty(ageText))
+          {
+            <span class="map-weather-age tabular-nums">@ageText</span>
+          }
+
+          <i class="bi @(isChipExpanded ? "bi-chevron-up" : "bi-chevron-down") map-weather-chip__chevron" aria-hidden="true"></i>
+        </button>
+
+        @if (isChipExpanded)
+        {
+          <div id="map-weather-chip-details" class="map-weather-chip__details">
+            @if (!string.IsNullOrWhiteSpace(CenterSnapshot.LocationLabel))
+            {
+              <div class="map-weather-chip__location">📍 @CenterSnapshot.LocationLabel</div>
+            }
+
+            @if (current is not null)
+            {
+              <div class="map-weather-chip__provider-row">
+                <span class="map-weather-chip__provider-name">Open-Meteo</span>
+                <span class="map-weather-chip__provider-val">
+                  @(current.Summary ?? "N/A")
+                  @if (!string.IsNullOrWhiteSpace(current.Wind))
+                  {
+                    <span> · @current.Wind</span>
+                  }
+                </span>
+              </div>
+            }
+
+            @if (CenterSnapshot.MetMalaysia is not null)
+            {
+              var metSlice = CenterSnapshot.MetMalaysia.Periods.FirstOrDefault(p => !p.IsPlaceholder);
+              <div class="map-weather-chip__provider-row">
+                <span class="map-weather-chip__provider-name">MetMalaysia</span>
+                <span class="map-weather-chip__provider-val">
+                  @(metSlice?.Summary ?? CenterSnapshot.MetMalaysia.Status)
+                </span>
+              </div>
+            }
+
+            @if (CenterSnapshot.SingaporeNea is not null)
+            {
+              var neaSlice = CenterSnapshot.SingaporeNea.Periods.FirstOrDefault(p => !p.IsPlaceholder);
+              <div class="map-weather-chip__provider-row">
+                <span class="map-weather-chip__provider-name">
+                  NEA@(string.IsNullOrWhiteSpace(neaSlice?.Label) ? string.Empty : $" ({neaSlice.Label})")
+                </span>
+                <span class="map-weather-chip__provider-val">
+                  @(neaSlice?.Summary ?? CenterSnapshot.SingaporeNea.Status)
+                </span>
+              </div>
+            }
+
+            <div class="map-weather-chip__footer">
+              <a class="map-weather-chip__link"
+                 href="@MapWeatherCoordinator.BuildWeatherPlannerHref(CenterSnapshot.SnappedLat, CenterSnapshot.SnappedLng)">
+                @T("OpenInWeatherPlanner", "Open in Weather Planner") →
+              </a>
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <div class="map-weather-menu-wrap">
+      <button type="button"
+              class="map-weather-btn @(Preferences.AnyEnabled ? "map-weather-btn--active" : "")"
+              aria-expanded="@isMenuOpen.ToString().ToLowerInvariant()"
+              aria-controls="map-weather-menu-popover"
+              aria-label="@T("MapWeatherToggleLabel", "Weather layers")"
+              title="@T("MapWeatherToggleLabel", "Weather layers")"
+              @onclick="ToggleMenu">
+        <span aria-hidden="true">🌦️</span>
+        <span class="map-weather-btn__label">@T("Weather", "Weather")</span>
+        @if (Preferences.ActiveCount > 0)
+        {
+          <span class="map-weather-btn__count tabular-nums">@Preferences.ActiveCount</span>
+        }
+      </button>
+
+      @if (isMenuOpen)
+      {
+        <div id="map-weather-menu-popover"
+             class="map-weather-menu"
+             role="region"
+             aria-label="@T("MapWeatherMenuHeading", "Map weather views")">
+          <div class="map-weather-menu__title">@T("MapWeatherMenuHeading", "Map weather views")</div>
+
+          <label class="map-weather-menu__option">
+            <input type="checkbox"
+                   checked="@Preferences.ShowCenterChip"
+                   @onchange="OnCenterChipToggled" />
+            <span>@T("MapWeatherCenterView", "Map center weather")</span>
+          </label>
+
+          <label class="map-weather-menu__option">
+            <input type="checkbox"
+                   checked="@Preferences.ShowRouteWeather"
+                   @onchange="OnRouteWeatherToggled" />
+            <span>@T("MapWeatherRouteView", "Route endpoint weather")</span>
+          </label>
+
+          @if (IsUnavailable)
+          {
+            <div class="map-weather-menu__status" role="status" aria-live="polite">
+              @T("MapWeatherUnavailable", "Weather unavailable")
+            </div>
+          }
+        </div>
+      }
+    </div>
+  </div>
+</div>
+
+@code {
+  [CascadingParameter]
+  private LanguageService? Language { get; set; }
+
+  [Parameter, EditorRequired]
+  public MapWeatherViewPreferences Preferences { get; set; } = new();
+
+  [Parameter]
+  public MapPointWeatherSnapshot? CenterSnapshot { get; set; }
+
+  [Parameter]
+  public bool IsUnavailable { get; set; }
+
+  [Parameter]
+  public EventCallback<MapWeatherViewPreferences> OnPreferencesChanged { get; set; }
+
+  private bool isMenuOpen;
+  private bool isChipExpanded;
+
+  private void ToggleMenu() => isMenuOpen = !isMenuOpen;
+  private void ToggleChipExpanded() => isChipExpanded = !isChipExpanded;
+
+  private void HandleKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+  {
+    if (string.Equals(e.Key, "Escape", StringComparison.Ordinal))
+    {
+      isMenuOpen = false;
+      isChipExpanded = false;
+    }
+  }
+
+  private Task OnCenterChipToggled(ChangeEventArgs args)
+  {
+    var enabled = args.Value is true;
+    if (!enabled) isChipExpanded = false;
+    return OnPreferencesChanged.InvokeAsync(Preferences with { ShowCenterChip = enabled });
+  }
+
+  private Task OnRouteWeatherToggled(ChangeEventArgs args)
+  {
+    var enabled = args.Value is true;
+    return OnPreferencesChanged.InvokeAsync(Preferences with { ShowRouteWeather = enabled });
+  }
+
+  private string? GetAgeText(DateTimeOffset retrievedAt, bool isStale)
+  {
+    var age = MapWeatherCoordinator.FormatAgeMinutes(retrievedAt, DateTimeOffset.UtcNow);
+    if (string.IsNullOrEmpty(age))
+    {
+      return isStale ? T("MapWeatherCachedLabel", "Cached") : null;
+    }
+    return string.Format(T("MapWeatherAgeFormat", "{0} ago"), age);
+  }
+
+  private string T(string key, string fallback) =>
+    Language?.GetOrDefault(key, fallback) ?? fallback;
+}

@@ -273,4 +273,39 @@ public class WeatherShaperTests
     var slice = Assert.Single(result);
     Assert.Equal(0.01, slice.ProbabilityOfRain!.Value, 6);
   }
+
+  [Fact]
+  public void SelectNearestSingaporeNeaSlice_MatchesNearestAreaByCoordinates()
+  {
+    using var document = JsonDocument.Parse("""
+            {
+              "data": {
+                "area_metadata": [
+                  { "name": "Jurong West", "label_location": { "latitude": 1.3404, "longitude": 103.7090 } },
+                  { "name": "Changi", "label_location": { "latitude": 1.3570, "longitude": 103.9870 } }
+                ],
+                "items": [
+                  {
+                    "valid_period": { "start": "2026-12-14T10:00:00+08:00", "end": "2026-12-14T12:00:00+08:00" },
+                    "forecasts": [
+                      { "area": "Jurong West", "forecast": "Thundery Showers" },
+                      { "area": "Changi", "forecast": "Fair (Day)" }
+                    ]
+                  }
+                ]
+              }
+            }
+            """);
+
+    var changi = WeatherShaper.SelectNearestSingaporeNeaSlice(document.RootElement, 1.36, 103.99, [], "Realtime");
+    var jurong = WeatherShaper.SelectNearestSingaporeNeaSlice(document.RootElement, 1.34, 103.70, [], "Realtime");
+
+    var changiSlice = Assert.Single(changi);
+    Assert.Equal("Changi", changiSlice.Label);
+    Assert.Equal("Fair (Day)", changiSlice.Summary);
+
+    var jurongSlice = Assert.Single(jurong);
+    Assert.Equal("Jurong West", jurongSlice.Label);
+    Assert.Equal("Thundery Showers", jurongSlice.Summary);
+  }
 }

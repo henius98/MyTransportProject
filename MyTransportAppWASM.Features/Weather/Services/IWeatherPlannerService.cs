@@ -20,6 +20,12 @@ namespace MyTransportAppWASM.Features.Weather.Services
       bool forceRefresh = false,
       CancellationToken cancellationToken = default);
 
+    Task<WeatherProviderResult> GetNextHoursForecastAsync(
+      WeatherQuery query,
+      int hours = 4,
+      bool forceRefresh = false,
+      CancellationToken cancellationToken = default);
+
     Task ResolveNearestLocationAsync(
       WeatherQuery query,
       bool updatePlaceName = false,

@@ -220,5 +220,16 @@
   "Thunderstorm": "Thunderstorm",
   "Thunderstorm with slight hail": "Thunderstorm with slight hail",
   "Thunderstorm with heavy hail": "Thunderstorm with heavy hail",
-  "Retry": "Retry"
+  "Retry": "Retry",
+  "MapWeatherToggleLabel": "Weather layers",
+  "MapWeatherMenuHeading": "Map weather views",
+  "MapWeatherCenterView": "Map center weather",
+  "MapWeatherRouteView": "Route endpoint weather",
+  "MapWeatherChipToggleLabel": "Toggle map weather details",
+  "MapWeatherUnavailable": "Weather unavailable",
+  "MapWeatherCachedLabel": "Cached",
+  "MapWeatherAgeFormat": "{0} ago",
+  "MapWeatherDepartShort": "Depart",
+  "MapWeatherArriveShort": "Arrive",
+  "OpenInWeatherPlanner": "Open in Weather Planner"
 }

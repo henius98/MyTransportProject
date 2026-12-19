@@ -153,6 +153,10 @@ public class AppRoutingTests
     services.AddSingleton(location.Object);
     services.AddSingleton(mapSession);
     services.AddSingleton(Mock.Of<IPlaceResolutionService>());
+    services.AddSingleton(new MapWeatherCoordinator(
+      Mock.Of<IWeatherPlannerService>(),
+      Mock.Of<IBrowserStorageService>(),
+      Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance));
     services.AddSingleton(Mock.Of<IBaziFlowService>());
 
     await using var provider = services.BuildServiceProvider();

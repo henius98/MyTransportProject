@@ -37,6 +37,12 @@ namespace MyTransportAppWASM.Features.Transit.Models
     public string LocalizedDistance { get; set; } = "";
     public string DepartureTimeText { get; set; } = "";
     public string ArrivalTimeText { get; set; } = "";
+    public string DepartureTimeIso { get; set; } = "";
+    public string ArrivalTimeIso { get; set; } = "";
+    public double? OriginLat { get; set; }
+    public double? OriginLng { get; set; }
+    public double? DestinationLat { get; set; }
+    public double? DestinationLng { get; set; }
     public int? HeadwayMinutes { get; set; }
     public List<TransitStep> TransitSteps { get; set; } = new();
     public List<RouteSegment> Segments { get; set; } = new();

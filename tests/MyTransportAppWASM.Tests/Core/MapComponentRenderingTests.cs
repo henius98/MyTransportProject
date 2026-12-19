@@ -318,6 +318,10 @@ public class MapComponentRenderingTests
         .AddSingleton(location.Object)
         .AddSingleton(userSettings.Object)
         .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+        .AddSingleton(_ => new MapWeatherCoordinator(
+          Mock.Of<IWeatherPlannerService>(),
+          Mock.Of<IBrowserStorageService>(),
+          Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance))
         .AddSingleton<IComponentActivator>(activator)
         .AddCascadingValue(_ => new LanguageService(new HttpClient()))
         .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
@@ -426,6 +430,10 @@ public class MapComponentRenderingTests
         .AddSingleton(location.Object)
         .AddSingleton(userSettings.Object)
         .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+        .AddSingleton(_ => new MapWeatherCoordinator(
+          Mock.Of<IWeatherPlannerService>(),
+          Mock.Of<IBrowserStorageService>(),
+          Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance))
         .AddSingleton<IComponentActivator>(activator)
         .AddCascadingValue(_ => new LanguageService(new HttpClient()))
         .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
@@ -542,6 +550,10 @@ public class MapComponentRenderingTests
         .AddSingleton(location.Object)
         .AddSingleton(userSettings.Object)
         .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+        .AddSingleton(_ => new MapWeatherCoordinator(
+          Mock.Of<IWeatherPlannerService>(),
+          Mock.Of<IBrowserStorageService>(),
+          Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance))
         .AddSingleton<IComponentActivator>(activator)
         .AddCascadingValue(_ => new LanguageService(new HttpClient()))
         .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
@@ -661,6 +673,10 @@ public class MapComponentRenderingTests
       .AddSingleton(location.Object)
       .AddSingleton(userSettings.Object)
       .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+        .AddSingleton(_ => new MapWeatherCoordinator(
+          Mock.Of<IWeatherPlannerService>(),
+          Mock.Of<IBrowserStorageService>(),
+          Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance))
       .AddSingleton<IComponentActivator>(activator)
       .AddCascadingValue(_ => new LanguageService(new HttpClient()))
       .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
@@ -728,6 +744,10 @@ public class MapComponentRenderingTests
       .AddSingleton(location.Object)
       .AddSingleton(userSettings.Object)
       .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+        .AddSingleton(_ => new MapWeatherCoordinator(
+          Mock.Of<IWeatherPlannerService>(),
+          Mock.Of<IBrowserStorageService>(),
+          Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance))
       .AddSingleton<IComponentActivator>(activator)
       .AddCascadingValue(_ => new LanguageService(new HttpClient()))
       .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
@@ -817,6 +837,10 @@ public class MapComponentRenderingTests
       .AddSingleton(location.Object)
       .AddSingleton(userSettings.Object)
       .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+        .AddSingleton(_ => new MapWeatherCoordinator(
+          Mock.Of<IWeatherPlannerService>(),
+          Mock.Of<IBrowserStorageService>(),
+          Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance))
       .AddSingleton<IComponentActivator>(activator)
       .AddCascadingValue(_ => new LanguageService(new HttpClient()))
       .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
@@ -1080,6 +1104,10 @@ public class MapComponentRenderingTests
       .AddSingleton(new Mock<ILocationService>().Object)
       .AddSingleton(userSettings.Object)
       .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+        .AddSingleton(_ => new MapWeatherCoordinator(
+          Mock.Of<IWeatherPlannerService>(),
+          Mock.Of<IBrowserStorageService>(),
+          Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance))
       .AddSingleton<IComponentActivator>(activator)
       .AddCascadingValue(_ => new LanguageService(new HttpClient()))
       .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
@@ -1178,6 +1206,10 @@ public class MapComponentRenderingTests
       .AddSingleton(new Mock<ILocationService>().Object)
       .AddSingleton(userSettings.Object)
       .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+        .AddSingleton(_ => new MapWeatherCoordinator(
+          Mock.Of<IWeatherPlannerService>(),
+          Mock.Of<IBrowserStorageService>(),
+          Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance))
       .AddSingleton<IComponentActivator>(activator)
       .AddCascadingValue(_ => new LanguageService(new HttpClient()))
       .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
@@ -1274,6 +1306,10 @@ public class MapComponentRenderingTests
       .AddSingleton(new Mock<ILocationService>().Object)
       .AddSingleton(userSettings.Object)
       .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+        .AddSingleton(_ => new MapWeatherCoordinator(
+          Mock.Of<IWeatherPlannerService>(),
+          Mock.Of<IBrowserStorageService>(),
+          Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance))
       .AddSingleton<IComponentActivator>(activator)
       .AddCascadingValue(_ => new LanguageService(new HttpClient()))
       .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))
@@ -1374,6 +1410,10 @@ public class MapComponentRenderingTests
       .AddSingleton(new Mock<ILocationService>().Object)
       .AddSingleton(userSettings.Object)
       .AddSingleton(new Mock<IPlaceResolutionService>().Object)
+        .AddSingleton(_ => new MapWeatherCoordinator(
+          Mock.Of<IWeatherPlannerService>(),
+          Mock.Of<IBrowserStorageService>(),
+          Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance))
       .AddSingleton<IComponentActivator>(activator)
       .AddCascadingValue(_ => new LanguageService(new HttpClient()))
       .AddCascadingValue(_ => new ThemeService(js.Object, userSettings.Object))

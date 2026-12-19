@@ -21,6 +21,7 @@ import {
 import {
   getEndpointFlagConfig,
   createEndpointFlagElement,
+  applyEndpointWeatherBadge,
   createCalloutPillElement,
 } from "./google-maps-dom.js";
 
@@ -54,6 +55,12 @@ const selectedPlaceLocations = Object.create(null);
 const advancedMarkerEventHandlers = new WeakMap();
 let displayTimeZone = null;
 let pendingUserPosition = null;
+const VIEWPORT_WEATHER_DEBOUNCE_MS = 800;
+let viewportWeatherReportingEnabled = false;
+let viewportIdleListener = null;
+let viewportIdleTimerId = null;
+let routeEndpointMarkerEntries = [];
+let routeEndpointWeatherState = { startBadge: null, endBadge: null };
 
 function notifyMapAuthError() {
   if (!activeDotNetHelper) return;
@@ -970,6 +977,77 @@ function bindMapClickListener(targetMap) {
   });
 }
 
+function clearViewportIdleTimer() {
+  if (viewportIdleTimerId !== null) {
+    clearTimeout(viewportIdleTimerId);
+    viewportIdleTimerId = null;
+  }
+}
+
+function emitCurrentMapViewport() {
+  if (!viewportWeatherReportingEnabled || !map || !activeDotNetHelper) return;
+  const center = toLatLngLiteral(map.getCenter?.());
+  if (!center) return;
+
+  const bounds = map.getBounds?.();
+  const sw = toLatLngLiteral(bounds?.getSouthWest?.()) || center;
+  const ne = toLatLngLiteral(bounds?.getNorthEast?.()) || center;
+  const rawZoom = typeof map.getZoom === "function" ? map.getZoom() : lastMapZoom;
+  const zoom = Number.isFinite(rawZoom) ? Math.round(rawZoom) : lastMapZoom;
+
+  activeDotNetHelper
+    .invokeMethodAsync(
+      "OnMapViewportIdle",
+      center.lat,
+      center.lng,
+      sw.lat,
+      sw.lng,
+      ne.lat,
+      ne.lng,
+      zoom,
+    )
+    ?.catch(() => {});
+}
+
+function detachViewportIdleListener() {
+  clearViewportIdleTimer();
+  if (viewportIdleListener) {
+    try {
+      if (typeof viewportIdleListener.remove === "function") {
+        viewportIdleListener.remove();
+      } else {
+        window.google?.maps?.event?.removeListener?.(viewportIdleListener);
+      }
+    } catch (_) {}
+    viewportIdleListener = null;
+  }
+}
+
+function bindViewportIdleListener(targetMap) {
+  detachViewportIdleListener();
+  if (!viewportWeatherReportingEnabled || !targetMap) return;
+  viewportIdleListener = targetMap.addListener("idle", () => {
+    if (!viewportWeatherReportingEnabled) return;
+    clearViewportIdleTimer();
+    viewportIdleTimerId = setTimeout(() => {
+      viewportIdleTimerId = null;
+      emitCurrentMapViewport();
+    }, VIEWPORT_WEATHER_DEBOUNCE_MS);
+  });
+}
+
+export function setViewportWeatherReporting(enabled) {
+  viewportWeatherReportingEnabled = Boolean(enabled);
+  if (!viewportWeatherReportingEnabled) {
+    detachViewportIdleListener();
+    return;
+  }
+  if (map) {
+    bindViewportIdleListener(map);
+    emitCurrentMapViewport();
+  }
+}
+
 function setMarkerMap(marker, targetMap) {
   if (!marker) return;
   try {
@@ -1057,6 +1135,10 @@ export async function initGoogleMaps(
   infoWindow = new InfoWindow({ disableAutoPan: true, headerDisabled: true });
 
   bindMapClickListener(map);
+  if (viewportWeatherReportingEnabled) {
+    bindViewportIdleListener(map);
+    emitCurrentMapViewport();
+  }
 
   const pin = document.createElement("div");
   pin.textContent = "🚶";
@@ -1231,6 +1313,7 @@ export async function setMapTheme(theme) {
     }),
   );
   bindMapClickListener(map);
+  bindViewportIdleListener(map);
 
   // TransitLayer caches its initial tile style (TransitFocused vs TransitFocusedDark); recreate it for the new map.
   if (hadTransitLayer && TransitLayer) {
@@ -1610,6 +1693,7 @@ function clearRenderedRouteOverlays() {
   syncRouteArrowAnimationTimer();
   routeMarkers.forEach(removeAdvancedMarker);
   routeMarkers = [];
+  routeEndpointMarkerEntries = [];
   routeCalloutMarkers.forEach((entry) => removeAdvancedMarker(entry.marker));
   routeCalloutMarkers = [];
   routeOptionsMap.clear();
@@ -1627,6 +1711,7 @@ export function clearRoute() {
   activeRouteDotNetRef = null;
   currentActiveRouteId = -1;
   isRouteSelectionAnimated = false;
+  routeEndpointWeatherState = { startBadge: null, endBadge: null };
 }
 
 function formatRouteTime(value) {
@@ -1696,6 +1781,54 @@ function createEndpointFlagMarker(
   );
 }
 
+function combineRoundTripWeatherBadge(startBadge, endBadge) {
+  if (!startBadge) return endBadge;
+  if (!endBadge) return startBadge;
+  const startPart = [startBadge.iconText, startBadge.tempText]
+    .filter(Boolean)
+    .join(" ");
+  const endPart = [endBadge.iconText, endBadge.tempText]
+    .filter(Boolean)
+    .join(" ");
+  const ariaLabel = [startBadge.ariaLabel, endBadge.ariaLabel]
+    .filter(Boolean)
+    .join("; ");
+  return {
+    iconText: "",
+    tempText: `${startPart} → ${endPart}`,
+    rainText: null,
+    ariaLabel,
+  };
+}
+
+function syncRouteEndpointWeatherBadges() {
+  for (const entry of routeEndpointMarkerEntries) {
+    const content = entry.marker?.content;
+    if (!content) continue;
+    if (entry.kind === "start") {
+      applyEndpointWeatherBadge(content, routeEndpointWeatherState.startBadge);
+    } else if (entry.kind === "end") {
+      applyEndpointWeatherBadge(content, routeEndpointWeatherState.endBadge);
+    } else if (entry.kind === "both") {
+      applyEndpointWeatherBadge(
+        content,
+        combineRoundTripWeatherBadge(
+          routeEndpointWeatherState.startBadge,
+          routeEndpointWeatherState.endBadge,
+        ),
+      );
+    }
+  }
+}
+
+export function setRouteEndpointWeather(startBadge, endBadge) {
+  routeEndpointWeatherState = {
+    startBadge: startBadge || null,
+    endBadge: endBadge || null,
+  };
+  syncRouteEndpointWeatherBadges();
+}
+
 async function createRouteEndpointMarkers(startPos, endPos) {
   const start = toLatLngLiteral(startPos);
   const end = toLatLngLiteral(endPos);
@@ -1710,7 +1843,11 @@ async function createRouteEndpointMarkers(startPos, endPos) {
       position: start,
       kind: "both",
     });
-    if (marker) routeMarkers.push(marker);
+    if (marker) {
+      routeMarkers.push(marker);
+      routeEndpointMarkerEntries.push({ kind: "both", marker });
+    }
+    syncRouteEndpointWeatherBadges();
     return;
   }
 
@@ -1722,8 +1859,15 @@ async function createRouteEndpointMarkers(startPos, endPos) {
     position: end,
     kind: "end",
   });
-  if (startMarker) routeMarkers.push(startMarker);
-  if (endMarker) routeMarkers.push(endMarker);
+  if (startMarker) {
+    routeMarkers.push(startMarker);
+    routeEndpointMarkerEntries.push({ kind: "start", marker: startMarker });
+  }
+  if (endMarker) {
+    routeMarkers.push(endMarker);
+    routeEndpointMarkerEntries.push({ kind: "end", marker: endMarker });
+  }
+  syncRouteEndpointWeatherBadges();
 }
 
 async function addRouteCalloutMarker(
@@ -2015,7 +2159,24 @@ async function showRoute(origin, destination, travelMode = "TRANSIT") {
     routesTravelMode,
     true,
   );
-  return true;
+  const { startPos, endPos } = getRouteEndpoints(
+    routes[0],
+    originLoc,
+    destinationLoc,
+  );
+  const resolvedStart = toLatLngLiteral(startPos) || toLatLngLiteral(originLoc);
+  const resolvedEnd = toLatLngLiteral(endPos) || toLatLngLiteral(destinationLoc);
+  const durationSeconds = routes[0].durationMillis
+    ? Math.round(routes[0].durationMillis / 1000)
+    : 0;
+  return {
+    found: true,
+    originLat: resolvedStart?.lat ?? null,
+    originLng: resolvedStart?.lng ?? null,
+    destinationLat: resolvedEnd?.lat ?? null,
+    destinationLng: resolvedEnd?.lng ?? null,
+    durationSeconds,
+  };
 }
 
 async function resolveEndpoint(elementId, placeName) {
@@ -2039,7 +2200,7 @@ async function resolveRouteEndpoints(originName, destinationName) {
   return { originLoc, destinationLoc };
 }
 
-export async function showRouteByName(
+export async function showRouteWithEndpointsByName(
   originName,
   destinationName,
   travelMode = "TRANSIT",
@@ -2050,11 +2211,35 @@ export async function showRouteByName(
       originName,
       destinationName,
     );
-    return await showRoute(originLoc, destinationLoc, travelMode);
+    const result = await showRoute(originLoc, destinationLoc, travelMode);
+    if (!result) {
+      return {
+        found: false,
+        originLat: null,
+        originLng: null,
+        destinationLat: null,
+        destinationLng: null,
+        durationSeconds: 0,
+      };
+    }
+    return result;
   } catch (err) {
-    console.error("showRouteByName failed:", err);
+    console.error("showRouteWithEndpointsByName failed:", err);
     throw err;
   }
+}
+
+export async function showRouteByName(
+  originName,
+  destinationName,
+  travelMode = "TRANSIT",
+) {
+  const outcome = await showRouteWithEndpointsByName(
+    originName,
+    destinationName,
+    travelMode,
+  );
+  return Boolean(outcome?.found);
 }
 
 function extractRouteMetadata(route, fallbackDepartureDate) {
@@ -2202,6 +2387,8 @@ function extractRouteMetadata(route, fallbackDepartureDate) {
     localizedDistance: route.localizedValues?.distance || "",
     departureTimeText: formatRouteTime(departureDate),
     arrivalTimeText: formatRouteTime(arrivalDate),
+    departureTimeIso: departureDate ? departureDate.toISOString() : "",
+    arrivalTimeIso: arrivalDate ? arrivalDate.toISOString() : "",
     headwayMinutes: firstTransit?.headwayMinutes ?? null,
     transitSteps,
     segments: segments.map(
@@ -2269,9 +2456,20 @@ export async function getTransitRoutes(
       }
 
       const meta = extractRouteMetadata(r, fallbackDeparture);
+      const { startPos, endPos } = getRouteEndpoints(
+        r,
+        originLoc,
+        destinationLoc,
+      );
+      const resolvedStart = toLatLngLiteral(startPos) || originLoc;
+      const resolvedEnd = toLatLngLiteral(endPos) || destinationLoc;
       const summary = {
         routeId: index,
         encodedPolyline,
+        originLat: resolvedStart?.lat ?? null,
+        originLng: resolvedStart?.lng ?? null,
+        destinationLat: resolvedEnd?.lat ?? null,
+        destinationLng: resolvedEnd?.lng ?? null,
         ...meta,
       };
       cachedTransitRoutes.set(index, { route: r, summary });
@@ -3482,6 +3680,8 @@ export function cleanupMap() {
   mapThemeSeq++;
   mapElementId = null;
   lastMapCenter = null;
+  viewportWeatherReportingEnabled = false;
+  detachViewportIdleListener();
   clearStaticRoute();
   clearRoute();
   activeDotNetHelper = null;

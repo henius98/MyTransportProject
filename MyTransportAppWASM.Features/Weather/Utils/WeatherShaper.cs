@@ -165,6 +165,146 @@ namespace MyTransportAppWASM.Features.Weather.Utils
         : fallback ?? Array.Empty<WeatherTimeSlice>();
     }
 
+    internal static IReadOnlyList<SingaporeNeaAreaForecast> ShapeSingaporeNeaAreas(JsonElement root, string label)
+    {
+      if (root.ValueKind != JsonValueKind.Object)
+      {
+        return Array.Empty<SingaporeNeaAreaForecast>();
+      }
+
+      var container = root.TryGetProperty("data", out var dataNode) && dataNode.ValueKind == JsonValueKind.Object
+        ? dataNode
+        : root;
+
+      if (!container.TryGetProperty("area_metadata", out var metadataNode) || metadataNode.ValueKind != JsonValueKind.Array ||
+          !container.TryGetProperty("items", out var itemsNode) || itemsNode.ValueKind != JsonValueKind.Array ||
+          itemsNode.GetArrayLength() == 0)
+      {
+        return Array.Empty<SingaporeNeaAreaForecast>();
+      }
+
+      var firstItem = itemsNode[0];
+      if (firstItem.ValueKind != JsonValueKind.Object ||
+          !firstItem.TryGetProperty("forecasts", out var forecastsNode) || forecastsNode.ValueKind != JsonValueKind.Array)
+      {
+        return Array.Empty<SingaporeNeaAreaForecast>();
+      }
+
+      var forecastByArea = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+      foreach (var item in forecastsNode.EnumerateArray())
+      {
+        if (item.ValueKind != JsonValueKind.Object) continue;
+        if (item.TryGetProperty("area", out var areaProp) && areaProp.ValueKind == JsonValueKind.String &&
+            item.TryGetProperty("forecast", out var forecastProp) && forecastProp.ValueKind == JsonValueKind.String)
+        {
+          var areaName = areaProp.GetString();
+          var forecastText = forecastProp.GetString();
+          if (!string.IsNullOrWhiteSpace(areaName) && !string.IsNullOrWhiteSpace(forecastText))
+          {
+            forecastByArea[areaName.Trim()] = forecastText.Trim();
+          }
+        }
+      }
+
+      if (forecastByArea.Count == 0)
+      {
+        return Array.Empty<SingaporeNeaAreaForecast>();
+      }
+
+      DateTimeOffset sliceTime = DateTimeOffset.UtcNow;
+      if (firstItem.TryGetProperty("valid_period", out var validPeriod) && validPeriod.ValueKind == JsonValueKind.Object &&
+          validPeriod.TryGetProperty("start", out var startProp) && TryGetDate(startProp, out var validStart))
+      {
+        sliceTime = validStart;
+      }
+      else if (firstItem.TryGetProperty("update_timestamp", out var updateProp) && TryGetDate(updateProp, out var updatedAt))
+      {
+        sliceTime = updatedAt;
+      }
+      else if (firstItem.TryGetProperty("timestamp", out var tsProp) && TryGetDate(tsProp, out var ts))
+      {
+        sliceTime = ts;
+      }
+
+      var areas = new List<SingaporeNeaAreaForecast>(metadataNode.GetArrayLength());
+      foreach (var meta in metadataNode.EnumerateArray())
+      {
+        if (meta.ValueKind != JsonValueKind.Object) continue;
+        if (!meta.TryGetProperty("name", out var nameProp) || nameProp.ValueKind != JsonValueKind.String) continue;
+        var name = nameProp.GetString()?.Trim();
+        if (string.IsNullOrWhiteSpace(name) || !forecastByArea.TryGetValue(name, out var summary)) continue;
+
+        if (!meta.TryGetProperty("label_location", out var locNode) || locNode.ValueKind != JsonValueKind.Object) continue;
+        if (!locNode.TryGetProperty("latitude", out var latProp) || !latProp.TryGetDouble(out var lat)) continue;
+        if (!locNode.TryGetProperty("longitude", out var lngProp) || !lngProp.TryGetDouble(out var lng)) continue;
+
+        var slice = new WeatherTimeSlice
+        {
+          Label = name,
+          Time = sliceTime,
+          Summary = summary,
+          Icon = GetIconForSummaryString(summary, sliceTime),
+          AreaLatitude = lat,
+          AreaLongitude = lng
+        };
+        areas.Add(new SingaporeNeaAreaForecast(name, lat, lng, slice));
+      }
+
+      return areas;
+    }
+
+    internal static IReadOnlyList<WeatherTimeSlice> SelectNearestAreaSlice(
+      IReadOnlyList<WeatherTimeSlice> slices,
+      double latitude,
+      double longitude)
+    {
+      WeatherTimeSlice? nearest = null;
+      double bestDistance = double.MaxValue;
+      for (int i = 0; i < slices.Count; i++)
+      {
+        var candidate = slices[i];
+        if (!candidate.AreaLatitude.HasValue || !candidate.AreaLongitude.HasValue) continue;
+        double dist = GeoMath.DistanceKilometers(latitude, longitude, candidate.AreaLatitude.Value, candidate.AreaLongitude.Value);
+        if (dist < bestDistance)
+        {
+          bestDistance = dist;
+          nearest = candidate;
+        }
+      }
+
+      return nearest is not null ? [nearest] : slices;
+    }
+
+    internal static IReadOnlyList<WeatherTimeSlice> ShapeSingaporeNeaAreaSlices(JsonElement root, string label)
+    {
+      var areas = ShapeSingaporeNeaAreas(root, label);
+      if (areas.Count == 0)
+      {
+        return Array.Empty<WeatherTimeSlice>();
+      }
+
+      var slices = new WeatherTimeSlice[areas.Count];
+      for (int i = 0; i < areas.Count; i++)
+      {
+        slices[i] = areas[i].Slice;
+      }
+
+      return slices;
+    }
+
+    internal static IReadOnlyList<WeatherTimeSlice> SelectNearestSingaporeNeaSlice(
+      JsonElement root,
+      double latitude,
+      double longitude,
+      IReadOnlyList<WeatherTimeSlice>? fallback,
+      string label)
+    {
+      var slices = ShapeSingaporeNeaAreaSlices(root, label);
+      return slices.Count == 0
+        ? ExtractSingleSlice(root, fallback, label)
+        : SelectNearestAreaSlice(slices, latitude, longitude);
+    }
+
     private static bool AppendSingleSlices(JsonElement root, List<WeatherTimeSlice> destination, string label)
     {
       var fields = new WeatherFields();

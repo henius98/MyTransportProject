@@ -220,5 +220,16 @@
   "Thunderstorm": "Ribut petir",
   "Thunderstorm with slight hail": "Ribut petir dengan hujan batu ringan",
   "Thunderstorm with heavy hail": "Ribut petir dengan hujan batu lebat",
-  "Retry": "Cuba lagi"
+  "Retry": "Cuba lagi",
+  "MapWeatherToggleLabel": "Lapisan cuaca",
+  "MapWeatherMenuHeading": "Paparan cuaca peta",
+  "MapWeatherCenterView": "Cuaca pusat peta",
+  "MapWeatherRouteView": "Cuaca titik laluan",
+  "MapWeatherChipToggleLabel": "Tukar butiran cuaca peta",
+  "MapWeatherUnavailable": "Cuaca tidak tersedia",
+  "MapWeatherCachedLabel": "Dicache",
+  "MapWeatherAgeFormat": "{0} lalu",
+  "MapWeatherDepartShort": "Berlepas",
+  "MapWeatherArriveShort": "Tiba",
+  "OpenInWeatherPlanner": "Buka dalam Perancang Cuaca"
 }

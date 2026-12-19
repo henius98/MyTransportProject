@@ -120,6 +120,10 @@ firstTransit.DepartureStopName)
                   }
                   </div>
                 }
+              @if (isActive && ActiveRouteWeather is { HasAny: true })
+              {
+                <RouteWeatherLine Summary="ActiveRouteWeather" />
+              }
               </div>
             </button>
 
@@ -224,6 +228,9 @@ firstTransit.DepartureStopName)
 
   [Parameter]
   public EventCallback<EnrichedRoute> OnToggleFavorite { get; set; }
+
+  [Parameter]
+  public RouteWeatherSummary? ActiveRouteWeather { get; set; }
 
   private void ToggleDetails(int routeId)
   {

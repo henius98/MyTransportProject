@@ -6,6 +6,11 @@
 <div id="map-container" class="@MapContainerClass">
     <div id="map"></div>
 
+    <MapWeatherHud Preferences="MapWeather.Preferences"
+                   CenterSnapshot="MapWeather.CenterSnapshot"
+                   IsUnavailable="MapWeather.IsAnyActiveViewUnavailable"
+                   OnPreferencesChanged="OnMapWeatherPreferencesChangedAsync" />
+
     <div class="@MapOverlayClass glass-panel">
         <h1 class="m-0">
             <button type="button" class="overlay-header"
@@ -215,8 +220,16 @@
                     </div>
                 }
 
+                @if (!string.Equals(mode, "TRANSIT", StringComparison.Ordinal) && _lastNonTransitRouteOutcome is { Found: true } && MapWeather.ActiveRouteWeather is { HasAny: true })
+                {
+                    <div role="status" aria-live="polite">
+                        <RouteWeatherLine Summary="MapWeather.ActiveRouteWeather" CssClass="tracker-status route-weather-banner mt-2" />
+                    </div>
+                }
+
                 <LiveRouteOptionsList RouteOptions="Session.RouteOptions"
                                       ActiveRouteId="Session.ActiveRouteId"
+                                      ActiveRouteWeather="MapWeather.ActiveRouteWeather"
                                       IsFavoriteRoute="IsRouteFavorited"
                                       OnSelectRoute="SelectRoute"
                                       OnToggleFavorite="ToggleFavoriteRouteAsync" />

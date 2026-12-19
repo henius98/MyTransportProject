@@ -27,6 +27,7 @@ internal static class FeatureServices
   private static readonly HashSet<Type> TransientComponentServices =
   [
     typeof(TransitMapSession),
+    typeof(MapWeatherCoordinator),
     typeof(GoogleCalendarWorkflowService)
   ];
 

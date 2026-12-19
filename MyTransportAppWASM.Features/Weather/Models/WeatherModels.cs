@@ -49,7 +49,15 @@ namespace MyTransportAppWASM.Features.Weather.Models
     public string? Summary { get; init; }
     public string? Icon { get; init; }
     public bool IsPlaceholder { get; init; }
+    internal double? AreaLatitude { get; init; }
+    internal double? AreaLongitude { get; init; }
   }
+
+  public record SingaporeNeaAreaForecast(
+    string AreaName,
+    double Latitude,
+    double Longitude,
+    WeatherTimeSlice Slice);
 
   public record WeatherProviderResult
   {

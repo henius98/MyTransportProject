@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using MyTransportAppWASM.Features.Fortune.Models;
+using MyTransportAppWASM.Features.Transit.Models;
 
 namespace MyTransportAppWASM.Core.Models
 {
@@ -13,6 +14,7 @@ namespace MyTransportAppWASM.Core.Models
   [JsonSerializable(typeof(CreateProfileRequest))]
   [JsonSerializable(typeof(DateFortuneRequest))]
   [JsonSerializable(typeof(CachedDateFortune))]
+  [JsonSerializable(typeof(MapWeatherViewPreferences))]
   internal partial class FeaturesJsonSerializerContext : JsonSerializerContext
   {
   }

@@ -78,6 +78,97 @@ public class WeatherPlannerServiceTests
     Assert.False(refreshed.IsCached);
   }
 
+  [Fact]
+  public async Task GetNextHoursForecastAsync_SharesSingleOpenMeteoRequestWithGetPlanAsync()
+  {
+    var options = new WeatherOptions
+    {
+      OpenMeteo = new()
+      {
+        Enabled = true,
+        Name = "Open-Meteo",
+        Source = "open-meteo.com",
+        BaseUrl = "https://weather.example.test/open-meteo",
+        Endpoints = new()
+        {
+          ["Realtime"] = "?latitude={lat}&longitude={lon}&forecast_hours={forecast_hours}"
+        }
+      }
+    };
+    const string fourHourJson = """
+      {
+        "hourly": {
+          "time": ["2026-12-14T10:00:00+08:00", "2026-12-14T11:00:00+08:00", "2026-12-14T12:00:00+08:00", "2026-12-14T13:00:00+08:00"],
+          "temperature_2m": [30, 31, 32, 29],
+          "precipitation_probability": [10, 20, 60, 80],
+          "weather_code": [1, 2, 61, 95]
+        }
+      }
+      """;
+    var handler = new CountingHandler(HttpStatusCode.OK, fourHourJson);
+    using var client = new HttpClient(handler);
+    var service = CreateService(client, options);
+    var query = KlQuery();
+
+    var plan = await service.GetPlanAsync(query);
+    var nextHours = await service.GetNextHoursForecastAsync(query, hours: 4);
+
+    Assert.Equal(1, handler.RequestCount);
+    Assert.Single(plan.GetRealtime("Open-Meteo")!.Periods);
+    Assert.Equal(4, nextHours.Periods.Count);
+    Assert.True(nextHours.IsCached);
+  }
+
+  [Fact]
+  public async Task GetPlanAsync_SingaporeNea_SharesOneHttpFetchAcrossAreas()
+  {
+    var options = new WeatherOptions
+    {
+      SingaporeNEA = new()
+      {
+        Enabled = true,
+        Name = "Singapore NEA",
+        Source = "data.gov.sg",
+        BaseUrl = "https://weather.example.test/singapore",
+        Endpoints = new()
+        {
+          ["Realtime"] = "/two-hr-forecast"
+        }
+      }
+    };
+    const string neaJson = """
+      {
+        "data": {
+          "area_metadata": [
+            { "name": "Jurong West", "label_location": { "latitude": 1.3404, "longitude": 103.7090 } },
+            { "name": "Changi", "label_location": { "latitude": 1.3570, "longitude": 103.9870 } }
+          ],
+          "items": [
+            {
+              "valid_period": { "start": "2026-12-14T10:00:00+08:00", "end": "2026-12-14T12:00:00+08:00" },
+              "forecasts": [
+                { "area": "Jurong West", "forecast": "Thundery Showers" },
+                { "area": "Changi", "forecast": "Fair (Day)" }
+              ]
+            }
+          ]
+        }
+      }
+      """;
+    var handler = new CountingHandler(HttpStatusCode.OK, neaJson);
+    using var client = new HttpClient(handler);
+    var service = CreateService(client, options);
+
+    var jurong = (await service.GetPlanAsync(new WeatherQuery { Latitude = 1.34, Longitude = 103.71 })).GetRealtime("Singapore NEA")!;
+    var changi = (await service.GetPlanAsync(new WeatherQuery { Latitude = 1.36, Longitude = 103.99 })).GetRealtime("Singapore NEA")!;
+
+    Assert.Equal(1, handler.RequestCount);
+    Assert.Equal("Jurong West", Assert.Single(jurong.Periods).Label);
+    Assert.Equal("Thundery Showers", jurong.Periods[0].Summary);
+    Assert.Equal("Changi", Assert.Single(changi.Periods).Label);
+    Assert.Equal("Fair (Day)", changi.Periods[0].Summary);
+  }
+
   [Theory]
   [InlineData(false, "?current_weather=true", "LIVE")]
   [InlineData(false, "", "LIVE")]

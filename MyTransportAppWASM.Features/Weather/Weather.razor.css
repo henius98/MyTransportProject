@@ -44,7 +44,32 @@
 .chip--location {
   border-radius: var(--radius-panel);
   max-width: 100%;
+  min-width: 0;
   line-height: 1.35;
+  text-align: start;
+  cursor: pointer;
+}
+
+.chip--location:focus-visible {
+  outline: 2.5px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.chip--location__text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chip--location.is-expanded {
+  align-items: flex-start;
+}
+
+.chip--location.is-expanded .chip--location__text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .weather-help-btn {
@@ -62,19 +87,36 @@
   padding: 0;
   border: none;
   background: transparent;
-  max-width: 90vw;
+  max-width: min(92vw, 520px);
+  max-height: 90dvh;
+  overflow-y: auto;
   outline: none;
+}
+
+.weather-help-dialog:modal {
+  overscroll-behavior: contain;
 }
 
 .weather-help-dialog::backdrop {
   background: var(--backdrop-overlay);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .weather-sidebar-sticky {
-  top: 1rem;
-  z-index: 10;
-  max-height: calc(100vh - 4rem);
-  overflow-y: auto;
+  position: static !important;
+  max-height: none;
+  overflow: visible;
+}
+
+@media (min-width: 992px) {
+  .weather-sidebar-sticky {
+    position: sticky !important;
+    top: 1rem;
+    z-index: 10;
+    max-height: calc(100dvh - 4rem);
+    overflow-y: auto;
+  }
 }
 
 .weather-alert {
@@ -183,6 +225,13 @@
   text-align: center;
   padding: 3.5rem 2rem;
   min-height: 360px;
+}
+
+@media (max-width: 575.98px) {
+  .weather-empty-state {
+    padding: 2rem 1.25rem;
+    min-height: 260px;
+  }
 }
 
 .weather-empty-state__icon {

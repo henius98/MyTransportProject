@@ -11,6 +11,13 @@ internal interface IWeatherProviderAdapter
   bool IsEligible(WeatherQuery query);
   Uri BuildEndpoint(WeatherQuery query, bool isOutlook);
   IReadOnlyList<WeatherTimeSlice> ParseSlices(JsonDocument document, IReadOnlyList<WeatherTimeSlice> fallback, string label);
+  IReadOnlyList<WeatherTimeSlice> SelectRealtimeSlices(IReadOnlyList<WeatherTimeSlice> periods, WeatherQuery query)
+  {
+    if (periods.Count <= 1) return periods;
+    var now = MalaysiaTime.Now;
+    var closest = periods.MinBy(p => Math.Abs((p.Time - now).Ticks));
+    return closest is not null ? [closest] : periods;
+  }
 }
 
 internal static class WeatherProviderTemplates
@@ -97,6 +104,21 @@ internal sealed class OpenMeteoWeatherAdapter(KeyedWeatherProviderOptions option
   public IReadOnlyList<WeatherTimeSlice> ParseSlices(JsonDocument document, IReadOnlyList<WeatherTimeSlice> fallback, string label) =>
     WeatherShaper.ShapeParallelArrays(document.RootElement, label) ?? fallback;
 
+  public bool TryBuildNextHoursEndpoint(WeatherQuery query, int forecastHours, out Uri? uri)
+  {
+    if (!options.Endpoints.TryGetValue("Realtime", out var realtimePath))
+    {
+      uri = null;
+      return false;
+    }
+
+    var clampedHours = Math.Clamp(forecastHours, 1, 24);
+    var template = (options.BaseUrl + realtimePath)
+      .Replace("{forecast_hours}", clampedHours.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+    uri = BuildOpenMeteoUri(template, query);
+    return true;
+  }
+
   public bool TryBuildHourlyEndpoint(WeatherQuery query, DateTime date, out Uri? uri)
   {
     if (!options.Endpoints.TryGetValue("Hourly", out var hourlyPath))
@@ -118,7 +140,8 @@ internal sealed class OpenMeteoWeatherAdapter(KeyedWeatherProviderOptions option
 
     if (formatted.Contains("{forecast_hours}", StringComparison.OrdinalIgnoreCase))
     {
-      formatted = formatted.Replace("{forecast_hours}", "1", StringComparison.OrdinalIgnoreCase);
+      // Default to 4 hours so GetPlanAsync and GetNextHoursForecastAsync share one HTTP call and cache entry.
+      formatted = formatted.Replace("{forecast_hours}", "4", StringComparison.OrdinalIgnoreCase);
     }
 
     if (formatted.Contains("{forecast_days}", StringComparison.OrdinalIgnoreCase))
@@ -154,8 +177,22 @@ internal sealed class SingaporeNeaWeatherAdapter(KeyedWeatherProviderOptions opt
     return new Uri(formatted, UriKind.Absolute);
   }
 
-  public IReadOnlyList<WeatherTimeSlice> ParseSlices(JsonDocument document, IReadOnlyList<WeatherTimeSlice> fallback, string label) =>
-    WeatherShaper.ExtractSingleSlice(document.RootElement, fallback, label);
+  public IReadOnlyList<WeatherTimeSlice> ParseSlices(JsonDocument document, IReadOnlyList<WeatherTimeSlice> fallback, string label)
+  {
+    if (string.Equals(label, "Realtime", StringComparison.OrdinalIgnoreCase))
+    {
+      var slices = WeatherShaper.ShapeSingaporeNeaAreaSlices(document.RootElement, label);
+      if (slices.Count > 0)
+      {
+        return slices;
+      }
+    }
+
+    return WeatherShaper.ExtractSingleSlice(document.RootElement, fallback, label);
+  }
+
+  public IReadOnlyList<WeatherTimeSlice> SelectRealtimeSlices(IReadOnlyList<WeatherTimeSlice> periods, WeatherQuery query) =>
+    WeatherShaper.SelectNearestAreaSlice(periods, query.Latitude, query.Longitude);
 
   public static bool IsNearSingapore(double lat, double lon) =>
     lat >= 1.15 && lat <= 1.50 && lon >= 103.55 && lon <= 104.15;

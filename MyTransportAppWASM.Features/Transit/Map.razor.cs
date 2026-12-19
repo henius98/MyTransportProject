@@ -15,6 +15,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   [Inject] private ILogger<Map> Logger { get; set; } = default!;
 
   private TransitMapSession Session => GetFeatureService<TransitMapSession>();
+  private MapWeatherCoordinator MapWeather => GetFeatureService<MapWeatherCoordinator>();
   private IPlaceResolutionService PlaceResolution => GetFeatureService<IPlaceResolutionService>();
 
   private readonly TransitMapJsAdapter _mapAdapter = new();
@@ -501,6 +502,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       objRef = DotNetObjectReference.Create(this);
       // Start GPS/cache lookup concurrently with module loading so initial center is ready sooner
       var locationTask = LocationService.GetCurrentLocationAsync();
+      var weatherPrefsTask = MapWeather.LoadPreferencesAsync();
       await _mapAdapter.LoadAsync(JS);
 
       if (_isDisposed)
@@ -514,6 +516,15 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       await InitializeMapOptimisticallyAsync(locationTask);
 
       if (_isDisposed) return;
+
+      await weatherPrefsTask;
+      if (!_isDisposed && MapWeather.Preferences.NeedsViewportUpdates && _mapAdapter.IsLoaded && !Session.MapAuthFailed)
+      {
+        await TryInvokeMapCleanupAsync(
+          () => _mapAdapter.SetViewportWeatherReportingAsync(true),
+          "Enable viewport weather reporting failed");
+        if (!_isDisposed) StateHasChanged();
+      }
 
       // Start periodic bus refresh using PeriodicTimer (WASM-friendly, no SynchronizationContext issues)
       _pollingTask = RunBusPollingLoopAsync(_cts.Token);
@@ -766,6 +777,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     var requestOrigin = origin.Trim();
     var requestDestination = destination.Trim();
     var requestMode = mode;
+    ResetRouteWeatherState();
 
     try
     {
@@ -780,12 +792,25 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       {
         plannedOrigin = "";
         plannedDestination = "";
-        var routeFound = await _mapAdapter.ShowRouteByNameAsync(requestOrigin, requestDestination, requestMode);
+        var outcome = await _mapAdapter.ShowRouteWithEndpointsByNameAsync(requestOrigin, requestDestination, requestMode);
         if (_isDisposed || seq != _routeRequestSeq) return;
-        Session.ApplyNonTransitRouteResult(requestMode, routeFound);
+        _lastNonTransitRouteOutcome = outcome.Found ? outcome : null;
+        Session.ApplyNonTransitRouteResult(requestMode, outcome.Found);
+        if (outcome.Found && MapWeather.Preferences.ShowRouteWeather)
+        {
+          await RefreshNonTransitRouteWeatherAsync(outcome);
+          if (_isDisposed || seq != _routeRequestSeq) return;
+        }
+        else
+        {
+          _routeWeatherSeq++;
+          MapWeather.ClearRouteWeather();
+        }
         StateHasChanged();
         return;
       }
+
+      _lastNonTransitRouteOutcome = null;
 
       TransitRouteRequestOptions? routeOptions = string.Equals(departureMode, "now", StringComparison.Ordinal)
         ? null
@@ -827,6 +852,11 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
           await SyncMarkersFromCacheAsync();
           if (_isDisposed || seq != _routeRequestSeq) return;
         }
+        if (MapWeather.Preferences.ShowRouteWeather)
+        {
+          await RefreshActiveTransitRouteWeatherAsync();
+          if (_isDisposed || seq != _routeRequestSeq) return;
+        }
       }
 
       StateHasChanged();
@@ -855,6 +885,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     {
       await _mapAdapter.SetActiveRouteAsync(Session.ActiveRouteId);
       await SyncMarkersFromCacheAsync();
+      if (MapWeather.Preferences.ShowRouteWeather)
+      {
+        await RefreshActiveTransitRouteWeatherAsync();
+      }
       if (!_isDisposed) StateHasChanged();
     }
     catch (Exception ex)
@@ -869,6 +903,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     if (!_mapAdapter.IsLoaded || _isDisposed) return;
 
     _routeRequestSeq++;
+    ResetRouteWeatherState();
     Session.ClearRoutes();
     plannedOrigin = "";
     plannedDestination = "";
@@ -887,6 +922,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     var wasFiltered = Session.HasActiveVehicleFilter;
     _staticOverlaySeq++;
     _routeRequestSeq++;
+    ResetRouteWeatherState();
     Session.ClearAllRoutes(announce: false);
     plannedOrigin = "";
     plannedDestination = "";
@@ -946,6 +982,11 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     if (TryGetCachedFeatureService<TransitMapSession>(out var session))
     {
       session.Dispose();
+    }
+
+    if (TryGetCachedFeatureService<MapWeatherCoordinator>(out var mapWeather))
+    {
+      mapWeather.Dispose();
     }
 
     if (_mapAdapter.IsLoaded)

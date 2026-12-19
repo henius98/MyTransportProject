@@ -1,6 +1,6 @@
 .location-picker-dialog {
-    width: min(90vw, 800px);
-    height: min(80vh, 600px);
+    width: min(92vw, 800px);
+    height: min(85dvh, 620px);
     max-width: none;
     max-height: none;
     padding: 0;
@@ -9,10 +9,17 @@
     background: var(--card-bg);
     color: var(--text-color);
     box-shadow: var(--shadow-container);
+    overflow: hidden;
+}
+
+.location-picker-dialog:modal {
+    overscroll-behavior: contain;
 }
 
 .location-picker-dialog::backdrop {
     background: var(--backdrop-overlay);
+    overflow: hidden;
+    overscroll-behavior: contain;
 }
 
 .location-picker-content {
@@ -163,4 +170,27 @@
     background: var(--accent-peach);
     color: #1E1E1C;
     border-color: var(--border-color);
+}
+
+@media (max-width: 575.98px) {
+    .location-picker-dialog {
+        width: calc(100vw - 1rem);
+        height: min(90dvh, 640px);
+    }
+
+    .location-picker-content {
+        padding: 0.75rem;
+    }
+
+    .location-picker-results {
+        grid-template-columns: 1fr;
+        max-height: min(12rem, 30dvh);
+    }
+}
+
+@media (pointer: coarse) {
+    .location-picker-zoom-controls button {
+        width: 2.75rem;
+        height: 2.75rem;
+    }
 }

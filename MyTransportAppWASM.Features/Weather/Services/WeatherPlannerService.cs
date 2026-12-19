@@ -128,6 +128,7 @@ namespace MyTransportAppWASM.Features.Weather.Services
 
         realtimeTasks.Add(FetchRealtimeSliceAsync(
           adapter,
+          resolvedQuery,
           adapter.BuildEndpoint(resolvedQuery, isOutlook: false),
           forceRefresh,
           cancellationToken));
@@ -202,7 +203,7 @@ namespace MyTransportAppWASM.Features.Weather.Services
       var endpoint = adapter.BuildEndpoint(query, isOutlook);
       return isOutlook
         ? await FetchOutlookSlicesAsync(adapter, endpoint, adapter.OutlookMaxDays, forceRefresh: true, cancellationToken)
-        : await FetchRealtimeSliceAsync(adapter, endpoint, forceRefresh: true, cancellationToken);
+        : await FetchRealtimeSliceAsync(adapter, query, endpoint, forceRefresh: true, cancellationToken);
     }
 
     public async Task<WeatherProviderResult> GetHourlyForecastAsync(
@@ -232,8 +233,36 @@ namespace MyTransportAppWASM.Features.Weather.Services
       return result with { Periods = periods };
     }
 
+    public async Task<WeatherProviderResult> GetNextHoursForecastAsync(
+      WeatherQuery query,
+      int hours = 4,
+      bool forceRefresh = false,
+      CancellationToken cancellationToken = default)
+    {
+      ArgumentNullException.ThrowIfNull(query);
+
+      if (!_openMeteo.TryBuildNextHoursEndpoint(query, hours, out var uri) || uri is null)
+      {
+        return BuildSample(
+          _openMeteo,
+          "Unavailable",
+          WeatherBadgeTone.Error,
+          Array.Empty<WeatherTimeSlice>());
+      }
+
+      var result = await FetchProviderDataAsync(_openMeteo, uri, "Realtime", forceRefresh, cancellationToken);
+      var periods = result.Periods
+        .Where(p => !p.IsPlaceholder)
+        .OrderBy(p => p.Time)
+        .Take(Math.Clamp(hours, 1, 24))
+        .ToList();
+
+      return result with { Periods = periods };
+    }
+
     private async Task<WeatherProviderResult> FetchRealtimeSliceAsync(
       IWeatherProviderAdapter adapter,
+      WeatherQuery query,
       Uri uri,
       bool forceRefresh,
       CancellationToken cancellationToken)
@@ -242,12 +271,7 @@ namespace MyTransportAppWASM.Features.Weather.Services
 
       if (result.Periods.Count > 1)
       {
-        var now = MalaysiaTime.Now;
-        var closest = result.Periods.MinBy(p => Math.Abs((p.Time - now).Ticks));
-        if (closest != null)
-        {
-          result = result with { Periods = [closest] };
-        }
+        result = result with { Periods = adapter.SelectRealtimeSlices(result.Periods, query) };
       }
 
       return result;

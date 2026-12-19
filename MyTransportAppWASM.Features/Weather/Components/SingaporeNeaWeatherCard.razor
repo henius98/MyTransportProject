@@ -7,18 +7,18 @@
   {
     @foreach (var slice in Result.Periods)
     {
-      <div @key="(slice.Time, slice.Label)" class="d-flex align-items-center justify-content-between panel-inset p-3 mb-2">
-        <div class="d-flex align-items-center">
-          <div class="me-3 fs-2">
+      <div @key="(slice.Time, slice.Label)" class="d-flex align-items-center justify-content-between gap-2 panel-inset p-3 mb-2">
+        <div class="d-flex align-items-center" style="min-width: 0;">
+          <div class="me-3 fs-2 flex-shrink-0">
             <i class="@slice.Icon"></i>
           </div>
-          <div>
+          <div style="min-width: 0;">
             <strong class="d-block mb-1" style="font-family: var(--font-display); font-size: 1.15rem; letter-spacing: -0.01em;">@(slice.Summary ?? "N/A")</strong>
             <div class="text-dim tabular-nums" style="font-family: var(--font-mono); font-size: 0.78rem;"><i class="bi bi-calendar-event me-1"></i>@MalaysiaTime.Convert(slice.Time).ToString("ddd, dd MMM HH:mm")</div>
           </div>
         </div>
 
-        <div class="text-end ps-3" style="border-left: var(--hairline-dashed);">
+        <div class="text-end ps-3 flex-shrink-0" style="border-left: var(--hairline-dashed);">
           @if (slice.TemperatureC.HasValue)
           {
             <div class="fs-2 fw-bold text-danger tabular-nums" style="font-family: var(--font-mono); letter-spacing: -0.03em; line-height: 1;">@($"{slice.TemperatureC:0.#}°")</div>

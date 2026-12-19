@@ -220,5 +220,16 @@
   "Thunderstorm": "雷暴",
   "Thunderstorm with slight hail": "雷暴伴有小冰雹",
   "Thunderstorm with heavy hail": "雷暴伴有大冰雹",
-  "Retry": "重试"
+  "Retry": "重试",
+  "MapWeatherToggleLabel": "天气图层",
+  "MapWeatherMenuHeading": "地图天气视图",
+  "MapWeatherCenterView": "地图中心天气",
+  "MapWeatherRouteView": "路线起终点天气",
+  "MapWeatherChipToggleLabel": "切换地图天气详情",
+  "MapWeatherUnavailable": "天气暂不可用",
+  "MapWeatherCachedLabel": "已缓存",
+  "MapWeatherAgeFormat": "{0}前",
+  "MapWeatherDepartShort": "出发",
+  "MapWeatherArriveShort": "到达",
+  "OpenInWeatherPlanner": "在天气规划中打开"
 }

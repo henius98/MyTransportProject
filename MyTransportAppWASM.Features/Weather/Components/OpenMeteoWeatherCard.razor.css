@@ -1,3 +1,7 @@
+.outlook-forecast-wrap {
+  container-type: inline-size;
+}
+
 .outlook-forecast-table th,
 .outlook-forecast-table td {
   padding-left: 0.35rem;
@@ -35,21 +39,44 @@
 .forecast-metrics {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-top: 0.5rem;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
 }
 
 .forecast-metric {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.15rem 0.55rem;
+  padding: 0.15rem 0.5rem;
   border: 1.5px solid var(--border-color);
   border-radius: var(--radius-pill);
   font-family: var(--font-mono);
   font-size: 0.7rem;
   font-variant-numeric: tabular-nums;
   line-height: 1.25;
+  white-space: nowrap;
+}
+
+@container (width < 460px) {
+  .outlook-forecast-table {
+    font-size: 0.78rem !important;
+  }
+
+  .outlook-forecast-table th,
+  .outlook-forecast-table td {
+    padding-left: 0.2rem;
+    padding-right: 0.2rem;
+  }
+
+  .outlook-forecast-table thead th .bi {
+    display: none;
+  }
+
+  .forecast-metric {
+    gap: 0.2rem;
+    padding: 0.1rem 0.4rem;
+    font-size: 0.65rem;
+  }
 }
 
 .forecast-metric-label {
@@ -82,6 +109,11 @@
   background: var(--card-bg);
   color: var(--text-color);
   box-shadow: var(--shadow-container);
+  overflow: hidden;
+}
+
+.hourly-forecast-dialog:modal {
+  overscroll-behavior: contain;
 }
 
 .hourly-forecast-dialog[open] {
@@ -91,20 +123,133 @@
 
 .hourly-forecast-dialog::backdrop {
   background: var(--backdrop-overlay);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.hourly-forecast-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+}
+
+.hourly-forecast-header {
+  flex-shrink: 0;
+  padding: 0.9rem 1rem 0.75rem;
+}
+
+.hourly-forecast-header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.hourly-forecast-heading-group {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hourly-forecast-title {
+  font-size: 1.05rem;
+  line-height: 1.25;
+}
+
+.hourly-forecast-date {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  margin-top: 0.15rem;
+}
+
+.hourly-forecast-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.45rem;
+  min-width: 0;
+}
+
+.hourly-forecast-location {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  text-align: start;
+  cursor: pointer;
+}
+
+.hourly-forecast-location:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.hourly-forecast-location-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hourly-forecast-location.is-expanded .hourly-forecast-location-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.hourly-forecast-meta {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.9rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.78rem;
 }
 
 .hourly-forecast-body {
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  padding: 0 1rem 1rem;
+}
+
+.hourly-forecast-table-wrap {
+  container-type: inline-size;
+  max-inline-size: 100%;
 }
 
 .hourly-forecast-table {
   font-family: var(--font-mono);
   font-size: 0.84rem;
   white-space: nowrap;
+  border-collapse: separate;
+  border-spacing: 0;
+  --label-rain: "Rain";
+  --label-precip: "Precip";
+  --label-wind: "Wind";
+}
+
+.hourly-forecast-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--card-bg);
 }
 
 .hourly-forecast-table thead th {
+  padding-top: 0.7rem;
+  background: var(--card-bg);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-size: 0.74rem;
@@ -113,4 +258,119 @@
 
 .hourly-forecast-table tbody tr {
   border-bottom: var(--hairline-dashed);
+}
+
+@media (max-width: 575.98px) {
+  .hourly-forecast-dialog {
+    width: calc(100vw - 1rem);
+    max-height: 92dvh;
+  }
+
+  .hourly-forecast-header {
+    padding: 0.75rem 0.85rem 0.65rem;
+  }
+
+  .hourly-forecast-meta {
+    padding: 0.45rem 0.85rem;
+  }
+
+  .hourly-forecast-body {
+    padding: 0 0.85rem 0.85rem;
+  }
+}
+
+@container (width < 520px) {
+  .hourly-forecast-table,
+  .hourly-forecast-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .hourly-forecast-table thead {
+    display: none;
+  }
+
+  .hourly-forecast-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(3.4rem, 1fr) repeat(5, minmax(0, 1fr));
+    row-gap: 0.35rem;
+    column-gap: 0.35rem;
+    align-items: baseline;
+    padding: 0.6rem 0;
+    border-bottom: var(--hairline-dashed);
+  }
+
+  .hourly-forecast-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .hourly-forecast-table tbody th,
+  .hourly-forecast-table tbody td {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .hourly-forecast-table .hourly-col-time {
+    grid-column: 1 / 2;
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+
+  .hourly-forecast-table .hourly-col-weather {
+    grid-column: 2 / 5;
+    white-space: normal;
+    line-height: 1.3;
+    font-size: 0.82rem;
+  }
+
+  .hourly-forecast-table .hourly-col-temp {
+    grid-column: 5 / 7;
+    text-align: end;
+    font-size: 0.88rem;
+    font-weight: 700;
+  }
+
+  .hourly-forecast-table .hourly-col-rain,
+  .hourly-forecast-table .hourly-col-precip,
+  .hourly-forecast-table .hourly-col-wind {
+    font-size: 0.78rem;
+    text-align: start !important;
+  }
+
+  .hourly-forecast-table .hourly-col-rain {
+    grid-column: 1 / 3;
+  }
+
+  .hourly-forecast-table .hourly-col-precip {
+    grid-column: 3 / 5;
+  }
+
+  .hourly-forecast-table .hourly-col-wind {
+    grid-column: 5 / 7;
+    text-align: end !important;
+  }
+
+  .hourly-forecast-table .hourly-col-rain::before,
+  .hourly-forecast-table .hourly-col-precip::before,
+  .hourly-forecast-table .hourly-col-wind::before {
+    display: block;
+    font-size: 0.64rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  .hourly-forecast-table .hourly-col-rain::before {
+    content: var(--label-rain);
+  }
+
+  .hourly-forecast-table .hourly-col-precip::before {
+    content: var(--label-precip);
+  }
+
+  .hourly-forecast-table .hourly-col-wind::before {
+    content: var(--label-wind);
+  }
 }

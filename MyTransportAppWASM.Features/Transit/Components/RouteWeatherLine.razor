@@ -1,0 +1,64 @@
+@if (Summary is { HasAny: true })
+{
+  var staleAge = GetStaleAgeText();
+  <div class="@CssClass tabular-nums">
+    @if (Summary.Origin is not null)
+    {
+      <span>
+        @T("MapWeatherDepartShort", "Depart"):
+        @MapWeatherCoordinator.FormatEndpointSummary(Summary.Origin)
+      </span>
+    }
+    @if (Summary.Origin is not null && Summary.Destination is not null)
+    {
+      <span class="route-option__weather-sep" aria-hidden="true">→</span>
+    }
+    @if (Summary.Destination is not null)
+    {
+      <span>
+        @T("MapWeatherArriveShort", "Arrive"):
+        @MapWeatherCoordinator.FormatEndpointSummary(Summary.Destination)
+      </span>
+    }
+    @if (!string.IsNullOrEmpty(staleAge))
+    {
+      <span class="map-weather-age tabular-nums">@staleAge</span>
+    }
+  </div>
+}
+
+@code {
+  [CascadingParameter]
+  private LanguageService? Language { get; set; }
+
+  [Parameter]
+  public RouteWeatherSummary? Summary { get; set; }
+
+  [Parameter]
+  public string CssClass { get; set; } = "route-option__weather mt-1";
+
+  private string? GetStaleAgeText()
+  {
+    if (Summary is null) return null;
+    DateTimeOffset? oldestStale = null;
+    if (Summary.Origin is { IsStaleFallback: true })
+    {
+      oldestStale = Summary.Origin.RetrievedAt;
+    }
+    if (Summary.Destination is { IsStaleFallback: true } &&
+        (!oldestStale.HasValue || Summary.Destination.RetrievedAt < oldestStale.Value))
+    {
+      oldestStale = Summary.Destination.RetrievedAt;
+    }
+
+    if (!oldestStale.HasValue) return null;
+
+    var age = MapWeatherCoordinator.FormatAgeMinutes(oldestStale.Value, DateTimeOffset.UtcNow);
+    return string.IsNullOrEmpty(age)
+      ? T("MapWeatherCachedLabel", "Cached")
+      : string.Format(T("MapWeatherAgeFormat", "{0} ago"), age);
+  }
+
+  private string T(string key, string fallback) =>
+    Language?.GetOrDefault(key, fallback) ?? fallback;
+}

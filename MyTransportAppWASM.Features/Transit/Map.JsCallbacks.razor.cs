@@ -76,6 +76,28 @@ public partial class Map
     if (Session.SetActiveRoute(routeId, announceRoute: true, filterVehicles: true))
     {
       await SyncMarkersFromCacheAsync();
+      if (MapWeather.Preferences.ShowRouteWeather)
+      {
+        await RefreshActiveTransitRouteWeatherAsync();
+      }
+      if (!_isDisposed) await InvokeAsync(StateHasChanged);
+    }
+  }
+
+  [JSInvokable]
+  public async Task OnMapViewportIdle(
+    double centerLat,
+    double centerLng,
+    double south,
+    double west,
+    double north,
+    double east,
+    int zoom)
+  {
+    if (_isDisposed) return;
+    if (MapWeather.Preferences.ShowCenterChip)
+    {
+      await MapWeather.RefreshCenterWeatherAsync(centerLat, centerLng, _cts.Token);
       if (!_isDisposed) await InvokeAsync(StateHasChanged);
     }
   }

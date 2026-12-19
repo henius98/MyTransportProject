@@ -118,7 +118,14 @@
         @if (isFetched && plan != null)
         {
           <div class="mt-3 pt-3 d-flex flex-wrap gap-2 mb-0 weather-summary-chips" role="status" aria-live="polite">
-            <span class="chip chip--location tabular-nums">📍 @DisplayLocation(plan.Query)</span>
+            <button type="button"
+                    class="chip chip--location tabular-nums @(isSummaryLocationExpanded ? "is-expanded" : "")"
+                    aria-expanded="@isSummaryLocationExpanded.ToString().ToLowerInvariant()"
+                    title="@DisplayLocation(plan.Query)"
+                    @onclick="() => isSummaryLocationExpanded = !isSummaryLocationExpanded">
+              <span aria-hidden="true">📍</span>
+              <span class="chip--location__text">@DisplayLocation(plan.Query)</span>
+            </button>
             @if (plan.Query.Departure.HasValue || plan.Query.Return.HasValue)
             {
               <span class="chip">📅 @DisplayDateRange(plan.Query.Departure, plan.Query.Return)</span>
@@ -208,6 +215,20 @@
   private IWeatherPlannerService WeatherPlannerService => GetFeatureService<IWeatherPlannerService>();
 
   [CascadingParameter] private LanguageService Language { get; set; } = default!;
+
+  [SupplyParameterFromQuery(Name = "lat")]
+  public double? QueryLat { get; set; }
+
+  [SupplyParameterFromQuery(Name = "lon")]
+  public double? QueryLon { get; set; }
+
+  [SupplyParameterFromQuery(Name = "depart")]
+  public string? QueryDepart { get; set; }
+
+  [SupplyParameterFromQuery(Name = "return")]
+  public string? QueryReturn { get; set; }
+
+  private (double Lat, double Lon, string? Depart, string? Return)? _appliedQueryKey;
   private WeatherQuery query = new();
   private WeatherPlanResult? plan;
   private readonly HashSet<string> refreshingProviders = new(StringComparer.OrdinalIgnoreCase);
@@ -216,6 +237,7 @@
   private bool isLoading, isFetched;
   private bool isLocationPanelExpanded = true;
   private bool isCoordinatesExpanded;
+  private bool isSummaryLocationExpanded;
   private string? errorMessage;
   private string locationSearchText = string.Empty;
   private DateTime MinimumForecastDate => MalaysiaTime.Today;
@@ -243,8 +265,16 @@
     _cts.Dispose();
   }
 
+  private bool HasValidDeepLinkCoordinates =>
+    QueryLat.HasValue && QueryLon.HasValue && GeoMath.IsValidCoordinates(QueryLat.Value, QueryLon.Value);
+
   protected override async Task OnInitializedAsync()
   {
+    if (HasValidDeepLinkCoordinates)
+    {
+      return;
+    }
+
     var (initialLat, initialLng) = DefaultLocation.Value.ResolveCoordinates();
     (query.Latitude, query.Longitude) = (initialLat, initialLng);
     try
@@ -258,6 +288,62 @@
       query.LocationId = initialQuery.LocationId;
       query.PlaceName = initialQuery.PlaceName;
       locationSearchText = query.PlaceName ?? string.Empty;
+    }
+    catch (OperationCanceledException)
+    {
+    }
+  }
+
+  protected override async Task OnParametersSetAsync()
+  {
+    if (_isDisposed)
+    {
+      return;
+    }
+
+    if (!HasValidDeepLinkCoordinates)
+    {
+      _appliedQueryKey = null;
+      return;
+    }
+
+    var key = (QueryLat!.Value, QueryLon!.Value, QueryDepart, QueryReturn);
+    if (_appliedQueryKey == key)
+    {
+      return;
+    }
+
+    _appliedQueryKey = key;
+    query.Latitude = key.Item1;
+    query.Longitude = key.Item2;
+    query.LocationId = null;
+    query.PlaceName = null;
+    query.PendingSearchText = null;
+
+    var minDate = MinimumForecastDate;
+    var maxDate = MaximumForecastDate;
+    if (DateTime.TryParseExact(QueryDepart, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsedDepart))
+    {
+      departureDate = parsedDepart.Date < minDate ? minDate : (parsedDepart.Date > maxDate ? maxDate : parsedDepart.Date);
+    }
+
+    if (DateTime.TryParseExact(QueryReturn, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsedReturn))
+    {
+      var clampedReturn = parsedReturn.Date < MinimumReturnDate ? MinimumReturnDate : (parsedReturn.Date > maxDate ? maxDate : parsedReturn.Date);
+      returnDate = clampedReturn;
+    }
+    else if (departureDate.HasValue && (!returnDate.HasValue || returnDate.Value.Date < departureDate.Value.Date))
+    {
+      var fallbackReturn = departureDate.Value.Date.AddDays(3);
+      returnDate = fallbackReturn > maxDate ? maxDate : fallbackReturn;
+    }
+
+    try
+    {
+      await WeatherPlannerService.ResolveNearestLocationAsync(query, updatePlaceName: true, _cts.Token);
+      if (_isDisposed) return;
+      locationSearchText = query.PlaceName ?? string.Empty;
+      await LoadPlanAsync();
     }
     catch (OperationCanceledException)
     {
@@ -313,6 +399,7 @@
       locationSearchText = query.PlaceName ?? locationSearchText;
       isFetched = true;
       isLocationPanelExpanded = false;
+      isSummaryLocationExpanded = false;
     }
     catch (OperationCanceledException)
     {

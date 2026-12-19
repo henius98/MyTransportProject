@@ -251,6 +251,44 @@ public class OpenMeteoWeatherCardTests
     });
   }
 
+  [Fact]
+  public async Task HourlyDialogSupportsExpandableAddressAndMobileResponsiveTableStructure()
+  {
+    const string longAddress = "Menara uncang emas, 85, Jln Loke Yew, Taman Miharja, 55200 Kuala Lumpur, Wilayah Persekutuan Kuala Lumpur, Malaysia";
+    var query = new WeatherQuery
+    {
+      Latitude = 3.139,
+      Longitude = 101.6869,
+      PlaceName = longAddress
+    };
+
+    await WithCardAsync(async (card, renderer, html, planner, _) =>
+    {
+      SetupHourly(planner, new WeatherProviderResult
+      {
+        Periods = [Day with { ProbabilityOfRain = 0.4, PrecipitationMm = 1.2, Wind = "5.4 km/h" }]
+      });
+
+      await ClickAsync(card, renderer, "ShowHourlyForecastAsync", Day);
+      var markup = await renderer.Dispatcher.InvokeAsync(html.ToHtmlString);
+      Assert.Contains(longAddress, markup);
+      Assert.Contains("hourly-forecast-location", markup);
+      Assert.Contains("aria-expanded=\"false\"", markup);
+      Assert.Contains("hourly-forecast-table-wrap", markup);
+      Assert.Contains("hourly-col-rain", markup);
+      Assert.Contains("hourly-col-precip", markup);
+      Assert.Contains("hourly-col-wind", markup);
+
+      await renderer.Dispatcher.InvokeAsync(() => ((IHandleEvent)card).HandleEventAsync(
+          new EventCallbackWorkItem((Action)(() =>
+              typeof(OpenMeteoWeatherCard).GetMethod("ToggleLocationExpanded", BindingFlags.Instance | BindingFlags.NonPublic)!
+                  .Invoke(card, null))), null));
+      markup = await renderer.Dispatcher.InvokeAsync(html.ToHtmlString);
+      Assert.Contains("aria-expanded=\"true\"", markup);
+      Assert.Contains("hourly-forecast-location is-expanded", markup);
+    }, query: query);
+  }
+
   private static void SetupHourly(Mock<IWeatherPlannerService> planner, WeatherProviderResult result) =>
       planner.Setup(service => service.GetHourlyForecastAsync(
               It.IsAny<WeatherQuery>(),
@@ -274,7 +312,7 @@ public class OpenMeteoWeatherCardTests
   }
 
   private static async Task WithCardAsync(Func<OpenMeteoWeatherCard, HtmlRenderer, HtmlRootComponent,
-      Mock<IWeatherPlannerService>, Mock<IJSRuntime>, Task> test, WeatherTimeSlice? day = null)
+      Mock<IWeatherPlannerService>, Mock<IJSRuntime>, Task> test, WeatherTimeSlice? day = null, WeatherQuery? query = null)
   {
     var planner = new Mock<IWeatherPlannerService>();
     var js = new Mock<IJSRuntime>();
@@ -287,7 +325,7 @@ public class OpenMeteoWeatherCardTests
     var html = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<OpenMeteoWeatherCard>(
         ParameterView.FromDictionary(new Dictionary<string, object?>
         {
-          [nameof(OpenMeteoWeatherCard.Query)] = new WeatherQuery { Latitude = 3.139, Longitude = 101.6869 },
+          [nameof(OpenMeteoWeatherCard.Query)] = query ?? new WeatherQuery { Latitude = 3.139, Longitude = 101.6869 },
           [nameof(OpenMeteoWeatherCard.Result)] = new WeatherProviderResult { Periods = [day ?? Day] },
           [nameof(OpenMeteoWeatherCard.FetchOutlook)] = true
         })));

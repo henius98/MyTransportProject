@@ -5287,3 +5287,191 @@ test("setActiveRoute highlights selected route with theme-aware casing, recovers
   assert.equal(lightCasings[1].opts.strokeColor, "#1E1E1C");
   api.clearRoute();
 });
+
+test("setRouteEndpointWeather preserves round-trip combined badge across setMapTheme and setViewportWeatherReporting emits center", async () => {
+  const createdMarkers = [];
+  const idleListeners = [];
+
+  class FakeMap {
+    constructor(_el, opts) {
+      this.center = opts.center;
+      this.zoom = opts.zoom;
+    }
+    addListener(eventName, handler) {
+      if (eventName === "idle") {
+        idleListeners.push(handler);
+      }
+      return {
+        remove: () => {
+          const idx = idleListeners.indexOf(handler);
+          if (idx >= 0) idleListeners.splice(idx, 1);
+        },
+      };
+    }
+    getCenter() {
+      return this.center;
+    }
+    getZoom() {
+      return this.zoom;
+    }
+    getBounds() {
+      return {
+        getSouthWest: () => ({ lat: 3.1, lng: 101.6 }),
+        getNorthEast: () => ({ lat: 3.2, lng: 101.7 }),
+      };
+    }
+    fitBounds() {}
+  }
+
+  class FakeAdvancedMarkerElement {
+    constructor(opts) {
+      Object.assign(this, opts);
+      createdMarkers.push(this);
+    }
+    addEventListener() {}
+    removeEventListener() {}
+  }
+
+  const fakeRoute = {
+    path: [
+      { lat: 3.139, lng: 101.6869 },
+      { lat: 3.1391, lng: 101.687 },
+    ],
+    durationMillis: 1200000,
+    legs: [
+      {
+        startLocation: { latLng: { lat: 3.139, lng: 101.6869 } },
+        endLocation: { latLng: { lat: 3.1391, lng: 101.687 } },
+        steps: [],
+      },
+    ],
+    createPolylines: () => [],
+  };
+
+  const baseMock = createMockGoogleMaps({
+    routesResult: () => ({ routes: [fakeRoute] }),
+  });
+  const origImport = baseMock.maps.importLibrary;
+  baseMock.maps.importLibrary = async (lib) => {
+    const mod = await origImport(lib);
+    if (lib === "maps") {
+      return { ...mod, Map: FakeMap };
+    }
+    if (lib === "marker") {
+      return { ...mod, AdvancedMarkerElement: FakeAdvancedMarkerElement };
+    }
+    return mod;
+  };
+
+  function makeDomElement(tag) {
+    const el = {
+      tagName: tag,
+      className: "",
+      style: {},
+      textContent: "",
+      title: "",
+      children: [],
+      parentNode: null,
+      attributes: new Map(),
+      setAttribute(name, value) {
+        this.attributes.set(name, String(value));
+      },
+      getAttribute(name) {
+        return this.attributes.get(name) ?? null;
+      },
+      appendChild(child) {
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      insertBefore(newNode, refNode) {
+        const idx = this.children.indexOf(refNode);
+        newNode.parentNode = this;
+        if (idx === -1) this.children.push(newNode);
+        else this.children.splice(idx, 0, newNode);
+        return newNode;
+      },
+      removeChild(child) {
+        const idx = this.children.indexOf(child);
+        if (idx !== -1) {
+          this.children.splice(idx, 1);
+          child.parentNode = null;
+        }
+        return child;
+      },
+      addEventListener() {},
+      querySelector(selector) {
+        const cls = selector.replace(/^\./, "");
+        for (const child of this.children) {
+          if (child.className.split(/\s+/).includes(cls)) return child;
+          const nested = child.querySelector(selector);
+          if (nested) return nested;
+        }
+        return null;
+      },
+    };
+    return el;
+  }
+
+  const api = await loadMapModule(baseMock, {
+    createElement: (tag) => makeDomElement(tag),
+    createElementNS: (_ns, tag) => makeDomElement(tag),
+  });
+  const calls = [];
+  const dotNetHelper = {
+    invokeMethodAsync: async (method, ...args) => {
+      calls.push({ method, args });
+    },
+  };
+  await api.initGoogleMaps(
+    "map",
+    3.139,
+    101.6869,
+    14,
+    "test-api-key",
+    dotNetHelper,
+    "DARK",
+    "Asia/Kuala_Lumpur",
+  );
+
+  api.setViewportWeatherReporting(true);
+  assert.equal(idleListeners.length, 1);
+  assert.equal(calls.filter((c) => c.method === "OnMapViewportIdle").length, 1);
+
+  const routes = await api.getTransitRoutes("KL Sentral", "KL Sentral");
+  assert.equal(routes.length, 1);
+  assert.equal(routes[0].originLat, 3.139);
+  assert.equal(routes[0].destinationLat, 3.1391);
+
+  createdMarkers.length = 0;
+  await api.drawMultipleRoutes(
+    [{ id: 0, path: "encoded", hasLiveBus: false, durationSeconds: 1200, localizedDuration: "20 min" }],
+    0,
+    dotNetHelper,
+  );
+
+  api.setRouteEndpointWeather(
+    { iconText: "☀️", tempText: "32°", rainText: "10%", ariaLabel: "Depart weather: Clear, 32°" },
+    { iconText: "⛈️", tempText: "26°", rainText: "90%", ariaLabel: "Arrive weather: Storm, 26°" },
+  );
+
+  const bothMarker = createdMarkers.find((m) => m.content?.getAttribute?.("data-endpoint-kind") === "both");
+  assert.ok(bothMarker);
+  const weatherTemp = bothMarker.content.querySelector(".route-endpoint-flag__weather-temp");
+  assert.equal(weatherTemp.textContent, "☀️ 32° → ⛈️ 26°");
+
+  // Re-attaching across theme switch preserves both the idle listener and the combined round-trip badge.
+  createdMarkers.length = 0;
+  await api.setMapTheme("LIGHT");
+  assert.equal(idleListeners.length, 1);
+  const recreatedBoth = createdMarkers.find((m) => m.content?.getAttribute?.("data-endpoint-kind") === "both");
+  assert.ok(recreatedBoth);
+  assert.equal(
+    recreatedBoth.content.querySelector(".route-endpoint-flag__weather-temp").textContent,
+    "☀️ 32° → ⛈️ 26°",
+  );
+
+  api.setViewportWeatherReporting(false);
+  assert.equal(idleListeners.length, 0);
+  api.cleanupMap();
+});

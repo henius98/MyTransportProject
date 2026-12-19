@@ -66,6 +66,15 @@ public sealed class TransitMapJsAdapter : IAsyncDisposable
   public ValueTask<bool> ShowRouteByNameAsync(string origin, string destination, string travelMode) =>
     RequireModule().InvokeAsync<bool>("showRouteByName", origin, destination, travelMode);
 
+  public ValueTask<NonTransitRouteOutcome> ShowRouteWithEndpointsByNameAsync(string origin, string destination, string travelMode) =>
+    RequireModule().InvokeAsync<NonTransitRouteOutcome>("showRouteWithEndpointsByName", origin, destination, travelMode);
+
+  public ValueTask SetViewportWeatherReportingAsync(bool enabled) =>
+    RequireModule().InvokeVoidAsync("setViewportWeatherReporting", enabled);
+
+  public ValueTask SetRouteEndpointWeatherAsync(JsEndpointWeatherBadge? startBadge, JsEndpointWeatherBadge? endBadge) =>
+    RequireModule().InvokeVoidAsync("setRouteEndpointWeather", startBadge, endBadge);
+
   public ValueTask<List<GoogleRoute>> GetTransitRoutesAsync(string origin, string destination, object? routeOptions) =>
     RequireModule().InvokeAsync<List<GoogleRoute>>("getTransitRoutes", origin, destination, routeOptions);
 

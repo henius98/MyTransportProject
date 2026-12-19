@@ -116,6 +116,54 @@ export function createEndpointFlagElement(
   return root;
 }
 
+export function applyEndpointWeatherBadge(flagElement, weatherBadge) {
+  if (!flagElement) return;
+  const existing = flagElement.querySelector?.(".route-endpoint-flag__weather");
+  if (existing && existing.parentNode) {
+    existing.parentNode.removeChild(existing);
+  }
+
+  if (!weatherBadge || (!weatherBadge.iconText && !weatherBadge.tempText)) {
+    return;
+  }
+
+  const chip = document.createElement("span");
+  chip.className = "route-endpoint-flag__weather";
+  if (weatherBadge.ariaLabel) {
+    chip.setAttribute("aria-label", weatherBadge.ariaLabel);
+    chip.title = weatherBadge.ariaLabel;
+  }
+
+  if (weatherBadge.iconText) {
+    const icon = document.createElement("span");
+    icon.className = "route-endpoint-flag__weather-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = weatherBadge.iconText;
+    chip.appendChild(icon);
+  }
+
+  if (weatherBadge.tempText) {
+    const temp = document.createElement("span");
+    temp.className = "route-endpoint-flag__weather-temp";
+    temp.textContent = weatherBadge.tempText;
+    chip.appendChild(temp);
+  }
+
+  if (weatherBadge.rainText) {
+    const rain = document.createElement("span");
+    rain.className = "route-endpoint-flag__weather-rain";
+    rain.textContent = weatherBadge.rainText;
+    chip.appendChild(rain);
+  }
+
+  const stem = flagElement.querySelector?.(".route-endpoint-flag__stem");
+  if (stem && stem.parentNode === flagElement) {
+    flagElement.insertBefore(chip, stem);
+  } else {
+    flagElement.appendChild(chip);
+  }
+}
+
 export function createTransitCalloutSvg() {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
