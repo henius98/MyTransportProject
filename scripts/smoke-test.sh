@@ -79,7 +79,7 @@ verify_route() {
       snap="$("${AGENT_BROWSER[@]}" snapshot 2>/dev/null || true)"
     fi
     for expected in "$@"; do
-      if [[ "${snap}" == *"${expected}"* ]]; then
+      if grep -qiF -- "${expected}" <<< "${snap}"; then
         ready=1
         break 2
       fi
@@ -105,6 +105,10 @@ SNAPSHOT=""
 for i in $(seq 1 15); do
   "${AGENT_BROWSER[@]}" wait 1000
   SNAPSHOT="$("${AGENT_BROWSER[@]}" snapshot -i 2>/dev/null || true)"
+  if grep -qiF -- "Close welcome" <<< "${SNAPSHOT}"; then
+    "${AGENT_BROWSER[@]}" press Escape >/dev/null 2>&1 || true
+    continue
+  fi
   if [[ "${SNAPSHOT}" == *"Weather"* ]] && [[ "${SNAPSHOT}" == *"Map"* ]]; then
     READY_WASM=1
     break
