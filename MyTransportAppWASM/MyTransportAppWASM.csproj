@@ -52,6 +52,8 @@
   <ItemGroup>
     <BlazorWebAssemblyLazyLoad Include="MyTransportAppWASM.Features.dll" />
     <BlazorWebAssemblyLazyLoad Include="MyTransportAppWASM.Gtfs.dll" />
+    <!-- Lazy-loaded via LazyAssemblyLoader by filename, so ILLink needs an explicit root when Features is IsTrimmable=true. -->
+    <TrimmerRootAssembly Include="MyTransportAppWASM.Features" />
   </ItemGroup>
 
   <ItemGroup>
