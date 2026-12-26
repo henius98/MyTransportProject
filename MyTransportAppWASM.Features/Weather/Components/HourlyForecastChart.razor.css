@@ -263,6 +263,23 @@
   fill: var(--bs-info);
 }
 
+.hourly-chart-sun {
+  pointer-events: none;
+}
+
+.hourly-chart-sun-line {
+  stroke: var(--bs-warning);
+  stroke-width: 1.5;
+  stroke-opacity: 0.78;
+}
+
+.hourly-chart-svg ::deep .hourly-chart-sun-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  fill: var(--bs-warning);
+}
+
 .hourly-chart-guide {
   stroke: var(--border-color);
   stroke-opacity: 0.5;

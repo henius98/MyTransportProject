@@ -188,6 +188,18 @@
           @SvgBaseline("rain", rainBaselinePlacement, rainBaselineY, RainBaselineLabel, alignStart: false)
         }
 
+        @* Sunrise and sunset vertical markers *@
+        @foreach (var marker in sunMarkers)
+        {
+          <g class="hourly-chart-sun hourly-chart-sun--@marker.Kind">
+            <title>@marker.Label</title>
+            <line class="hourly-chart-sun-line hourly-chart-sun-line--@marker.Kind"
+                  x1="@F(marker.X)" y1="@F(PlotTop)"
+                  x2="@F(marker.X)" y2="@F(PlotBottom)" />
+            @SvgText($"hourly-chart-sun-label hourly-chart-sun-label--{marker.Kind}", marker.LabelX, PlotTop + 12, marker.TextAnchor, marker.Label)
+          </g>
+        }
+
         @* Baseline *@
         <line class="hourly-chart-axis-line"
               x1="@F(PlotLeft)" y1="@F(PlotBottom)"

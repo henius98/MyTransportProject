@@ -32,12 +32,20 @@ public partial class HourlyForecastChart : ComponentBase, IDisposable
   public IReadOnlyList<WeatherTimeSlice> Periods { get; set; } = Array.Empty<WeatherTimeSlice>();
 
   [Parameter]
+  public DateTimeOffset? Sunrise { get; set; }
+
+  [Parameter]
+  public DateTimeOffset? Sunset { get; set; }
+
+  [Parameter]
   public string ChartLabelId { get; set; } = "hourly-forecast-chart-label";
 
   private IUserSettingsService? _userSettings;
   private UserSettingsSubscription? _settingsSubscription;
   private ILogger<HourlyForecastChart>? _logger;
   private IReadOnlyList<WeatherTimeSlice>? lastPeriods;
+  private DateTimeOffset? lastSunrise;
+  private DateTimeOffset? lastSunset;
   private HourlyForecastChartData _chart = HourlyForecastChartData.Empty;
   private int? selectedIndex;
 
@@ -50,6 +58,7 @@ public partial class HourlyForecastChart : ComponentBase, IDisposable
 
   private IReadOnlyList<ChartPoint> points => _chart.Points;
   private IReadOnlyList<YGridTick> yGridTicks => _chart.YGridTicks;
+  private IReadOnlyList<SunMarker> sunMarkers => _chart.SunMarkers;
   private string tempPathData => _chart.TempPathData;
   private string rainPathData => _chart.RainPathData;
   private string tempAreaPathData => _chart.TempAreaPathData;
@@ -98,10 +107,16 @@ public partial class HourlyForecastChart : ComponentBase, IDisposable
   {
     if (_disposed) return;
 
-    if (!ReferenceEquals(lastPeriods, Periods))
+    var periodsChanged = !ReferenceEquals(lastPeriods, Periods);
+    if (periodsChanged || lastSunrise != Sunrise || lastSunset != Sunset)
     {
       lastPeriods = Periods;
-      selectedIndex = null;
+      lastSunrise = Sunrise;
+      lastSunset = Sunset;
+      if (periodsChanged)
+      {
+        selectedIndex = null;
+      }
       BuildChart();
     }
 
@@ -229,7 +244,7 @@ public partial class HourlyForecastChart : ComponentBase, IDisposable
   }
 
   private void BuildChart() =>
-    _chart = HourlyForecastChartLayout.Build(Periods, _comfortTempC, _comfortRainPercent);
+    _chart = HourlyForecastChartLayout.Build(Periods, _comfortTempC, _comfortRainPercent, Sunrise, Sunset);
 
   public void Dispose()
   {

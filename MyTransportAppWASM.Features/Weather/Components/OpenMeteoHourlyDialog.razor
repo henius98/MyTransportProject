@@ -90,7 +90,10 @@
       }
       else if (hourlyView == HourlyForecastView.Chart)
       {
-        <HourlyForecastChart Periods="hourlyPeriods" ChartLabelId="@(DialogId + "-chart-label")" />
+        <HourlyForecastChart Periods="hourlyPeriods"
+                             Sunrise="selectedDay?.Sunrise"
+                             Sunset="selectedDay?.Sunset"
+                             ChartLabelId="@(DialogId + "-chart-label")" />
       }
       else
       {

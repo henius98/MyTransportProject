@@ -419,4 +419,90 @@ public class HourlyForecastChartTests : BunitContext
     });
     userSettings.Verify(s => s.GetSettingsAsync(), Times.Once);
   }
+
+  [Fact]
+  public void ChartRendersInterpolatedSunriseAndSunsetLinesAndSkipsOutOfRangeMarkers()
+  {
+    Services.AddCascadingValue(_ => new LanguageService(new HttpClient()));
+
+    var fullDay = Enumerable.Range(0, 24).Select(h => Hour(h, 26 + h % 4, 0.25)).ToList();
+    var sunrise = MalaysiaTime.At(TargetDate.AddHours(7).AddMinutes(15));
+    var sunset = MalaysiaTime.At(TargetDate.AddHours(19).AddMinutes(30));
+
+    var cut = Render<HourlyForecastChart>(parameters => parameters
+      .Add(p => p.Periods, fullDay)
+      .Add(p => p.Sunrise, sunrise)
+      .Add(p => p.Sunset, sunset));
+
+    var sunriseLine = cut.Find("line.hourly-chart-sun-line--sunrise");
+    var sunsetLine = cut.Find("line.hourly-chart-sun-line--sunset");
+    Assert.Equal("Sunrise 07:15", cut.Find("text.hourly-chart-sun-label--sunrise").TextContent);
+    Assert.Equal("Sunset 19:30", cut.Find("text.hourly-chart-sun-label--sunset").TextContent);
+
+    var dots = cut.FindAll("circle.hourly-chart-dot--temp");
+    var x7 = double.Parse(dots[7].GetAttribute("cx")!, System.Globalization.CultureInfo.InvariantCulture);
+    var x8 = double.Parse(dots[8].GetAttribute("cx")!, System.Globalization.CultureInfo.InvariantCulture);
+    var x19 = double.Parse(dots[19].GetAttribute("cx")!, System.Globalization.CultureInfo.InvariantCulture);
+    var x20 = double.Parse(dots[20].GetAttribute("cx")!, System.Globalization.CultureInfo.InvariantCulture);
+
+    var sunriseX = double.Parse(sunriseLine.GetAttribute("x1")!, System.Globalization.CultureInfo.InvariantCulture);
+    var sunsetX = double.Parse(sunsetLine.GetAttribute("x1")!, System.Globalization.CultureInfo.InvariantCulture);
+
+    Assert.InRange(sunriseX, x7 + (x8 - x7) * 0.25 - 0.1, x7 + (x8 - x7) * 0.25 + 0.1);
+    Assert.InRange(sunsetX, x19 + (x20 - x19) * 0.5 - 0.1, x19 + (x20 - x19) * 0.5 + 0.1);
+
+    // Updating Sunrise/Sunset without changing Periods updates the markers
+    var updatedSunrise = MalaysiaTime.At(TargetDate.AddHours(6).AddMinutes(45));
+    cut.Render(parameters => parameters
+      .Add(p => p.Periods, fullDay)
+      .Add(p => p.Sunrise, updatedSunrise)
+      .Add(p => p.Sunset, sunset));
+
+    Assert.Equal("Sunrise 06:45", cut.Find("text.hourly-chart-sun-label--sunrise").TextContent);
+
+    // Out-of-range and null sunrise/sunset are omitted
+    var partial = Render<HourlyForecastChart>(parameters => parameters
+      .Add(p => p.Periods, [Hour(10, 29.0, 0.2), Hour(14, 32.0, 0.3)])
+      .Add(p => p.Sunrise, sunrise)
+      .Add(p => p.Sunset, (DateTimeOffset?)null));
+
+    Assert.Empty(partial.FindAll("line.hourly-chart-sun-line"));
+  }
+
+  [Fact]
+  public void OpenMeteoDialogPassesSelectedDaySunriseAndSunsetToChart()
+  {
+    var sunrise = MalaysiaTime.At(TargetDate.AddHours(7).AddMinutes(10));
+    var sunset = MalaysiaTime.At(TargetDate.AddHours(19).AddMinutes(20));
+    var day = Hour(0, 30.0, 0.4) with
+    {
+      MaxTemperatureC = 32.0,
+      MinTemperatureC = 25.0,
+      Sunrise = sunrise,
+      Sunset = sunset
+    };
+    var hourly = Enumerable.Range(0, 24).Select(h => Hour(h, 25.0 + h % 6, 0.3)).ToList();
+
+    var planner = new Mock<IWeatherPlannerService>();
+    planner.Setup(s => s.GetHourlyForecastAsync(
+        It.IsAny<WeatherQuery>(),
+        It.IsAny<DateTime>(),
+        It.IsAny<bool>(),
+        It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new WeatherProviderResult { Periods = hourly });
+
+    Services.AddSingleton(planner.Object);
+    Services.AddCascadingValue(_ => new LanguageService(new HttpClient()));
+    JSInterop.Mode = JSRuntimeMode.Loose;
+
+    var cut = Render<OpenMeteoWeatherCard>(parameters => parameters
+      .Add(p => p.Query, new WeatherQuery { Latitude = 3.139, Longitude = 101.6869, PlaceName = "Kuala Lumpur" })
+      .Add(p => p.Result, new WeatherProviderResult { Periods = [day] })
+      .Add(p => p.FetchOutlook, true));
+
+    cut.Find(".forecast-day-button").Click();
+
+    Assert.Equal("Sunrise 07:10", cut.Find("text.hourly-chart-sun-label--sunrise").TextContent);
+    Assert.Equal("Sunset 19:20", cut.Find("text.hourly-chart-sun-label--sunset").TextContent);
+  }
 }

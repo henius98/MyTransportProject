@@ -13,6 +13,13 @@ internal enum BaselinePlacement
 
 internal sealed record YGridTick(double Y, string? TempLabel, string? RainLabel);
 
+internal sealed record SunMarker(
+  string Kind,
+  double X,
+  double LabelX,
+  string TextAnchor,
+  string Label);
+
 internal sealed record ChartPoint(
   WeatherTimeSlice Slice,
   double X,
@@ -30,6 +37,7 @@ internal sealed record ChartPoint(
 internal sealed record HourlyForecastChartData(
   IReadOnlyList<ChartPoint> Points,
   IReadOnlyList<YGridTick> YGridTicks,
+  IReadOnlyList<SunMarker> SunMarkers,
   string TempPathData,
   string RainPathData,
   string TempAreaPathData,
@@ -48,6 +56,7 @@ internal sealed record HourlyForecastChartData(
   public static HourlyForecastChartData Empty { get; } = new(
     Array.Empty<ChartPoint>(),
     Array.Empty<YGridTick>(),
+    Array.Empty<SunMarker>(),
     string.Empty,
     string.Empty,
     string.Empty,
@@ -86,7 +95,9 @@ internal static class HourlyForecastChartLayout
   public static HourlyForecastChartData Build(
     IReadOnlyList<WeatherTimeSlice> periods,
     double comfortTempC,
-    int comfortRainPercent)
+    int comfortRainPercent,
+    DateTimeOffset? sunrise = null,
+    DateTimeOffset? sunset = null)
   {
     var count = periods.Count;
     if (count == 0)
@@ -265,9 +276,12 @@ internal static class HourlyForecastChartLayout
         ariaLabel));
     }
 
+    var sunMarkers = BuildSunMarkers(periods, points, sunrise, sunset);
+
     return new HourlyForecastChartData(
       points,
       yGridTicks,
+      sunMarkers,
       tempPath.ToString().TrimEnd(),
       rainPath.ToString().TrimEnd(),
       BuildAreaPath(tempAreaSegments),
@@ -396,6 +410,70 @@ internal static class HourlyForecastChartLayout
         : BaselinePlacement.OnScale;
 
     return new AxisScale(axisMin, axisMax, baselinePlacement);
+  }
+
+  private static List<SunMarker> BuildSunMarkers(
+    IReadOnlyList<WeatherTimeSlice> periods,
+    IReadOnlyList<ChartPoint> points,
+    DateTimeOffset? sunrise,
+    DateTimeOffset? sunset)
+  {
+    var markers = new List<SunMarker>(2);
+    TryAddSunMarker(markers, periods, points, sunrise, "sunrise", "Sunrise", preferStart: true);
+    TryAddSunMarker(markers, periods, points, sunset, "sunset", "Sunset", preferStart: false);
+    return markers;
+  }
+
+  private static void TryAddSunMarker(
+    List<SunMarker> markers,
+    IReadOnlyList<WeatherTimeSlice> periods,
+    IReadOnlyList<ChartPoint> points,
+    DateTimeOffset? eventTime,
+    string kind,
+    string labelPrefix,
+    bool preferStart)
+  {
+    if (eventTime is not DateTimeOffset timestamp)
+      return;
+
+    var x = TryComputeEventX(periods, points, timestamp);
+    if (x is not double markerX)
+      return;
+
+    const double edgePadding = 84;
+    var alignStart = preferStart
+      ? markerX <= PlotRight - edgePadding
+      : markerX < PlotLeft + edgePadding;
+    var labelX = alignStart ? markerX + 5 : markerX - 5;
+    var anchor = alignStart ? "start" : "end";
+    var timeText = MalaysiaTime.Convert(timestamp).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    markers.Add(new SunMarker(kind, markerX, labelX, anchor, $"{labelPrefix} {timeText}"));
+  }
+
+  private static double? TryComputeEventX(
+    IReadOnlyList<WeatherTimeSlice> periods,
+    IReadOnlyList<ChartPoint> points,
+    DateTimeOffset eventTime)
+  {
+    if (periods.Count == 0 || points.Count != periods.Count)
+      return null;
+
+    if (periods.Count == 1)
+      return eventTime == periods[0].Time ? points[0].X : null;
+
+    for (var i = 0; i < periods.Count - 1; i++)
+    {
+      var t0 = periods[i].Time;
+      var t1 = periods[i + 1].Time;
+      if (t1 > t0 && eventTime >= t0 && eventTime <= t1)
+      {
+        var ratio = (eventTime - t0).TotalMilliseconds / (t1 - t0).TotalMilliseconds;
+        return points[i].X + ratio * (points[i + 1].X - points[i].X);
+      }
+    }
+
+    return null;
   }
 
   private static string BuildAreaPath(List<List<(double X, double Y)>> segments)

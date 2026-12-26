@@ -1,6 +1,6 @@
 .hourly-forecast-dialog {
-  --hourly-dialog-max-height: 92dvh;
-  width: min(96dvw, 1140px);
+  --hourly-dialog-max-height: 98dvh;
+  width: min(99dvw, 1140px);
   max-height: var(--hourly-dialog-max-height);
   padding: 0;
   border: var(--border-crisp);
@@ -149,7 +149,7 @@
 
 .hourly-view-btn.is-active {
   background: var(--accent-peach);
-  color: #1E1E1C;
+  color: #1e1e1c;
   font-weight: 800;
 }
 
