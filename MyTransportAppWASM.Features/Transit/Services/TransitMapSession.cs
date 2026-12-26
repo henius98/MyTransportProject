@@ -56,6 +56,17 @@ public sealed class TransitMapSession : IDisposable
   public string StaticStatus { get; private set; } = string.Empty;
   public bool IsStaticErrorStatus { get; private set; }
 
+  public bool ShowBusynessOverlay { get; private set; } = true;
+  public int? SelectedBusynessDirectionId { get; private set; }
+  public IReadOnlyList<BusynessDirectionOption> BusynessDirectionOptions { get; private set; } = [];
+  public RailBusynessResponse? ActiveBusynessData { get; private set; }
+  public bool IsBusynessUnavailable { get; private set; }
+
+  public bool HasSelectedBusynessFeed =>
+    SelectedStaticProviderIndex >= 0
+    && SelectedStaticProviderIndex < Providers.Count
+    && Providers[SelectedStaticProviderIndex].HasBusynessFeed;
+
   private void SetLocationStatus(string status, bool isError = false)
   {
     LocationStatus = status;
@@ -166,6 +177,7 @@ public sealed class TransitMapSession : IDisposable
     HasLoadedStaticMap = false;
     IsStaticRouteVehicleFilterActive = false;
     StaticRoutes = [];
+    ResetBusynessState();
 
     var source = SelectedStaticData;
     if (source == null)
@@ -213,6 +225,7 @@ public sealed class TransitMapSession : IDisposable
       SelectedStaticRouteId = string.Empty;
       HasLoadedStaticMap = false;
       IsStaticRouteVehicleFilterActive = false;
+      ResetBusynessState();
       SetStaticStatus(string.Empty);
       return null;
     }
@@ -231,8 +244,14 @@ public sealed class TransitMapSession : IDisposable
       SelectedStaticRouteId = string.Empty;
       HasLoadedStaticMap = false;
       IsStaticRouteVehicleFilterActive = false;
+      ResetBusynessState();
       SetStaticStatus("Static route map unavailable.", isError: true);
       return null;
+    }
+
+    if (!string.Equals(SelectedStaticRouteId, resolvedRouteId, StringComparison.OrdinalIgnoreCase))
+    {
+      SelectedBusynessDirectionId = null;
     }
 
     SelectedStaticRouteId = resolvedRouteId;
@@ -307,6 +326,7 @@ public sealed class TransitMapSession : IDisposable
       HasLoadedStaticMap = false;
       IsStaticRouteVehicleFilterActive = false;
       StaticRoutes = [];
+      ResetBusynessState();
     }
     else
     {
@@ -319,6 +339,7 @@ public sealed class TransitMapSession : IDisposable
     {
       HasLoadedStaticMap = false;
       IsStaticRouteVehicleFilterActive = false;
+      ResetBusynessState();
       SetStaticStatus(string.Empty);
       return null;
     }
@@ -339,8 +360,14 @@ public sealed class TransitMapSession : IDisposable
         SelectedStaticRouteId = string.Empty;
         HasLoadedStaticMap = false;
         IsStaticRouteVehicleFilterActive = false;
+        ResetBusynessState();
         SetStaticStatus("Static route map unavailable.", isError: true);
         return null;
+      }
+
+      if (!string.Equals(SelectedStaticRouteId, resolvedRouteId, StringComparison.OrdinalIgnoreCase))
+      {
+        SelectedBusynessDirectionId = null;
       }
 
       SelectedStaticRouteId = resolvedRouteId;
@@ -356,6 +383,7 @@ public sealed class TransitMapSession : IDisposable
     catch (Exception ex)
     {
       if (IsStaleStaticRouteSelection(providerSeq, routeSeq)) return null;
+      ResetBusynessState();
       SetStaticStatus("Static route map unavailable.", isError: true);
       _logger.LogWarning("Static route map failed: {Message}", ex.Message);
       return null;
@@ -378,6 +406,7 @@ public sealed class TransitMapSession : IDisposable
     SelectedStaticRouteId = string.Empty;
     HasLoadedStaticMap = false;
     IsStaticRouteVehicleFilterActive = false;
+    ResetBusynessState();
 
     if (SelectedStaticData == null)
     {
@@ -397,6 +426,132 @@ public sealed class TransitMapSession : IDisposable
     return true;
   }
 
+  public bool SetBusynessOverlayEnabled(bool enabled)
+  {
+    if (ShowBusynessOverlay == enabled) return false;
+    ShowBusynessOverlay = enabled;
+    return true;
+  }
+
+  public bool SetBusynessDirection(int? directionId)
+  {
+    if (directionId is int dir && !BusynessDirectionOptions.Any(option => option.DirectionId == dir))
+    {
+      directionId = null;
+    }
+
+    if (SelectedBusynessDirectionId == directionId) return false;
+    SelectedBusynessDirectionId = directionId;
+    return true;
+  }
+
+  private void ResetBusynessState()
+  {
+    ActiveBusynessData = null;
+    BusynessDirectionOptions = [];
+    SelectedBusynessDirectionId = null;
+    IsBusynessUnavailable = false;
+  }
+
+  private void ApplyBusynessData(RailBusynessResponse? rawBusyness, string routeId, bool hasBusynessFeed)
+  {
+    if (!hasBusynessFeed)
+    {
+      ResetBusynessState();
+      return;
+    }
+
+    if (rawBusyness == null)
+    {
+      ResetBusynessState();
+      IsBusynessUnavailable = true;
+      return;
+    }
+
+    var filtered = FilterBusynessForRoute(rawBusyness, routeId);
+    var hasAnyData = (filtered.Stations?.Count ?? 0) > 0 || (filtered.Segments?.Count ?? 0) > 0;
+    if (!hasAnyData)
+    {
+      ResetBusynessState();
+      IsBusynessUnavailable = true;
+      return;
+    }
+
+    ActiveBusynessData = filtered;
+    IsBusynessUnavailable = false;
+
+    if (string.IsNullOrWhiteSpace(routeId))
+    {
+      BusynessDirectionOptions = [];
+      SelectedBusynessDirectionId = null;
+      return;
+    }
+
+    var directions = ExtractDirectionOptions(filtered.Segments);
+    BusynessDirectionOptions = directions;
+    if (SelectedBusynessDirectionId is int selectedDir &&
+        !directions.Any(option => option.DirectionId == selectedDir))
+    {
+      SelectedBusynessDirectionId = null;
+    }
+  }
+
+  private static RailBusynessResponse FilterBusynessForRoute(RailBusynessResponse source, string routeId)
+  {
+    var trimmedRouteId = routeId?.Trim();
+    if (string.IsNullOrEmpty(trimmedRouteId))
+    {
+      return source;
+    }
+
+    var filteredSegments = (source.Segments ?? [])
+      .Where(seg => string.Equals(seg.RouteId, trimmedRouteId, StringComparison.OrdinalIgnoreCase))
+      .ToList();
+
+    var routeStopIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var seg in filteredSegments)
+    {
+      if (!string.IsNullOrWhiteSpace(seg.FromStopId)) routeStopIds.Add(seg.FromStopId);
+      if (!string.IsNullOrWhiteSpace(seg.ToStopId)) routeStopIds.Add(seg.ToStopId);
+    }
+
+    var filteredStations = (source.Stations ?? [])
+      .Where(st =>
+        string.Equals(st.RouteId, trimmedRouteId, StringComparison.OrdinalIgnoreCase) ||
+        routeStopIds.Contains(st.StopId))
+      .ToList();
+
+    return source with
+    {
+      Stations = filteredStations,
+      Segments = filteredSegments
+    };
+  }
+
+  private static List<BusynessDirectionOption> ExtractDirectionOptions(IReadOnlyList<SegmentBusyness>? segments)
+  {
+    if (segments == null || segments.Count == 0) return [];
+
+    var byDirection = new SortedDictionary<int, string>();
+    foreach (var seg in segments)
+    {
+      if (!byDirection.TryGetValue(seg.DirectionId, out var existing) || string.IsNullOrWhiteSpace(existing))
+      {
+        var headsign = seg.DirectionHeadsign?.Trim();
+        byDirection[seg.DirectionId] = string.IsNullOrEmpty(headsign)
+          ? $"Direction {seg.DirectionId}"
+          : headsign;
+      }
+    }
+
+    var options = new List<BusynessDirectionOption>(byDirection.Count);
+    foreach (var (directionId, headsign) in byDirection)
+    {
+      options.Add(new BusynessDirectionOption(directionId, headsign));
+    }
+    return options;
+  }
+
   private async Task<string?> LoadStaticRouteMapAsync(
     TransportStaticData source,
     string routeId,
@@ -405,28 +560,44 @@ public sealed class TransitMapSession : IDisposable
     CancellationToken cancellationToken)
   {
     SetStaticStatus("Loading route map...");
+    ActiveBusynessData = null;
+    BusynessDirectionOptions = [];
+    IsBusynessUnavailable = false;
     try
     {
-      string geoJson;
+      var hasBusynessFeed = !string.IsNullOrWhiteSpace(source.BusynessPath);
+      var serviceDateForBusyness = string.IsNullOrEmpty(SelectedStaticDate) ? null : SelectedStaticDate;
+      var busynessTask = hasBusynessFeed
+        ? _scheduledRailNetwork.TryGetBusynessAsync(source, serviceDateForBusyness, cancellationToken)
+        : Task.FromResult<RailBusynessResponse?>(null);
+
+      Task<string> mapTask;
       if (!string.IsNullOrWhiteSpace(source.FrequenciesPath))
       {
         var serviceDate = string.IsNullOrEmpty(SelectedStaticDate)
           ? DefaultStaticDate()
           : SelectedStaticDate;
-        geoJson = await _scheduledRailNetwork.GetEnrichedRouteMapAsync(source, routeId, serviceDate, cancellationToken);
+        mapTask = _scheduledRailNetwork.GetEnrichedRouteMapAsync(source, routeId, serviceDate, cancellationToken);
       }
       else
       {
         var serviceDate = string.IsNullOrEmpty(SelectedStaticDate) ? null : SelectedStaticDate;
-        geoJson = await _staticData.GetMapAsync(source, routeId, serviceDate, cancellationToken);
+        mapTask = _staticData.GetMapAsync(source, routeId, serviceDate, cancellationToken);
       }
+
+      await Task.WhenAll(mapTask, busynessTask);
+      var geoJson = await mapTask;
+      var busyness = await busynessTask;
 
       if (IsStaleStaticRouteSelection(providerSeq, routeSeq)) return null;
       if (string.IsNullOrWhiteSpace(geoJson))
       {
+        ResetBusynessState();
         SetStaticStatus("Static route map unavailable.", isError: true);
         return null;
       }
+
+      ApplyBusynessData(busyness, routeId, hasBusynessFeed);
       SetStaticStatus("Select a stop on the map for details.");
       return geoJson;
     }
@@ -437,6 +608,7 @@ public sealed class TransitMapSession : IDisposable
     catch (Exception ex)
     {
       if (IsStaleStaticRouteSelection(providerSeq, routeSeq)) return null;
+      ResetBusynessState();
       SetStaticStatus("Static route map unavailable.", isError: true);
       _logger.LogWarning("Static route map failed: {Message}", ex.Message);
       return null;
@@ -581,6 +753,7 @@ public sealed class TransitMapSession : IDisposable
     SelectedStaticDate = DefaultStaticDate();
     HasLoadedStaticMap = false;
     StaticRoutes = [];
+    ResetBusynessState();
     SetStaticStatus(string.Empty);
 
     ClearRoutes(announce);

@@ -8,7 +8,7 @@ internal static class ScheduledRailMapEnricher
 {
   private readonly record struct TripStopEndpoint(int ArrSecs, string? StopName, int FeatureIndex);
   private readonly record struct StopTripEntry(string TripId, int ArrSecs, int DwellSecs);
-  private readonly record struct ParsedStopSchedule(int FeatureIndex, List<StopTripEntry> Entries);
+  private readonly record struct ParsedStopSchedule(int FeatureIndex, string RouteId, List<StopTripEntry> Entries);
 
   private sealed class TripEnrichmentMeta
   {
@@ -58,6 +58,7 @@ internal static class ScheduledRailMapEnricher
     }
 
     var routeTripIds = new Dictionary<string, SortedSet<string>>(StringComparer.OrdinalIgnoreCase);
+    var routeAdjustments = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     var tripMeta = new Dictionary<string, TripEnrichmentMeta>(StringComparer.Ordinal);
     var pendingStops = new List<StopScheduleFeature>();
     HashSet<int>? includedFeatures = hasRouteFilter ? [] : null;
@@ -77,7 +78,8 @@ internal static class ScheduledRailMapEnricher
           var meta = GetOrCreateTripMeta(tripMeta, tripId);
           meta.ShapeId ??= shapeId;
         }
-      });
+      },
+      routeAdjustments: routeAdjustments);
 
     if (!hasRouteFilter && pendingStops.Count == 0)
     {
@@ -127,11 +129,11 @@ internal static class ScheduledRailMapEnricher
 
       if (entries.Count > 0)
       {
-        parsedStops.Add(new ParsedStopSchedule(stop.FeatureIndex, entries));
+        parsedStops.Add(new ParsedStopSchedule(stop.FeatureIndex, stop.RouteId, entries));
       }
     }
 
-    var stopWindows = ComputeStopArrivalWindows(parsedStops, freqByTrip, tripMeta);
+    var stopWindows = ComputeStopArrivalWindows(parsedStops, freqByTrip, tripMeta, routeAdjustments);
 
     if (!hasRouteFilter && stopWindows.Count == 0)
     {
@@ -156,10 +158,11 @@ internal static class ScheduledRailMapEnricher
   private static Dictionary<int, List<StopFrequencyWindow>> ComputeStopArrivalWindows(
     List<ParsedStopSchedule> parsedStops,
     Dictionary<string, List<CompiledFrequencyWindow>> freqByTrip,
-    Dictionary<string, TripEnrichmentMeta> tripMeta)
+    Dictionary<string, TripEnrichmentMeta> tripMeta,
+    Dictionary<string, int> routeAdjustments)
   {
     var stopWindows = new Dictionary<int, List<StopFrequencyWindow>>();
-    foreach (var (index, entries) in parsedStops)
+    foreach (var (index, routeId, entries) in parsedStops)
     {
       var hasFrequencyMatch = false;
       foreach (var entry in entries)
@@ -176,6 +179,7 @@ internal static class ScheduledRailMapEnricher
         continue;
       }
 
+      var adjustmentSecs = routeAdjustments.GetValueOrDefault(routeId);
       var arrivalWindows = new List<StopFrequencyWindow>();
 
       foreach (var (tripId, arrSecs, dwellSecs) in entries)
@@ -198,9 +202,11 @@ internal static class ScheduledRailMapEnricher
           var arrOffset = arrSecs - origin.ArrSecs;
           foreach (var freq in windows)
           {
-            var arrStart = freq.StartSecs + arrOffset;
-            var arrEnd = ScheduledRailMapParser.ComputeLastWindowDeparture(freq) + arrOffset;
-            if (arrStart >= 0 && arrEnd >= arrStart)
+            if (ScheduledRailMapParser.TryComputeShiftedWindowRange(
+                  freq,
+                  arrOffset + adjustmentSecs,
+                  out var arrStart,
+                  out var arrEnd))
             {
               arrivalWindows.Add(new StopFrequencyWindow(
                 arrStart,

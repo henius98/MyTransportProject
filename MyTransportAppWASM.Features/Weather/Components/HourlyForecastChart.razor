@@ -10,117 +10,158 @@
   }
   else
   {
-    <div class="hourly-chart-toolbar">
-      <div class="hourly-chart-legend" aria-hidden="true">
+    <div class="hourly-chart-controls">
+      <div class="hourly-chart-toolbar">
+        <div class="hourly-chart-legend" aria-hidden="true">
+          @if (hasTemperatureData)
+          {
+            <span class="hourly-chart-legend-item">
+              <span class="hourly-chart-swatch hourly-chart-swatch--temp"></span>
+              <span>Temp (°C)</span>
+            </span>
+          }
+          @if (hasRainData)
+          {
+            <span class="hourly-chart-legend-item">
+              <span class="hourly-chart-swatch hourly-chart-swatch--rain"></span>
+              <span>Rain chance (%)</span>
+            </span>
+          }
+        </div>
+
+        <div class="hourly-chart-readout tabular-nums" aria-live="polite">
+          @if (SelectedPoint is { } selected)
+          {
+            <span class="fw-bold">@selected.TimeLabel</span>
+            <span>
+              <i class="@selected.Slice.Icon me-1" aria-hidden="true"></i>@Language[selected.Slice.Summary ?? "N/A"]
+            </span>
+            @if (selected.Slice.TemperatureC.HasValue)
+            {
+              <span class="text-danger fw-bold">@($"{selected.Slice.TemperatureC:0.#}°C")</span>
+            }
+            @if (selected.Slice.ProbabilityOfRain.HasValue)
+            {
+              <span class="text-info fw-bold">@($"{selected.Slice.ProbabilityOfRain * 100:0}%")</span>
+            }
+            @if (selected.Slice.PrecipitationMm.HasValue)
+            {
+              <span>@($"{selected.Slice.PrecipitationMm:0.#} mm")</span>
+            }
+            @if (!string.IsNullOrWhiteSpace(selected.Slice.Wind))
+            {
+              <span>@selected.Slice.Wind</span>
+            }
+          }
+          else
+          {
+            @if (tempSummaryText is not null)
+            {
+              <span class="text-danger fw-bold">@tempSummaryText</span>
+            }
+            @if (peakRainText is not null)
+            {
+              <span class="text-info fw-bold">@peakRainText</span>
+            }
+            <span class="text-dim">Select an hour to inspect</span>
+          }
+        </div>
+      </div>
+
+      <div class="hourly-chart-comfort" role="group" aria-label="Comfort baseline settings">
+        <span class="hourly-chart-comfort-title">
+          <span class="hourly-chart-swatch hourly-chart-swatch--baseline" aria-hidden="true"></span>
+          <span>Comfort max</span>
+        </span>
+
         @if (hasTemperatureData)
         {
-          <span class="hourly-chart-legend-item">
-            <span class="hourly-chart-swatch hourly-chart-swatch--temp"></span>
-            <span>Temp (°C)</span>
-          </span>
+          <label class="hourly-chart-comfort-field" for="@TempBaselineInputId">
+            <span class="hourly-chart-comfort-label text-danger">Temp</span>
+            <input id="@TempBaselineInputId"
+                   type="number"
+                   class="hourly-chart-comfort-input tabular-nums"
+                   inputmode="decimal"
+                   min="@WeatherComfortSettings.MinTemperatureC.ToString(CultureInfo.InvariantCulture)"
+                   max="@WeatherComfortSettings.MaxTemperatureC.ToString(CultureInfo.InvariantCulture)"
+                   step="0.5"
+                   value="@_tempInputText"
+                   @onchange="HandleTempChangeAsync" />
+            <span class="hourly-chart-comfort-unit text-dim">°C</span>
+          </label>
         }
+
         @if (hasRainData)
         {
-          <span class="hourly-chart-legend-item">
-            <span class="hourly-chart-swatch hourly-chart-swatch--rain"></span>
-            <span>Rain chance (%)</span>
-          </span>
+          <label class="hourly-chart-comfort-field" for="@RainBaselineInputId">
+            <span class="hourly-chart-comfort-label text-info">Rain</span>
+            <input id="@RainBaselineInputId"
+                   type="number"
+                   class="hourly-chart-comfort-input tabular-nums"
+                   inputmode="numeric"
+                   min="@WeatherComfortSettings.MinRainChancePercent"
+                   max="@WeatherComfortSettings.MaxRainChancePercent"
+                   step="5"
+                   value="@_rainInputText"
+                   @onchange="HandleRainChangeAsync" />
+            <span class="hourly-chart-comfort-unit text-dim">%</span>
+          </label>
+        }
+
+        @if (IsCustomComfort)
+        {
+          <button type="button"
+                  class="hourly-chart-comfort-reset"
+                  @onclick="ResetComfortAsync">
+            Reset
+          </button>
         }
       </div>
-
-      <div class="hourly-chart-readout tabular-nums" aria-live="polite">
-        @if (SelectedPoint is { } selected)
-        {
-          <span class="fw-bold">@selected.TimeLabel</span>
-          <span>
-            <i class="@selected.Slice.Icon me-1" aria-hidden="true"></i>@Language[selected.Slice.Summary ?? "N/A"]
-          </span>
-          @if (selected.Slice.TemperatureC.HasValue)
-          {
-            <span class="text-danger fw-bold">@($"{selected.Slice.TemperatureC:0.#}°C")</span>
-          }
-          @if (selected.Slice.ProbabilityOfRain.HasValue)
-          {
-            <span class="text-info fw-bold">@($"{selected.Slice.ProbabilityOfRain * 100:0}%")</span>
-          }
-          @if (selected.Slice.PrecipitationMm.HasValue)
-          {
-            <span>@($"{selected.Slice.PrecipitationMm:0.#} mm")</span>
-          }
-          @if (!string.IsNullOrWhiteSpace(selected.Slice.Wind))
-          {
-            <span>@selected.Slice.Wind</span>
-          }
-        }
-        else
-        {
-          @if (tempSummaryText is not null)
-          {
-            <span class="text-danger fw-bold">@tempSummaryText</span>
-          }
-          @if (peakRainText is not null)
-          {
-            <span class="text-info fw-bold">@peakRainText</span>
-          }
-          <span class="text-dim">Select an hour to inspect</span>
-        }
-      </div>
-    </div>
-
-    <div class="hourly-chart-comfort" role="group" aria-label="Comfort baseline settings">
-      <span class="hourly-chart-comfort-title">
-        <span class="hourly-chart-swatch hourly-chart-swatch--baseline" aria-hidden="true"></span>
-        <span>Comfort max</span>
-      </span>
-
-      @if (hasTemperatureData)
-      {
-        <label class="hourly-chart-comfort-field" for="@TempBaselineInputId">
-          <span class="hourly-chart-comfort-label text-danger">Temp</span>
-          <input id="@TempBaselineInputId"
-                 type="number"
-                 class="hourly-chart-comfort-input tabular-nums"
-                 inputmode="decimal"
-                 min="@WeatherComfortSettings.MinTemperatureC.ToString(CultureInfo.InvariantCulture)"
-                 max="@WeatherComfortSettings.MaxTemperatureC.ToString(CultureInfo.InvariantCulture)"
-                 step="0.5"
-                 value="@_tempInputText"
-                 @onchange="HandleTempChangeAsync" />
-          <span class="hourly-chart-comfort-unit text-dim">°C</span>
-        </label>
-      }
-
-      @if (hasRainData)
-      {
-        <label class="hourly-chart-comfort-field" for="@RainBaselineInputId">
-          <span class="hourly-chart-comfort-label text-info">Rain</span>
-          <input id="@RainBaselineInputId"
-                 type="number"
-                 class="hourly-chart-comfort-input tabular-nums"
-                 inputmode="numeric"
-                 min="@WeatherComfortSettings.MinRainChancePercent"
-                 max="@WeatherComfortSettings.MaxRainChancePercent"
-                 step="5"
-                 value="@_rainInputText"
-                 @onchange="HandleRainChangeAsync" />
-          <span class="hourly-chart-comfort-unit text-dim">%</span>
-        </label>
-      }
-
-      @if (IsCustomComfort)
-      {
-        <button type="button"
-                class="hourly-chart-comfort-reset"
-                @onclick="ResetComfortAsync">
-          Reset
-        </button>
-      }
     </div>
 
     <div class="hourly-chart-canvas panel-inset">
       <svg class="hourly-chart-svg"
-           viewBox="0 0 680 260"
+           viewBox="@ChartViewBox"
            preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <linearGradient id="@TempAreaGradientId" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" class="hourly-chart-area-stop hourly-chart-area-stop--temp-top" />
+            <stop offset="100%" class="hourly-chart-area-stop hourly-chart-area-stop--temp-bottom" />
+          </linearGradient>
+          <linearGradient id="@RainAreaGradientId" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" class="hourly-chart-area-stop hourly-chart-area-stop--rain-top" />
+            <stop offset="100%" class="hourly-chart-area-stop hourly-chart-area-stop--rain-bottom" />
+          </linearGradient>
+        </defs>
+
+        @* Subtle shaded zones above comfort thresholds *@
+        @if (tempExceedZoneHeight is double tZoneH && tZoneH > 0)
+        {
+          <rect class="hourly-chart-zone hourly-chart-zone--temp"
+                x="@F(PlotLeft)" y="@F(PlotTop)"
+                width="@F(PlotWidth)" height="@F(tZoneH)" />
+        }
+        @if (rainExceedZoneHeight is double rZoneH && rZoneH > 0)
+        {
+          <rect class="hourly-chart-zone hourly-chart-zone--rain"
+                x="@F(PlotLeft)" y="@F(PlotTop)"
+                width="@F(PlotWidth)" height="@F(rZoneH)" />
+        }
+
+        @* Subtle shaded areas under curves *@
+        @if (!string.IsNullOrEmpty(rainAreaPathData))
+        {
+          <path class="hourly-chart-area hourly-chart-area--rain"
+                d="@rainAreaPathData"
+                fill="url(#@RainAreaGradientId)" />
+        }
+        @if (!string.IsNullOrEmpty(tempAreaPathData))
+        {
+          <path class="hourly-chart-area hourly-chart-area--temp"
+                d="@tempAreaPathData"
+                fill="url(#@TempAreaGradientId)" />
+        }
+
         @* Horizontal gridlines and Y-axis labels *@
         @foreach (var tick in yGridTicks)
         {
@@ -129,28 +170,22 @@
                 x2="@F(PlotRight)" y2="@F(tick.Y)" />
           @if (tick.TempLabel is not null)
           {
-            @SvgText("hourly-chart-axis-label hourly-chart-axis-label--temp", PlotLeft - 8, tick.Y + 4, "end", tick.TempLabel)
+            @SvgText("hourly-chart-axis-label hourly-chart-axis-label--temp", PlotLeft - 6, tick.Y + 4, "end", tick.TempLabel)
           }
           @if (tick.RainLabel is not null)
           {
-            @SvgText("hourly-chart-axis-label hourly-chart-axis-label--rain", PlotRight + 8, tick.Y + 4, "start", tick.RainLabel)
+            @SvgText("hourly-chart-axis-label hourly-chart-axis-label--rain", PlotRight + 6, tick.Y + 4, "start", tick.RainLabel)
           }
         }
 
-        @* Comfort threshold baselines *@
-        @if (tempBaselineY is double tBaseY)
+        @* Comfort threshold baselines (on-scale or pinned edge indicator) *@
+        @if (hasTemperatureData)
         {
-          <line class="hourly-chart-baseline hourly-chart-baseline--temp"
-                x1="@F(PlotLeft)" y1="@F(tBaseY)"
-                x2="@F(PlotRight)" y2="@F(tBaseY)" />
-          @SvgText("hourly-chart-baseline-label hourly-chart-baseline-label--temp", PlotLeft + 6, BaselineLabelY(tBaseY), "start", TempBaselineLabel)
+          @SvgBaseline("temp", tempBaselinePlacement, tempBaselineY, TempBaselineLabel, alignStart: true)
         }
-        @if (rainBaselineY is double rBaseY)
+        @if (hasRainData)
         {
-          <line class="hourly-chart-baseline hourly-chart-baseline--rain"
-                x1="@F(PlotLeft)" y1="@F(rBaseY)"
-                x2="@F(PlotRight)" y2="@F(rBaseY)" />
-          @SvgText("hourly-chart-baseline-label hourly-chart-baseline-label--rain", PlotRight - 6, BaselineLabelY(rBaseY), "end", RainBaselineLabel)
+          @SvgBaseline("rain", rainBaselinePlacement, rainBaselineY, RainBaselineLabel, alignStart: false)
         }
 
         @* Baseline *@
@@ -163,7 +198,7 @@
         {
           if (point.ShowXLabel)
           {
-            @SvgText("hourly-chart-axis-label", point.X, PlotBottom + 18, "middle", point.TimeLabel)
+            @SvgText("hourly-chart-axis-label", point.X, PlotBottom + 16, "middle", point.TimeLabel)
           }
         }
 
@@ -206,15 +241,15 @@
                   width="@F(point.HitWidth)" height="@F(PlotHeight)" />
             @if (point.RainY.HasValue)
             {
-              <circle class="hourly-chart-dot hourly-chart-dot--rain"
+              <circle class="hourly-chart-dot hourly-chart-dot--rain @(point.IsRainOverComfort ? "is-over-comfort" : "is-comfortable")"
                       cx="@F(point.X)" cy="@F(point.RainY.Value)"
-                      r="@(isSelected ? "4.5" : "3")" />
+                      r="@(isSelected ? (point.IsRainOverComfort ? "5.2" : "4.5") : (point.IsRainOverComfort ? "3.8" : "3"))" />
             }
             @if (point.TempY.HasValue)
             {
-              <circle class="hourly-chart-dot hourly-chart-dot--temp"
+              <circle class="hourly-chart-dot hourly-chart-dot--temp @(point.IsTempOverComfort ? "is-over-comfort" : "is-comfortable")"
                       cx="@F(point.X)" cy="@F(point.TempY.Value)"
-                      r="@(isSelected ? "5" : "3.5")" />
+                      r="@(isSelected ? (point.IsTempOverComfort ? "5.5" : "4.8") : (point.IsTempOverComfort ? "4.2" : "3.3"))" />
             }
           </g>
         }

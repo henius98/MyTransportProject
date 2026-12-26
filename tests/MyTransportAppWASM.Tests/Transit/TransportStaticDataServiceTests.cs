@@ -46,9 +46,11 @@ public sealed class TransportStaticDataServiceTests
     Assert.False(railProvider.HasRealtimeFeed);
     Assert.True(railProvider.HasStaticData);
     Assert.True(railProvider.HasFrequencyFeed);
+    Assert.True(railProvider.HasBusynessFeed);
     Assert.Equal("Rail", railProvider.TransportType);
     Assert.Equal("http://localhost:8787/rapid-rail-kl", railProvider.StaticData?.BaseUrl);
     Assert.Equal("/data/frequencies", railProvider.StaticData?.FrequenciesPath);
+    Assert.Equal("/busyness", railProvider.StaticData?.BusynessPath);
     Assert.Equal("http://localhost:8080", devSettings["BaziFlow:BaseUrl"]);
   }
 
@@ -288,6 +290,105 @@ public sealed class TransportStaticDataServiceTests
       "https://worker.example/rapid-rail-kl/data/frequencies?include=trip_id,start_time,end_time,headway_secs&sort=trip_id,start_time&limit=1000&offset=0",
       "https://worker.example/rapid-rail-kl/map?date=2026-11-25",
       "https://worker.example/rapid-rail-kl/map?route_id=AG&date=2026-11-24"
+    ], handler.Urls);
+  }
+
+  [Fact]
+  public async Task ReadsAndCoalescesBusynessDataWithCanonicalDayScope()
+  {
+    const string busynessPayload = """
+      {
+        "provider": "rapid-rail-kl",
+        "day_scope": "mon",
+        "data_as_of": "2026-12-01",
+        "stations": [
+          {
+            "stop_id": "KJ15",
+            "stop_name": "KL SENTRAL",
+            "route_id": "KJ",
+            "stop_lat": 3.1341,
+            "stop_lon": 101.6861,
+            "source_station_code": "KJ15",
+            "busy_level": "very_high",
+            "busy_score": 100,
+            "avg_daily_entries_30d": 35000.0,
+            "avg_daily_exits_30d": 36000.0,
+            "avg_daily_total_30d": 71000.0,
+            "avg_daily_transfers_30d": 12000.0,
+            "avg_daily_entries_90d": 34000.0,
+            "avg_daily_exits_90d": 35000.0,
+            "avg_daily_total_90d": 69000.0,
+            "avg_daily_transfers_90d": 11500.0,
+            "sample_days_30d": 4,
+            "sample_days_90d": 13
+          }
+        ],
+        "segments": [
+          {
+            "route_id": "KJ",
+            "direction_id": 0,
+            "stop_sequence": 1,
+            "from_stop_id": "KJ15",
+            "from_stop_name": "KL SENTRAL",
+            "from_stop_lat": 3.1341,
+            "from_stop_lon": 101.6861,
+            "to_stop_id": "KJ14",
+            "to_stop_name": "PASAR SENI",
+            "to_stop_lat": 3.1426,
+            "to_stop_lon": 101.6953,
+            "direction_headsign": "From Putra Heights to Gombak",
+            "busy_level": "very_high",
+            "busy_score": 95,
+            "route_busy_score": 100,
+            "avg_daily_onboard_30d": 45000.0,
+            "avg_daily_onboard_90d": 44000.0,
+            "avg_train_load_30d": 260.0,
+            "avg_train_load_90d": 255.0,
+            "utilization_pct": 44.5,
+            "sample_days_30d": 4,
+            "sample_days_90d": 13
+          }
+        ]
+      }
+      """;
+
+    var railSource = new TransportStaticData(
+      "https://worker.example/rapid-rail-kl", "/data/routes", "/map", "/data/frequencies", "/busyness");
+    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var handler = new AsyncFakeHandler(request => request.RequestUri!.Query switch
+    {
+      "?kind=all&day=mon&sort=sequence" => WaitForFirstMapAsync(started, gate),
+      "?kind=all&day=all&sort=sequence" => Task.FromResult(busynessPayload.Replace("\"mon\"", "\"all\"")),
+      _ => throw new InvalidOperationException(request.RequestUri.ToString())
+    });
+    var service = new TransportStaticDataService(new HttpClient(handler));
+
+    Assert.Null(await service.GetBusynessAsync(Source, "2026-12-07")); // BusynessPath is empty on bus source
+
+    var firstTask = service.GetBusynessAsync(railSource, "2026-12-07"); // Monday
+    await started.Task;
+    var secondTask = service.GetBusynessAsync(railSource, "2026-12-14"); // Also Monday -> same canonical day=mon URL
+    gate.SetResult(busynessPayload);
+
+    var first = await firstTask;
+    var second = await secondTask;
+    var allDays = await service.GetBusynessAsync(railSource, null);
+
+    Assert.NotNull(first);
+    Assert.Same(first, second);
+    Assert.Equal("mon", first.DayScope);
+    Assert.Equal("2026-12-01", first.DataAsOf);
+    Assert.Single(first.Stations!);
+    Assert.Equal("KJ15", first.Stations![0].StopId);
+    Assert.Equal("very_high", first.Stations![0].BusyLevel);
+    Assert.Single(first.Segments!);
+    Assert.Equal(44.5, first.Segments![0].UtilizationPct);
+    Assert.Equal("all", allDays!.DayScope);
+    Assert.Equal(
+    [
+      "https://worker.example/rapid-rail-kl/busyness?kind=all&day=mon&sort=sequence",
+      "https://worker.example/rapid-rail-kl/busyness?kind=all&day=all&sort=sequence"
     ], handler.Urls);
   }
 

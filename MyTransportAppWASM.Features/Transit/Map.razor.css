@@ -129,15 +129,24 @@
 }
 
 .overlay-body {
-  padding: 16px;
+  padding: 14px 16px 10px;
   width: 100%;
   overflow: visible;
 }
 
 #panel-tracker,
 #panel-favorites {
-  max-height: calc(100vh - 185px);
+  max-height: calc(100vh - 215px);
   overflow-y: auto;
+}
+
+.overlay-status-footer {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: var(--hairline-dashed);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .overlay-tabs {
@@ -205,24 +214,27 @@
 
 .tracker-status,
 ::deep .tracker-status {
-  padding: 10px 12px;
-  border-radius: var(--radius-panel);
-  background: var(--surface-subtle);
-  border: var(--border-crisp);
-  box-shadow: var(--shadow-control);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  color: var(--text-color);
+  line-height: 1.25;
+  color: var(--text-dim);
 }
 
 .tracker-status.tracker-status--error,
 ::deep .tracker-status.tracker-status--error {
+  padding: 3px 7px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
   color: #1E1E1C;
-  border-color: var(--border-color);
   background: var(--accent-coral);
   font-weight: 700;
 }
@@ -241,6 +253,44 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--text-color);
+}
+
+::deep .static-routes-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+::deep .static-routes-field {
+  min-width: 0;
+}
+
+::deep .static-busyness-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+::deep .static-busyness-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-color);
+  cursor: pointer;
+  user-select: none;
+}
+
+::deep .static-busyness-direction {
+  min-width: 0;
+}
+
+::deep .static-busyness-note {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-dim);
 }
 
 /* Google-style Route Planner header */
@@ -401,7 +451,7 @@
 }
 
 ::deep .route-options {
-  max-height: min(360px, calc(100vh - 380px));
+  max-height: min(360px, calc(100vh - 360px));
   overflow-y: auto;
   padding-right: 6px;
   padding-bottom: 4px;
@@ -461,7 +511,7 @@
 }
 
 .planner-search-collapsed ::deep .route-options {
-  max-height: calc(100vh - 300px);
+  max-height: calc(100vh - 280px);
 }
 
 ::deep .route-option {
@@ -1034,11 +1084,11 @@
 }
 
 .pulse-dot {
-  width: 9px;
-  height: 9px;
+  width: 7px;
+  height: 7px;
   flex-shrink: 0;
   background: var(--accent-sage);
-  border: 1.5px solid var(--border-color);
+  border: 1px solid var(--border-color);
   border-radius: 50%;
   display: inline-block;
 }
@@ -1080,12 +1130,12 @@
 
   .overlay-body {
     overflow: visible;
-    padding: 14px 16px 20px;
+    padding: 12px 14px 10px;
   }
 
   #panel-tracker,
   #panel-favorites {
-    max-height: calc(52vh - 64px);
+    max-height: calc(52vh - 90px);
   }
 
   ::deep .route-options {
@@ -1296,6 +1346,104 @@
   font-weight: 600;
   font-size: 0.78rem;
   user-select: none;
+}
+
+::deep .bus-info-busyness {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  margin-bottom: 8px;
+  padding-top: 6px;
+  border-top: var(--hairline-dashed);
+}
+
+::deep .bus-info-busyness-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+::deep .bus-info-busyness-header .bus-info-schedule-label,
+::deep .bus-info-busyness-header .bus-info-direction-note {
+  margin-bottom: 0;
+}
+
+::deep .bus-info-busyness-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+::deep .bus-info-busyness-badge--low {
+  background: #dcfce7;
+  color: #14532d;
+  border: 1px solid #22c55e;
+}
+
+::deep .bus-info-busyness-badge--moderate {
+  background: #fef9c3;
+  color: #713f12;
+  border: 1px solid #eab308;
+}
+
+::deep .bus-info-busyness-badge--high {
+  background: #ffedd5;
+  color: #7c2d12;
+  border: 1px solid #f97316;
+}
+
+::deep .bus-info-busyness-badge--very_high {
+  background: #fee2e2;
+  color: #7f1d1d;
+  border: 1px solid #ef4444;
+}
+
+::deep .bus-info-busyness-segments {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+}
+
+::deep .bus-info-busyness-seg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.74rem;
+}
+
+::deep .bus-info-busyness-seg-name {
+  color: var(--text-color);
+  overflow-wrap: anywhere;
+}
+
+::deep .bus-info-busyness-dir {
+  padding-top: 6px;
+  margin-top: 6px;
+  border-top: var(--hairline-dashed);
+}
+
+::deep .bus-info-busyness-dir:first-of-type {
+  padding-top: 0;
+  margin-top: 0;
+  border-top: none;
+}
+
+::deep .bus-info-busyness-details-body {
+  margin-top: 6px;
+}
+
+::deep .bus-info-busyness-footnote {
+  margin-top: 6px;
+  font-size: 0.68rem;
+  color: var(--text-dim);
 }
 
 ::deep .transport-marker {
@@ -1710,9 +1858,10 @@
 
 .route-weather-banner {
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.72rem;
+  color: var(--text-color);
 }
 
 /* Top-right Map HUD (Weather + Locate Me) */
@@ -1732,6 +1881,7 @@
 ::deep .map-weather-hud {
   position: relative;
   pointer-events: none;
+  min-width: 0;
 }
 
 .map-locate-btn {
@@ -1800,12 +1950,18 @@
   align-items: flex-start;
   justify-content: flex-end;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 ::deep .map-weather-menu-wrap,
 ::deep .map-weather-chip {
   pointer-events: auto;
   position: relative;
+}
+
+::deep .map-weather-menu-wrap {
+  flex-shrink: 0;
 }
 
 ::deep .map-weather-btn {
@@ -1902,7 +2058,8 @@
   border: var(--border-crisp);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-control);
-  max-width: 340px;
+  min-width: 0;
+  max-width: min(520px, 100%);
 }
 
 ::deep .map-weather-chip__toggle {
@@ -1924,6 +2081,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -1937,8 +2095,10 @@
 
 ::deep .map-weather-chip__hours {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px 6px;
+  min-width: 0;
   padding-left: 8px;
   border-left: var(--hairline-dashed);
   font-family: var(--font-mono);
@@ -1953,6 +2113,7 @@
 }
 
 ::deep .map-weather-age {
+  flex-shrink: 0;
   font-family: var(--font-mono);
   font-size: 0.68rem;
   padding: 1px 5px;
@@ -1963,6 +2124,7 @@
 }
 
 ::deep .map-weather-chip__chevron {
+  flex-shrink: 0;
   font-size: 0.75rem;
   margin-left: auto;
 }
@@ -1995,6 +2157,8 @@
 
 ::deep .map-weather-chip__provider-val {
   text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 ::deep .map-weather-chip__footer {
@@ -2053,6 +2217,11 @@
     top: 60px;
     right: 12px;
     bottom: auto;
+  }
+
+  ::deep .map-weather-chip__toggle {
+    flex-wrap: wrap;
+    row-gap: 4px;
   }
 
   ::deep .map-weather-chip__hours {

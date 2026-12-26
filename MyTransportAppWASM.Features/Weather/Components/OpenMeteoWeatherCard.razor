@@ -22,14 +22,14 @@
           @foreach (var slice in Result.Periods)
           {
             <tr @key="(slice.Time, slice.Label)"
-              class="@(FetchOutlook && !slice.IsPlaceholder ? "forecast-day" : "")"
+              class="@(!slice.IsPlaceholder ? "forecast-day" : "")"
               style="border-bottom: var(--hairline-dashed);"
               @onclick="() => ShowHourlyForecastAsync(slice)">
               <td class="py-2 ps-1">
                 <div class="fw-bold">
                   <i class="@slice.Icon me-1"></i>@(Language[slice.Summary ?? "N/A"])
                 </div>
-                @if (FetchOutlook && !slice.IsPlaceholder)
+                @if (!slice.IsPlaceholder)
                 {
                   <button type="button" class="forecast-day-button text-dim tabular-nums" aria-haspopup="dialog"
                           aria-controls="@hourlyDialogId"
@@ -101,13 +101,28 @@
   else if (Result?.Periods != null && Result.Periods.Count == 1)
   {
     var slice = Result.Periods[0];
-    <div class="d-flex align-items-center panel-inset p-3 mb-2 mt-2">
+    <div class="d-flex align-items-center panel-inset p-3 mb-2 mt-2 @(!slice.IsPlaceholder ? "forecast-realtime" : "")"
+         @onclick="() => ShowHourlyForecastAsync(slice)">
       <div class="me-3 me-sm-4 fs-1 flex-shrink-0">
         <i class="@slice.Icon"></i>
       </div>
       <div class="flex-grow-1" style="min-width: 0;">
         <div class="d-flex justify-content-end align-items-center mb-1">
-          <span class="text-dim tabular-nums" style="font-family: var(--font-mono); font-size: 0.78rem;">@MalaysiaTime.Convert(slice.Time).ToString("ddd, dd MMM HH:mm")</span>
+          @if (!slice.IsPlaceholder)
+          {
+            <button type="button" class="forecast-day-button forecast-realtime-button text-dim tabular-nums"
+                    aria-haspopup="dialog"
+                    aria-controls="@hourlyDialogId"
+                    aria-label="@($"View hourly forecast for {MalaysiaTime.Convert(slice.Time):dddd, dd MMMM yyyy}")"
+                    @onclick="() => ShowHourlyForecastAsync(slice)" @onclick:stopPropagation="true">
+              @MalaysiaTime.Convert(slice.Time).ToString("ddd, dd MMM HH:mm")
+              <i class="bi bi-chevron-right ms-1" aria-hidden="true"></i>
+            </button>
+          }
+          else
+          {
+            <span class="text-dim tabular-nums" style="font-family: var(--font-mono); font-size: 0.78rem;">@MalaysiaTime.Convert(slice.Time).ToString("ddd, dd MMM HH:mm")</span>
+          }
         </div>
 
         <div class="fw-bold mb-2 fs-5" style="letter-spacing: -0.01em;">@(Language[slice.Summary ?? "N/A"])</div>
@@ -137,10 +152,7 @@
   }
 </WeatherCardShell>
 
-@if (FetchOutlook)
-{
-  <OpenMeteoHourlyDialog @ref="hourlyDialog" DialogId="@hourlyDialogId" Query="Query" />
-}
+<OpenMeteoHourlyDialog @ref="hourlyDialog" DialogId="@hourlyDialogId" Query="Query" />
 
 @code {
   [CascadingParameter]
@@ -166,7 +178,7 @@
 
   // Filter logic
   private Task ShowHourlyForecastAsync(WeatherTimeSlice slice) =>
-    FetchOutlook && hourlyDialog is not null
+    !slice.IsPlaceholder && hourlyDialog is not null
       ? hourlyDialog.ShowAsync(slice)
       : Task.CompletedTask;
 

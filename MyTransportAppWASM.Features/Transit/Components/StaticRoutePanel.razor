@@ -1,84 +1,135 @@
-
 @if (TransportProviders.Any(provider => provider.HasStaticData))
 {
-    <div class="static-routes mt-3">
-        <h3 class="fs-6 mb-2">@(Language?["StaticRoutesHeading"] ?? "Routes and estimated departures")</h3>
+  <div class="static-routes mt-3">
+    <h3 class="fs-6 mb-2">@(Language?["StaticRoutesHeading"] ?? "Routes and estimated departures")</h3>
+    <div class="static-routes-controls">
+      <div class="static-routes-field">
         <label class="form-label" for="static-date-input">@(Language?["ServiceDateLabel"] ?? "Date")</label>
-        <input id="static-date-input"
-               name="staticDate"
-               type="date"
-               class="form-input"
-               value="@SelectedDate"
+        <input id="static-date-input" name="staticDate" type="date" class="form-input" value="@SelectedDate"
                @onchange="OnDateChanged" />
-        <label class="form-label mt-2" for="static-provider-select">@(Language?["ProviderLabel"] ?? "Provider")</label>
-        <select id="static-provider-select" name="staticProvider" class="form-input" value="@SelectedProviderIndex" @onchange="OnProviderChanged">
-            <option value="-1">@(Language?["ChooseProviderOption"] ?? "Choose a provider")</option>
-            @for (var index = 0; index < TransportProviders.Count; index++)
+      </div>
+      <div class="static-routes-field">
+        <label class="form-label" for="static-provider-select">@(Language?["ProviderLabel"] ?? "Provider")</label>
+        <select id="static-provider-select" name="staticProvider" class="form-input" value="@SelectedProviderIndex"
+                @onchange="OnProviderChanged">
+          <option value="-1">@(Language?["ChooseProviderOption"] ?? "Choose a provider")</option>
+          @for (var index = 0; index < TransportProviders.Count; index++)
+          {
+            if (TransportProviders[index].HasStaticData)
             {
-                if (TransportProviders[index].HasStaticData)
-                {
-                    <option value="@index">@TransportProviders[index].Name</option>
-                }
+              <option value="@index">@TransportProviders[index].Name</option>
             }
+          }
         </select>
-        @if (HasSelectedStaticData)
-        {
-            <label class="form-label mt-2" for="static-route-select">@(Language?["RouteLabel"] ?? "Route")</label>
-            <select id="static-route-select" name="staticRoute" class="form-input" value="@SelectedRouteId" @onchange="OnRouteChanged" disabled="@(Routes.Count == 0)">
-                <option value="">@(Language?["AllRoutesOption"] ?? "All routes")</option>
-                @foreach (var route in Routes)
-                {
-                    var shortName = string.IsNullOrWhiteSpace(route.RouteShortName) ? route.RouteId : route.RouteShortName;
-                    <option @key="route.RouteId" value="@route.RouteId">@(string.IsNullOrWhiteSpace(route.RouteLongName) ? shortName : $"{shortName} ({route.RouteLongName})")</option>
-                }
-            </select>
-            <div class="@(IsErrorStatus ? "tracker-status tracker-status--error mt-2" : "small mt-2")"
-                 role="@(IsErrorStatus ? "alert" : "status")"
-                 aria-live="@(IsErrorStatus ? "assertive" : "polite")">
-                @if (IsErrorStatus)
-                {
-                    <i class="bi bi-exclamation-triangle-fill flex-shrink-0" aria-hidden="true"></i>
-                }
-                <span>@Status</span>
-            </div>
-        }
+      </div>
     </div>
-}
+    @if (HasSelectedStaticData)
+    {
+      <label class="form-label mt-2" for="static-route-select">@(Language?["RouteLabel"] ?? "Route")</label>
+      <select id="static-route-select" name="staticRoute" class="form-input" value="@SelectedRouteId"
+              @onchange="OnRouteChanged" disabled="@(Routes.Count == 0)">
+        <option value="">@(Language?["AllRoutesOption"] ?? "All routes")</option>
+        @foreach (var route in Routes)
+        {
+          var shortName = string.IsNullOrWhiteSpace(route.RouteShortName) ? route.RouteId : route.RouteShortName;
+          <option @key="route.RouteId" value="@route.RouteId">@(string.IsNullOrWhiteSpace(route.RouteLongName) ? shortName :
+                  $"{shortName} ({route.RouteLongName})")</option>
+          }
+        </select>
+        @if (Busyness.HasFeed)
+        {
+          <div class="static-busyness-controls mt-2">
+            <label class="static-busyness-toggle" for="static-busyness-toggle">
+              <input id="static-busyness-toggle"
+                     name="staticBusynessOverlay"
+                     type="checkbox"
+                     checked="@Busyness.ShowOverlay"
+                     @onchange="OnBusynessOverlayChanged" />
+              <span>@(Language?.GetOrDefault("BusynessOverlayToggle", "Busyness overlay") ?? "Busyness overlay")</span>
+            </label>
+            @if (Busyness.ShowOverlay && Busyness.Options.Count > 1)
+            {
+              <div class="static-busyness-direction">
+                <label class="form-label" for="static-busyness-direction-select">@(Language?.GetOrDefault("BusynessDirectionLabel", "Direction") ?? "Direction")</label>
+                <select id="static-busyness-direction-select"
+                        name="staticBusynessDirection"
+                        class="form-input"
+                        value="@(Busyness.SelectedDirectionId?.ToString() ?? string.Empty)"
+                        @onchange="OnBusynessDirectionChanged">
+                  <option value="">@(Language?.GetOrDefault("BusynessBothPeakOption", "Both (peak)") ?? "Both (peak)")</option>
+                  @foreach (var option in Busyness.Options)
+                  {
+                    <option @key="option.DirectionId" value="@option.DirectionId">@option.Headsign</option>
+                  }
+                </select>
+              </div>
+            }
+            @if (Busyness.ShowOverlay && Busyness.IsUnavailable)
+            {
+              <div class="static-busyness-note" role="status" aria-live="polite">
+                @(Language?.GetOrDefault("BusynessUnavailableNote", "Busyness data unavailable") ?? "Busyness data unavailable")
+              </div>
+            }
+          </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(Status))
+        {
+          <div class="@(IsErrorStatus ? "tracker-status tracker-status--error mt-1" : "tracker-status mt-1")"
+               role="@(IsErrorStatus ? "alert" : "status")" aria-live="@(IsErrorStatus ? "assertive" : "polite")">
+            @if (IsErrorStatus)
+            {
+              <i class="bi bi-exclamation-triangle-fill flex-shrink-0" aria-hidden="true"></i>
+            }
+            <span>@Status</span>
+          </div>
+        }
+      }
+    </div>
+  }
 
 @code {
-    [CascadingParameter]
-    private LanguageService? Language { get; set; }
+  [CascadingParameter]
+  private LanguageService? Language { get; set; }
 
-    [Parameter, EditorRequired]
-    public IReadOnlyList<TransportProvider> TransportProviders { get; set; } = [];
+  [Parameter, EditorRequired]
+  public IReadOnlyList<TransportProvider> TransportProviders { get; set; } = [];
 
-    [Parameter]
-    public int SelectedProviderIndex { get; set; } = -1;
+  [Parameter]
+  public int SelectedProviderIndex { get; set; } = -1;
 
-    [Parameter]
-    public bool HasSelectedStaticData { get; set; }
+  [Parameter]
+  public bool HasSelectedStaticData { get; set; }
 
-    [Parameter]
-    public string SelectedRouteId { get; set; } = string.Empty;
+  [Parameter]
+  public string SelectedRouteId { get; set; } = string.Empty;
 
-    [Parameter]
-    public string SelectedDate { get; set; } = string.Empty;
+  [Parameter]
+  public string SelectedDate { get; set; } = string.Empty;
 
-    [Parameter]
-    public IReadOnlyList<StaticRoute> Routes { get; set; } = [];
+  [Parameter]
+  public IReadOnlyList<StaticRoute> Routes { get; set; } = [];
 
-    [Parameter]
-    public string Status { get; set; } = string.Empty;
+  [Parameter]
+  public string Status { get; set; } = string.Empty;
 
-    [Parameter]
-    public bool IsErrorStatus { get; set; }
+  [Parameter]
+  public bool IsErrorStatus { get; set; }
 
-    [Parameter]
-    public EventCallback<ChangeEventArgs> OnProviderChanged { get; set; }
+  [Parameter]
+  public EventCallback<ChangeEventArgs> OnProviderChanged { get; set; }
 
-    [Parameter]
-    public EventCallback<ChangeEventArgs> OnRouteChanged { get; set; }
+  [Parameter]
+  public EventCallback<ChangeEventArgs> OnRouteChanged { get; set; }
 
-    [Parameter]
-    public EventCallback<ChangeEventArgs> OnDateChanged { get; set; }
+  [Parameter]
+  public EventCallback<ChangeEventArgs> OnDateChanged { get; set; }
+
+  [Parameter]
+  public BusynessPanelState Busyness { get; set; } = BusynessPanelState.Empty;
+
+  [Parameter]
+  public EventCallback<ChangeEventArgs> OnBusynessOverlayChanged { get; set; }
+
+  [Parameter]
+  public EventCallback<ChangeEventArgs> OnBusynessDirectionChanged { get; set; }
 }

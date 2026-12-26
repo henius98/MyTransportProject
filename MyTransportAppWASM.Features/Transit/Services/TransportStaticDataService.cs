@@ -11,6 +11,7 @@ public sealed class TransportStaticDataService(HttpClient httpClient) : ITranspo
   private readonly ConcurrentDictionary<string, Lazy<Task<List<StaticRoute>>>> _inFlightRoutes = new(StringComparer.Ordinal);
   private readonly ConcurrentDictionary<string, Lazy<Task<string>>> _inFlightMaps = new(StringComparer.Ordinal);
   private readonly ConcurrentDictionary<string, Lazy<Task<List<StaticFrequency>>>> _inFlightFrequencies = new(StringComparer.Ordinal);
+  private readonly ConcurrentDictionary<string, Lazy<Task<RailBusynessResponse?>>> _inFlightBusyness = new(StringComparer.Ordinal);
 
   public Task<List<StaticRoute>> GetRoutesAsync(TransportStaticData source, CancellationToken cancellationToken = default)
   {
@@ -174,6 +175,57 @@ public sealed class TransportStaticDataService(HttpClient httpClient) : ITranspo
     }
 
     return frequencies;
+  }
+
+  public Task<RailBusynessResponse?> GetBusynessAsync(
+    TransportStaticData source,
+    string? serviceDate = null,
+    CancellationToken cancellationToken = default)
+  {
+    if (string.IsNullOrWhiteSpace(source.BaseUrl) || string.IsNullOrWhiteSpace(source.BusynessPath))
+    {
+      return Task.FromResult<RailBusynessResponse?>(null);
+    }
+
+    var dayScope = ResolveBusynessDayScope(serviceDate);
+    var url = BuildUrl(source, source.BusynessPath, $"?kind=all&day={dayScope}&sort=sequence");
+    return CoalesceAsync(_inFlightBusyness, url, () => FetchBusynessAsync(url), cancellationToken);
+  }
+
+  private async Task<RailBusynessResponse?> FetchBusynessAsync(string url)
+  {
+    using var buffer = await ReadBoundedStreamAsync(url, "Static busyness", CancellationToken.None);
+    return await JsonSerializer.DeserializeAsync(
+      buffer,
+      FeaturesJsonSerializerContext.Default.RailBusynessResponse,
+      CancellationToken.None);
+  }
+
+  internal static string ResolveBusynessDayScope(string? serviceDate)
+  {
+    var trimmed = serviceDate?.Trim();
+    if (string.IsNullOrEmpty(trimmed))
+    {
+      return "all";
+    }
+
+    if (DateOnly.TryParseExact(trimmed, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ||
+        DateOnly.TryParseExact(trimmed, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed))
+    {
+      return parsed.DayOfWeek switch
+      {
+        DayOfWeek.Monday => "mon",
+        DayOfWeek.Tuesday => "tue",
+        DayOfWeek.Wednesday => "wed",
+        DayOfWeek.Thursday => "thu",
+        DayOfWeek.Friday => "fri",
+        DayOfWeek.Saturday => "sat",
+        DayOfWeek.Sunday => "sun",
+        _ => "all"
+      };
+    }
+
+    return "all";
   }
 
   private static async Task<T> CoalesceAsync<T>(

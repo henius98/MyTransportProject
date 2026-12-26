@@ -76,6 +76,7 @@ public partial class Map
     if (_isDisposed) return;
     if (Session.SetActiveRoute(routeId, announceRoute: true, filterVehicles: true))
     {
+      isSearchPanelCollapsed = true;
       await SyncMarkersFromCacheAsync();
       if (MapWeather.Preferences.ShowRouteWeather)
       {

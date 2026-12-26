@@ -766,4 +766,270 @@ public class TransitMapSessionTests
     Assert.NotNull(updated);
     staticData.Verify(s => s.GetMapAsync(railSource, string.Empty, "2026-12-05", It.IsAny<CancellationToken>()), Times.Once);
   }
+
+  [Fact]
+  public async Task SelectStaticRouteAsync_LoadsAndFiltersBusynessDataAndSupportsDirectionToggle()
+  {
+    var railSource = new TransportStaticData(
+      "https://worker.example/rapid-rail-kl",
+      "/data/routes",
+      "/map",
+      "/data/frequencies",
+      "/busyness");
+    var providers = new[]
+    {
+      new TransportProvider("Rapid Rail KL", "", 3.139, 101.6869, 60, "Rail", railSource)
+    };
+    const string railMapGeoJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          { "type": "Feature", "geometry": { "type": "Point", "coordinates": [101.68, 3.13] }, "properties": { "kind": "stop", "route_id": "KJ", "stop_id": "KJ15" } }
+        ]
+      }
+      """;
+    var busynessResponse = new RailBusynessResponse(
+      "rapid-rail-kl",
+      "mon",
+      "2026-12-01",
+      Stations:
+      [
+        new StationBusyness("KJ15", "KL SENTRAL", "KJ", 3.1341, 101.6861, "KJ15", "very_high", 100, 35000, 36000, 71000, 12000, 34000, 35000, 69000, 11500, 4, 13),
+        new StationBusyness("KG18A", "BUKIT BINTANG", "KGL", 3.1466, 101.7114, "KG18", "high", 75, 25000, 26000, 51000, 0, 24000, 25000, 49000, 0, 4, 13)
+      ],
+      Segments:
+      [
+        new SegmentBusyness("KJ", 0, 1, "KJ15", "KL SENTRAL", 3.1341, 101.6861, "KJ14", "PASAR SENI", 3.1426, 101.6953, "To Gombak", "very_high", 95, 100, 45000, 44000, 260, 255, 44.5, 4, 13),
+        new SegmentBusyness("KJ", 1, 1, "KJ14", "PASAR SENI", 3.1426, 101.6953, "KJ15", "KL SENTRAL", 3.1341, 101.6861, "To Putra Heights", "high", 80, 82, 38000, 37000, 219, 213, 37.2, 4, 13),
+        new SegmentBusyness("KGL", 0, 1, "KG18A", "BUKIT BINTANG", 3.1466, 101.7114, "KG20", "TRX", 3.1422, 101.7203, "To Kajang", "moderate", 55, 60, 22000, 21000, 127, 121, 21.5, 4, 13)
+      ]);
+
+    var staticData = new Mock<ITransportStaticDataService>();
+    staticData.Setup(s => s.GetRoutesAsync(railSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new StaticRoute("KJ", "KJL", "Kelana Jaya Line"), new StaticRoute("KGL", "KGL", "Kajang Line")]);
+    staticData.Setup(s => s.GetMapAsync(railSource, string.Empty, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(railMapGeoJson);
+    staticData.Setup(s => s.GetFrequenciesAsync(railSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([]);
+    staticData.Setup(s => s.GetBusynessAsync(railSource, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(busynessResponse);
+
+    using var session = CreateSession(staticData: staticData, providers: providers);
+    await session.SelectStaticProviderAsync(0);
+    Assert.True(session.HasSelectedBusynessFeed);
+    Assert.True(session.ShowBusynessOverlay);
+
+    await session.SelectStaticRouteAsync("KJ");
+    Assert.False(session.IsBusynessUnavailable);
+    Assert.NotNull(session.ActiveBusynessData);
+    Assert.Single(session.ActiveBusynessData!.Stations!);
+    Assert.Equal("KJ15", session.ActiveBusynessData.Stations![0].StopId);
+    Assert.Equal(2, session.ActiveBusynessData.Segments!.Count);
+    Assert.Equal([new BusynessDirectionOption(0, "To Gombak"), new BusynessDirectionOption(1, "To Putra Heights")], session.BusynessDirectionOptions);
+
+    Assert.True(session.SetBusynessDirection(0));
+    Assert.Equal(0, session.SelectedBusynessDirectionId);
+    Assert.True(session.SetBusynessOverlayEnabled(false));
+    Assert.False(session.ShowBusynessOverlay);
+
+    // Switching to "All routes" exposes all stations/segments and clears direction selection.
+    await session.SelectStaticRouteAsync(string.Empty);
+    Assert.Equal(2, session.ActiveBusynessData!.Stations!.Count);
+    Assert.Equal(3, session.ActiveBusynessData.Segments!.Count);
+    Assert.Empty(session.BusynessDirectionOptions);
+    Assert.Null(session.SelectedBusynessDirectionId);
+  }
+
+  [Fact]
+  public async Task SelectStaticRouteAsync_DegradesGracefullyWhenBusynessFails()
+  {
+    var railSource = new TransportStaticData(
+      "https://worker.example/rapid-rail-kl",
+      "/data/routes",
+      "/map",
+      "/data/frequencies",
+      "/busyness");
+    var providers = new[]
+    {
+      new TransportProvider("Rapid Rail KL", "", 3.139, 101.6869, 60, "Rail", railSource)
+    };
+    const string railMapGeoJson = """{"type":"FeatureCollection","features":[]}""";
+
+    var staticData = new Mock<ITransportStaticDataService>();
+    staticData.Setup(s => s.GetRoutesAsync(railSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new StaticRoute("KJ", "KJL", "Kelana Jaya Line")]);
+    staticData.Setup(s => s.GetMapAsync(railSource, string.Empty, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(railMapGeoJson);
+    staticData.Setup(s => s.GetFrequenciesAsync(railSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([]);
+    staticData.Setup(s => s.GetBusynessAsync(railSource, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new HttpRequestException("Not Found", null, System.Net.HttpStatusCode.NotFound));
+
+    using var session = CreateSession(staticData: staticData, providers: providers);
+    await session.SelectStaticProviderAsync(0);
+    var map = await session.SelectStaticRouteAsync("KJ");
+
+    Assert.NotNull(map);
+    Assert.False(session.IsStaticErrorStatus);
+    Assert.Null(session.ActiveBusynessData);
+    Assert.True(session.IsBusynessUnavailable);
+  }
+
+  [Fact]
+  public async Task SelectStaticRouteAsync_ReusesCachedNonTodayRailMapAcrossRouteSwitchesWithBusyness()
+  {
+    var railSource = new TransportStaticData(
+      "https://worker.example/rapid-rail-kl",
+      "/data/routes",
+      "/map",
+      "/data/frequencies",
+      "/busyness");
+    var providers = new[]
+    {
+      new TransportProvider("Rapid Rail KL", "", 3.139, 101.6869, 60, "Rail", railSource)
+    };
+    const string railMapGeoJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          { "type": "Feature", "geometry": { "type": "Point", "coordinates": [101.68, 3.13] }, "properties": { "kind": "stop", "route_id": "KJ", "stop_id": "KJ15" } },
+          { "type": "Feature", "geometry": { "type": "Point", "coordinates": [101.70, 3.15] }, "properties": { "kind": "stop", "route_id": "AG", "stop_id": "AG1" } }
+        ]
+      }
+      """;
+    var tomorrow = MalaysiaTime.Today.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    var staticData = new Mock<ITransportStaticDataService>();
+    staticData.Setup(s => s.GetRoutesAsync(railSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new StaticRoute("KJ", "KJL"), new StaticRoute("AG", "AGL")]);
+    staticData.Setup(s => s.GetMapAsync(railSource, string.Empty, tomorrow, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(railMapGeoJson);
+    staticData.Setup(s => s.GetFrequenciesAsync(railSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new StaticFrequency("KJ_0", "06:00:00", "07:00:00", 600)]);
+    staticData.Setup(s => s.GetBusynessAsync(railSource, tomorrow, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new RailBusynessResponse(
+        "rapid-rail-kl",
+        "tue",
+        "2026-12-01",
+        Stations: [new StationBusyness("KJ15", "KL SENTRAL", "KJ", 3.13, 101.68, "KJ15", "high", 80, 1000, 1000, 2000, 0, 1000, 1000, 2000, 0, 4, 13)],
+        Segments: []));
+
+    using var session = CreateSession(staticData: staticData, providers: providers);
+    await session.SelectStaticProviderAsync(0);
+    Assert.True(session.TrySetStaticDate(tomorrow));
+
+    Assert.NotNull(await session.SelectStaticRouteAsync("KJ"));
+    Assert.NotNull(await session.SelectStaticRouteAsync("AG"));
+
+    staticData.Verify(s => s.GetMapAsync(railSource, string.Empty, tomorrow, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task BusynessDirectionStateResetsWhenMapLoadFailsOrVehicleSelectionFails()
+  {
+    var railSource = new TransportStaticData(
+      "https://worker.example/rapid-rail-kl",
+      "/data/routes",
+      "/map",
+      "",
+      "/busyness");
+    var busSource = new TransportStaticData("https://worker.example/rapid-bus", "/routes", "/map");
+    var providers = new[]
+    {
+      new TransportProvider("Rapid Rail KL", "", 3.139, 101.6869, 60, "Rail", railSource),
+      new TransportProvider("Rapid Bus KL", "https://feed.test/bus", 3.139, 101.6869, 30, "Bus", busSource)
+    };
+    var busynessResponse = new RailBusynessResponse(
+      "rapid-rail-kl",
+      "mon",
+      "2026-12-01",
+      Stations: [],
+      Segments:
+      [
+        new SegmentBusyness("KJ", 0, 1, "KJ15", "KL SENTRAL", 3.1341, 101.6861, "KJ14", "PASAR SENI", 3.1426, 101.6953, "To Gombak", "very_high", 95, 100, 45000, 44000, 260, 255, 44.5, 4, 13),
+        new SegmentBusyness("KJ", 1, 1, "KJ14", "PASAR SENI", 3.1426, 101.6953, "KJ15", "KL SENTRAL", 3.1341, 101.6861, "To Putra Heights", "high", 80, 82, 38000, 37000, 219, 213, 37.2, 4, 13)
+      ]);
+
+    var staticData = new Mock<ITransportStaticDataService>();
+    staticData.Setup(s => s.GetRoutesAsync(railSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new StaticRoute("KJ", "KJL"), new StaticRoute("AG", "AGL")]);
+    staticData.Setup(s => s.GetRoutesAsync(busSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new StaticRoute("U4200", "420")]);
+    staticData.Setup(s => s.GetMapAsync(railSource, "KJ", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync("""{"type":"FeatureCollection","features":[]}""");
+    staticData.Setup(s => s.GetMapAsync(railSource, "AG", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new HttpRequestException("503"));
+    staticData.Setup(s => s.GetBusynessAsync(railSource, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(busynessResponse);
+
+    using var session = CreateSession(staticData: staticData, providers: providers);
+    await session.SelectStaticProviderAsync(0);
+    await session.SelectStaticRouteAsync("KJ");
+    Assert.True(session.SetBusynessDirection(0));
+    Assert.Equal(2, session.BusynessDirectionOptions.Count);
+
+    // Failed route map load clears stale direction options from KJ.
+    Assert.Null(await session.SelectStaticRouteAsync("AG"));
+    Assert.Null(session.ActiveBusynessData);
+    Assert.Empty(session.BusynessDirectionOptions);
+    Assert.Null(session.SelectedBusynessDirectionId);
+
+    // Reload KJ, then click an unmatched vehicle on another provider: stale rail busyness must clear.
+    await session.SelectStaticRouteAsync("KJ");
+    Assert.Equal(2, session.BusynessDirectionOptions.Count);
+    Assert.Null(await session.SelectVehicleRouteAsync("Rapid Bus KL", "UnknownRoute"));
+    Assert.Null(session.ActiveBusynessData);
+    Assert.Empty(session.BusynessDirectionOptions);
+    Assert.Null(session.SelectedBusynessDirectionId);
+  }
+
+  [Fact]
+  public async Task SwitchingToDifferentRouteOnSameProviderResetsSelectedBusynessDirection()
+  {
+    var railSource = new TransportStaticData(
+      "https://worker.example/rapid-rail-kl",
+      "/data/routes",
+      "/map",
+      "",
+      "/busyness");
+    var providers = new[]
+    {
+      new TransportProvider("Rapid Rail KL", "", 3.139, 101.6869, 60, "Rail", railSource)
+    };
+    var busynessResponse = new RailBusynessResponse(
+      "rapid-rail-kl",
+      "mon",
+      "2026-12-01",
+      Stations: [],
+      Segments:
+      [
+        new SegmentBusyness("KJ", 0, 1, "KJ15", "KL SENTRAL", 3.1341, 101.6861, "KJ14", "PASAR SENI", 3.1426, 101.6953, "To Gombak", "very_high", 95, 100, 45000, 44000, 260, 255, 44.5, 4, 13),
+        new SegmentBusyness("KJ", 1, 1, "KJ14", "PASAR SENI", 3.1426, 101.6953, "KJ15", "KL SENTRAL", 3.1341, 101.6861, "To Putra Heights", "high", 80, 82, 38000, 37000, 219, 213, 37.2, 4, 13),
+        new SegmentBusyness("AG", 0, 1, "AG1", "SENTUL TIMUR", 3.185, 101.695, "AG2", "SENTUL", 3.178, 101.695, "To Ampang", "moderate", 55, 60, 20000, 19000, 110, 105, 22.0, 4, 13),
+        new SegmentBusyness("AG", 1, 1, "AG2", "SENTUL", 3.178, 101.695, "AG1", "SENTUL TIMUR", 3.185, 101.695, "To Sentul Timur", "moderate", 50, 55, 18000, 17000, 100, 95, 20.0, 4, 13)
+      ]);
+
+    var staticData = new Mock<ITransportStaticDataService>();
+    staticData.Setup(s => s.GetRoutesAsync(railSource, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new StaticRoute("KJ", "KJL"), new StaticRoute("AG", "AGL")]);
+    staticData.Setup(s => s.GetMapAsync(railSource, It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync("""{"type":"FeatureCollection","features":[]}""");
+    staticData.Setup(s => s.GetBusynessAsync(railSource, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(busynessResponse);
+
+    using var session = CreateSession(staticData: staticData, providers: providers);
+    await session.SelectStaticProviderAsync(0);
+    await session.SelectStaticRouteAsync("KJ");
+    Assert.True(session.SetBusynessDirection(0));
+    Assert.Equal(0, session.SelectedBusynessDirectionId);
+
+    // Switching to AG via SelectStaticRouteAsync must reset direction even though AG also has DirectionId 0.
+    await session.SelectStaticRouteAsync("AG");
+    Assert.Null(session.SelectedBusynessDirectionId);
+
+    // Switching back to KJ via SelectVehicleRouteAsync must also reset direction.
+    Assert.True(session.SetBusynessDirection(1));
+    await session.SelectVehicleRouteAsync("Rapid Rail KL", "KJ", "KJL");
+    Assert.Null(session.SelectedBusynessDirectionId);
+  }
 }

@@ -140,11 +140,11 @@ public class OpenMeteoWeatherCardTests
       js.Verify(runtime => runtime.InvokeAsync<It.IsAnyType>("dialogHelper.showModal", It.IsAny<object[]>()), Times.Once);
 
       var markup = await renderer.Dispatcher.InvokeAsync(html.ToHtmlString);
+      Assert.Contains("hourly-chart-svg", markup);
       Assert.Contains("00:00", markup);
       Assert.Contains("23:00", markup);
       Assert.Contains("4.2 mm", markup);
-      Assert.Contains("12 km/h", markup);
-      Assert.True(markup.IndexOf("First hour", StringComparison.Ordinal) < markup.IndexOf("Last hour", StringComparison.Ordinal));
+      Assert.True(markup.IndexOf("00:00", StringComparison.Ordinal) < markup.IndexOf("23:00", StringComparison.Ordinal));
       Assert.Equal(2, hourlyResult.Periods.Count);
     });
   }
@@ -158,10 +158,10 @@ public class OpenMeteoWeatherCardTests
       await ClickAsync(card, renderer, "ShowHourlyForecastAsync", Day);
       Assert.Contains("Hourly forecast is unavailable", await renderer.Dispatcher.InvokeAsync(html.ToHtmlString));
 
-      SetupHourly(planner, new WeatherProviderResult { Periods = [Day with { Summary = "Recovered forecast" }] });
+      SetupHourly(planner, new WeatherProviderResult { Periods = [Day with { Summary = "Recovered forecast", TemperatureC = 29.5 }] });
       await ClickAsync(card, renderer, "RefreshHourlyForecastAsync");
 
-      Assert.Contains("Recovered forecast", await renderer.Dispatcher.InvokeAsync(html.ToHtmlString));
+      Assert.Contains("29.5", await renderer.Dispatcher.InvokeAsync(html.ToHtmlString));
       planner.Verify(service => service.GetHourlyForecastAsync(
               It.IsAny<WeatherQuery>(),
               Day.Time.Date,
@@ -184,7 +184,7 @@ public class OpenMeteoWeatherCardTests
               .ReturnsAsync(new WeatherProviderResult
               {
                 IsCached = true,
-                Periods = [Day with { Summary = "Cached conditions" }]
+                Periods = [Day with { Summary = "Cached conditions", TemperatureC = 26.4 }]
               });
       planner.Setup(service => service.GetHourlyForecastAsync(
                   It.IsAny<WeatherQuery>(),
@@ -196,21 +196,21 @@ public class OpenMeteoWeatherCardTests
       await ClickAsync(card, renderer, "ShowHourlyForecastAsync", Day);
       var markup = await renderer.Dispatcher.InvokeAsync(html.ToHtmlString);
       Assert.Contains("Cached forecast", markup);
-      Assert.Contains("Cached conditions", markup);
+      Assert.Contains("26.4", markup);
       Assert.Contains("Fetch latest hourly forecast from Open-Meteo", markup);
 
       var refresh = ClickAsync(card, renderer, "RefreshHourlyForecastAsync");
       markup = await renderer.Dispatcher.InvokeAsync(html.ToHtmlString);
       Assert.Contains("Loading hourly forecast", markup);
-      Assert.DoesNotContain("Cached conditions", markup);
+      Assert.DoesNotContain("26.4", markup);
       freshResponse.SetResult(new WeatherProviderResult
       {
-        Periods = [Day with { Summary = "Fresh conditions" }]
+        Periods = [Day with { Summary = "Fresh conditions", TemperatureC = 31.8 }]
       });
       await refresh;
 
       markup = await renderer.Dispatcher.InvokeAsync(html.ToHtmlString);
-      Assert.Contains("Fresh conditions", markup);
+      Assert.Contains("31.8", markup);
       Assert.DoesNotContain("Cached forecast", markup);
       planner.Verify(service => service.GetHourlyForecastAsync(
               It.IsAny<WeatherQuery>(),
@@ -235,7 +235,7 @@ public class OpenMeteoWeatherCardTests
       var firstClick = ClickAsync(card, renderer, "ShowHourlyForecastAsync", Day);
       Assert.Contains("Loading hourly forecast", await renderer.Dispatcher.InvokeAsync(html.ToHtmlString));
 
-      var nextDay = Day with { Time = Day.Time.AddDays(1), Summary = "Latest selection" };
+      var nextDay = Day with { Time = Day.Time.AddDays(1), Summary = "Latest selection", TemperatureC = 33.4 };
       planner.Setup(service => service.GetHourlyForecastAsync(
                   It.IsAny<WeatherQuery>(),
                   nextDay.Time.Date,
@@ -243,12 +243,12 @@ public class OpenMeteoWeatherCardTests
                   It.IsAny<CancellationToken>()))
               .ReturnsAsync(new WeatherProviderResult { Periods = [nextDay] });
       await ClickAsync(card, renderer, "ShowHourlyForecastAsync", nextDay);
-      pending.SetResult(new WeatherProviderResult { Periods = [Day with { Summary = "Stale selection" }] });
+      pending.SetResult(new WeatherProviderResult { Periods = [Day with { Summary = "Stale selection", TemperatureC = 22.1 }] });
       await firstClick;
 
       var markup = await renderer.Dispatcher.InvokeAsync(html.ToHtmlString);
-      Assert.Contains("Latest selection", markup);
-      Assert.DoesNotContain("Stale selection", markup);
+      Assert.Contains("33.4", markup);
+      Assert.DoesNotContain("22.1", markup);
     });
   }
 
@@ -283,6 +283,8 @@ public class OpenMeteoWeatherCardTests
     var locationButton = cut.Find(".hourly-forecast-location");
     Assert.Contains(longAddress, locationButton.TextContent);
     Assert.Equal("false", locationButton.GetAttribute("aria-expanded"));
+
+    cut.FindAll(".hourly-view-btn").First(b => b.TextContent.Contains("Table", StringComparison.Ordinal)).Click();
     Assert.Single(cut.FindAll(".hourly-forecast-table-wrap"));
     Assert.NotEmpty(cut.FindAll(".hourly-col-rain"));
     Assert.NotEmpty(cut.FindAll(".hourly-col-precip"));
@@ -292,6 +294,78 @@ public class OpenMeteoWeatherCardTests
     locationButton = cut.Find(".hourly-forecast-location");
     Assert.Equal("true", locationButton.GetAttribute("aria-expanded"));
     Assert.Contains("is-expanded", locationButton.ClassList);
+  }
+
+  [Fact]
+  public void RealtimeCardExpandsHourlyForecastAndIgnoresPlaceholder()
+  {
+    var realtimeSlice = new WeatherTimeSlice
+    {
+      Label = "Realtime",
+      Time = MalaysiaTime.At(MalaysiaTime.Today.AddHours(14)),
+      TemperatureC = 31.4,
+      ProbabilityOfRain = 0.6,
+      PrecipitationMm = 1.5,
+      Summary = "Light rain",
+      Icon = "bi-cloud-rain-fill text-primary"
+    };
+    var query = new WeatherQuery
+    {
+      Latitude = 3.139,
+      Longitude = 101.6869,
+      PlaceName = "Kuala Lumpur"
+    };
+
+    using var ctx = new BunitContext();
+    var planner = new Mock<IWeatherPlannerService>();
+    SetupHourly(planner, new WeatherProviderResult
+    {
+      Periods =
+      [
+        realtimeSlice with { Time = MalaysiaTime.At(MalaysiaTime.Today.AddHours(9)), Summary = "Morning sun", TemperatureC = 28.5 },
+        realtimeSlice with { Time = MalaysiaTime.At(MalaysiaTime.Today.AddHours(15)), Summary = "Afternoon shower", TemperatureC = 32.0 }
+      ]
+    });
+    ctx.Services.AddSingleton(planner.Object);
+    ctx.Services.AddCascadingValue(_ => new LanguageService(new HttpClient()));
+    ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+    var cut = ctx.Render<OpenMeteoWeatherCard>(parameters => parameters
+      .Add(p => p.Query, query)
+      .Add(p => p.Result, new WeatherProviderResult { Periods = [realtimeSlice] })
+      .Add(p => p.FetchOutlook, false));
+
+    var trigger = cut.Find(".forecast-realtime-button");
+    Assert.Equal("dialog", trigger.GetAttribute("aria-haspopup"));
+
+    trigger.Click();
+
+    Assert.Single(cut.FindAll(".hourly-chart-svg"));
+    Assert.Contains("28.5°C", cut.Markup);
+    Assert.Contains("32°C", cut.Markup);
+    planner.Verify(service => service.GetHourlyForecastAsync(
+      query,
+      MalaysiaTime.Today,
+      false,
+      It.IsAny<CancellationToken>()), Times.Once);
+
+    // Clicking the realtime panel itself also triggers hourly forecast expansion
+    cut.Find(".forecast-realtime").Click();
+    planner.Verify(service => service.GetHourlyForecastAsync(
+      query,
+      MalaysiaTime.Today,
+      false,
+      It.IsAny<CancellationToken>()), Times.Exactly(2));
+
+    // Placeholder realtime slice must not expose an expandable trigger
+    var placeholderCut = ctx.Render<OpenMeteoWeatherCard>(parameters => parameters
+      .Add(p => p.Query, query)
+      .Add(p => p.Result, new WeatherProviderResult { Periods = [realtimeSlice with { IsPlaceholder = true }] })
+      .Add(p => p.FetchOutlook, false));
+
+    Assert.Empty(placeholderCut.FindAll(".forecast-realtime"));
+    Assert.Empty(placeholderCut.FindAll(".forecast-realtime-button"));
+    Assert.Empty(placeholderCut.FindAll("[aria-haspopup='dialog']"));
   }
 
   private static void SetupHourly(Mock<IWeatherPlannerService> planner, WeatherProviderResult result) =>

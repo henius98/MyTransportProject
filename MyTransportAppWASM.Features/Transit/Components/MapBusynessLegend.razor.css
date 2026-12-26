@@ -1,0 +1,73 @@
+.map-busyness-legend {
+  position: absolute;
+  bottom: 28px;
+  right: 60px;
+  z-index: 9;
+  pointer-events: none;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--card-bg);
+  color: var(--text-color);
+  border: var(--border-crisp);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-control);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.map-busyness-legend--stacked {
+  bottom: 62px;
+}
+
+.map-busyness-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.map-busyness-legend__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.map-busyness-legend__dot--low {
+  background: #22c55e;
+}
+
+.map-busyness-legend__dot--moderate {
+  background: #eab308;
+}
+
+.map-busyness-legend__dot--high {
+  background: #f97316;
+}
+
+.map-busyness-legend__dot--very_high {
+  background: #ef4444;
+}
+
+.map-busyness-legend__meta {
+  color: var(--text-dim);
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .map-busyness-legend {
+    top: 60px;
+    right: 12px;
+    bottom: auto;
+    max-width: calc(100% - 24px);
+  }
+
+  .map-busyness-legend--stacked {
+    top: 94px;
+    bottom: auto;
+  }
+}

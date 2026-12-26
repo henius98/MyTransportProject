@@ -7,13 +7,15 @@ namespace MyTransportAppWASM.Features.Transit.Models
     public bool HasRealtimeFeed => !string.IsNullOrWhiteSpace(Endpoint);
     public bool HasStaticData => !string.IsNullOrWhiteSpace(StaticData?.BaseUrl);
     public bool HasFrequencyFeed => HasStaticData && !string.IsNullOrWhiteSpace(StaticData?.FrequenciesPath);
+    public bool HasBusynessFeed => HasStaticData && !string.IsNullOrWhiteSpace(StaticData?.BusynessPath);
   }
 
   public record TransportStaticData(
     string BaseUrl,
     string RouteInfoPath,
     string GeoJSONUrlPath,
-    string FrequenciesPath = "");
+    string FrequenciesPath = "",
+    string BusynessPath = "");
 
   public record StaticRoute(
     [property: System.Text.Json.Serialization.JsonPropertyName("route_id")] string RouteId,

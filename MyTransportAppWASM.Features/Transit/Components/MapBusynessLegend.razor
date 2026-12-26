@@ -1,0 +1,32 @@
+<div class="map-busyness-legend @(Stacked ? "map-busyness-legend--stacked" : "")"
+     role="region"
+     aria-label="@Language.GetOrDefault("BusynessLegendAria", "Rail busyness scale")">
+  <span class="map-busyness-legend__item">
+    <span class="map-busyness-legend__dot map-busyness-legend__dot--low" aria-hidden="true"></span>
+    <span>@Language.GetOrDefault("BusynessTierLow", "Low")</span>
+  </span>
+  <span class="map-busyness-legend__item">
+    <span class="map-busyness-legend__dot map-busyness-legend__dot--moderate" aria-hidden="true"></span>
+    <span>@Language.GetOrDefault("BusynessTierModerate", "Moderate")</span>
+  </span>
+  <span class="map-busyness-legend__item">
+    <span class="map-busyness-legend__dot map-busyness-legend__dot--high" aria-hidden="true"></span>
+    <span>@Language.GetOrDefault("BusynessTierHigh", "High")</span>
+  </span>
+  <span class="map-busyness-legend__item">
+    <span class="map-busyness-legend__dot map-busyness-legend__dot--very_high" aria-hidden="true"></span>
+    <span>@Language.GetOrDefault("BusynessTierVeryHigh", "Very high")</span>
+  </span>
+  @if (!string.IsNullOrWhiteSpace(DataAsOf))
+  {
+    <span class="map-busyness-legend__meta">@Language.GetOrDefault("BusynessHistoricalFootnote", "Historical avg") · @DataAsOf</span>
+  }
+</div>
+
+@code {
+  [CascadingParameter] private LanguageService Language { get; set; } = default!;
+
+  [Parameter] public bool Stacked { get; set; }
+
+  [Parameter] public string? DataAsOf { get; set; }
+}

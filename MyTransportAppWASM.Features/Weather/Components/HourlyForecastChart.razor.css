@@ -1,16 +1,25 @@
 .hourly-chart-wrap {
-  padding-top: 0.75rem;
+  padding-top: 0.45rem;
+}
+
+.hourly-chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  margin-bottom: 0.45rem;
 }
 
 .hourly-chart-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.45rem 0.9rem;
-  margin-bottom: 0.6rem;
+  gap: 0.3rem 0.75rem;
+  flex: 1 1 auto;
+  min-width: 0;
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
 }
 
 .hourly-chart-legend {
@@ -51,14 +60,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 0.75rem;
-  margin-bottom: 0.55rem;
-  padding: 0.35rem 0.6rem;
+  gap: 0.3rem 0.55rem;
+  padding: 0.22rem 0.5rem;
   border: var(--border-crisp);
   border-radius: var(--radius-panel);
   background: var(--surface-subtle);
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: 0.74rem;
 }
 
 .hourly-chart-comfort-title {
@@ -84,14 +92,14 @@
 }
 
 .hourly-chart-comfort-input {
-  width: 4.1rem;
-  padding: 0.14rem 0.35rem;
+  width: 3.8rem;
+  padding: 0.1rem 0.3rem;
   border: var(--border-crisp);
   border-radius: 4px;
   background: var(--input-bg);
   color: var(--text-color);
   font-family: var(--font-mono);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 700;
   text-align: end;
 }
@@ -137,7 +145,7 @@
 }
 
 .hourly-chart-canvas {
-  padding: 0.5rem 0.35rem 0.35rem;
+  padding: 0.35rem 0.25rem 0.25rem;
   overflow-x: auto;
 }
 
@@ -146,6 +154,7 @@
   width: 100%;
   min-width: 440px;
   height: auto;
+  max-height: max(220px, calc(var(--hourly-dialog-max-height, 92dvh) - 12.5rem));
   overflow: visible;
 }
 
@@ -178,17 +187,60 @@
   font-weight: 600;
 }
 
-.hourly-chart-baseline {
+.hourly-chart-area {
+  pointer-events: none;
+}
+
+.hourly-chart-area-stop--temp-top {
+  stop-color: var(--bs-danger);
+  stop-opacity: 0.16;
+}
+
+.hourly-chart-area-stop--temp-bottom {
+  stop-color: var(--bs-danger);
+  stop-opacity: 0.01;
+}
+
+.hourly-chart-area-stop--rain-top {
+  stop-color: var(--bs-info);
+  stop-opacity: 0.11;
+}
+
+.hourly-chart-area-stop--rain-bottom {
+  stop-color: var(--bs-info);
+  stop-opacity: 0.01;
+}
+
+.hourly-chart-zone {
+  pointer-events: none;
+}
+
+.hourly-chart-zone--temp {
+  fill: var(--bs-danger);
+  fill-opacity: 0.05;
+}
+
+.hourly-chart-zone--rain {
+  fill: var(--bs-info);
+  fill-opacity: 0.05;
+}
+
+.hourly-chart-svg ::deep .hourly-chart-baseline {
   stroke-width: 1.5;
   stroke-opacity: 0.7;
   stroke-dasharray: 8 3 2 3;
 }
 
-.hourly-chart-baseline--temp {
+.hourly-chart-svg ::deep .hourly-chart-baseline.is-pinned {
+  stroke-opacity: 0.45;
+  stroke-dasharray: 4 3;
+}
+
+.hourly-chart-svg ::deep .hourly-chart-baseline--temp {
   stroke: var(--bs-danger);
 }
 
-.hourly-chart-baseline--rain {
+.hourly-chart-svg ::deep .hourly-chart-baseline--rain {
   stroke: var(--bs-info);
 }
 
@@ -197,6 +249,10 @@
   font-size: 10px;
   font-weight: 700;
   pointer-events: none;
+}
+
+.hourly-chart-svg ::deep .hourly-chart-baseline-label.is-pinned {
+  opacity: 0.85;
 }
 
 .hourly-chart-svg ::deep .hourly-chart-baseline-label--temp {
@@ -222,12 +278,12 @@
 
 .hourly-chart-line--temp {
   stroke: var(--bs-danger);
-  stroke-width: 2.5;
+  stroke-width: 3;
 }
 
 .hourly-chart-line--rain {
   stroke: var(--bs-info);
-  stroke-width: 2;
+  stroke-width: 2.5;
   stroke-dasharray: 5 3;
 }
 
@@ -235,6 +291,7 @@
   cursor: pointer;
 }
 
+.hourly-chart-point-group:focus,
 .hourly-chart-point-group:focus-visible {
   outline: none;
 }
@@ -242,6 +299,9 @@
 .hourly-chart-point-group:focus-visible .hourly-chart-hit {
   fill: var(--accent-peach);
   fill-opacity: 0.28;
+  stroke: var(--focus-ring);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
 }
 
 .hourly-chart-point-group:hover .hourly-chart-hit,
@@ -255,14 +315,25 @@
 }
 
 .hourly-chart-dot {
-  stroke: var(--surface-subtle);
-  stroke-width: 1.5;
+  stroke-width: 1.75;
 }
 
-.hourly-chart-dot--temp {
+.hourly-chart-dot--temp.is-comfortable {
+  fill: var(--surface-subtle);
+  stroke: var(--bs-danger);
+}
+
+.hourly-chart-dot--temp.is-over-comfort {
   fill: var(--bs-danger);
+  stroke: var(--surface-subtle);
 }
 
-.hourly-chart-dot--rain {
+.hourly-chart-dot--rain.is-comfortable {
+  fill: var(--surface-subtle);
+  stroke: var(--bs-info);
+}
+
+.hourly-chart-dot--rain.is-over-comfort {
   fill: var(--bs-info);
+  stroke: var(--surface-subtle);
 }

@@ -112,7 +112,7 @@ public sealed class TransitTrackingService : ITransitTrackingService, IDisposabl
         return new TransitTrackingResult
         {
           Vehicles = _cachedVehicles,
-          StatusMessage = "No live vehicle feeds nearby. Scheduled routes are available below.",
+          StatusMessage = "No live vehicle feeds nearby. Scheduled routes are available in Live Tracker.",
           LastUpdated = _lastUpdated,
           HasNearbyFeeds = false,
           NearbyProviderCount = 0,

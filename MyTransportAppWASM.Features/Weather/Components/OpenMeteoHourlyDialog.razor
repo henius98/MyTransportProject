@@ -57,18 +57,18 @@
       {
         <div class="hourly-view-toggle" role="group" aria-label="Hourly forecast view">
           <button type="button"
-                  class="hourly-view-btn @(hourlyView == HourlyForecastView.Table ? "is-active" : "")"
-                  aria-pressed="@((hourlyView == HourlyForecastView.Table).ToString().ToLowerInvariant())"
-                  @onclick="() => SetHourlyView(HourlyForecastView.Table)">
-            <i class="bi bi-list-ul me-1" aria-hidden="true"></i>Table
-          </button>
-          <button type="button"
                   class="hourly-view-btn @(hourlyView == HourlyForecastView.Chart ? "is-active" : "")"
                   aria-pressed="@((hourlyView == HourlyForecastView.Chart).ToString().ToLowerInvariant())"
                   @onclick="() => SetHourlyView(HourlyForecastView.Chart)">
             <svg class="me-1" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <path d="M1.5 13.5h13M2.5 11l3.5-4 3 2.5 4.5-6" />
             </svg>Chart
+          </button>
+          <button type="button"
+                  class="hourly-view-btn @(hourlyView == HourlyForecastView.Table ? "is-active" : "")"
+                  aria-pressed="@((hourlyView == HourlyForecastView.Table).ToString().ToLowerInvariant())"
+                  @onclick="() => SetHourlyView(HourlyForecastView.Table)">
+            <i class="bi bi-list-ul me-1" aria-hidden="true"></i>Table
           </button>
         </div>
       }
@@ -148,13 +148,13 @@
   private bool isHourlyLoading;
   private bool isHourlyCached;
   private bool isLocationExpanded;
-  private HourlyForecastView hourlyView = HourlyForecastView.Table;
+  private HourlyForecastView hourlyView = HourlyForecastView.Chart;
   private int hourlyRequestId;
 
   private enum HourlyForecastView
   {
-    Table,
-    Chart
+    Chart,
+    Table
   }
 
   protected override async Task OnParametersSetAsync()

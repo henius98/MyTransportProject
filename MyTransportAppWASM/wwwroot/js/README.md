@@ -14,6 +14,7 @@ This directory contains browser-side JavaScript modules and interop bridges. Fil
 | `google-maps-geo.js` | Google Maps Platform | `googleMap.js` | Pure geometry, heading, color/duration formatting, and vehicle snapshot comparison helpers |
 | `google-maps-dom.js` | Google Maps Platform | `googleMap.js`, `google-maps-weather.js` | Pure SVG/DOM builders for route endpoint flags, transit callout pills, and user location markers |
 | `google-maps-weather.js` | Google Maps Platform & OpenWeatherMap Tiles | `googleMap.js` | Map weather overlays: OpenWeatherMap precipitation tiles, debounced viewport idle reporting, and route endpoint weather badges |
+| `google-maps-busyness.js` | Google Maps Platform & Rapid Rail Busyness | `googleMap.js` | Rapid Rail KL busyness helpers: curved segment slicing, bidirectional peak merging, tier styling, and stop/segment InfoWindow DOM builders |
 
 ## 2. Firebase Services
 

@@ -19,6 +19,9 @@ internal readonly record struct StopScheduleFeature(
 
 internal static class ScheduledRailMapParser
 {
+  public const int MinRouteAdjustmentSecs = -3600;
+  public const int MaxRouteAdjustmentSecs = 3600;
+
   public static int CompareFrequencyWindows(CompiledFrequencyWindow a, CompiledFrequencyWindow b)
   {
     var cmp = a.StartSecs.CompareTo(b.StartSecs);
@@ -65,6 +68,56 @@ internal static class ScheduledRailMapParser
   public static int ComputeLastWindowDeparture(CompiledFrequencyWindow freq) =>
     freq.StartSecs + ((freq.EndSecs - freq.StartSecs - 1) / freq.HeadwaySecs) * freq.HeadwaySecs;
 
+  public static bool TryComputeShiftedWindowRange(
+    CompiledFrequencyWindow freq,
+    int offsetSecs,
+    out int shiftedStartSecs,
+    out int shiftedEndSecs)
+  {
+    var lastDep = (long)ComputeLastWindowDeparture(freq);
+    var start = (long)freq.StartSecs + offsetSecs;
+    var end = lastDep + offsetSecs;
+    if (end < 0)
+    {
+      shiftedStartSecs = 0;
+      shiftedEndSecs = 0;
+      return false;
+    }
+
+    if (start < 0)
+    {
+      var skipSteps = (-start + freq.HeadwaySecs - 1) / freq.HeadwaySecs;
+      start += skipSteps * freq.HeadwaySecs;
+    }
+
+    if (start > end || end >= int.MaxValue)
+    {
+      shiftedStartSecs = 0;
+      shiftedEndSecs = 0;
+      return false;
+    }
+
+    shiftedStartSecs = (int)start;
+    shiftedEndSecs = (int)end;
+    return true;
+  }
+
+  public static List<CompiledFrequencyWindow> ShiftFrequencyWindows(
+    IReadOnlyList<CompiledFrequencyWindow> windows,
+    int adjustmentSecs)
+  {
+    var shifted = new List<CompiledFrequencyWindow>(windows.Count);
+    foreach (var freq in windows)
+    {
+      if (TryComputeShiftedWindowRange(freq, adjustmentSecs, out var startSecs, out var lastDepSecs))
+      {
+        shifted.Add(new CompiledFrequencyWindow(startSecs, lastDepSecs + 1, freq.HeadwaySecs));
+      }
+    }
+
+    return shifted;
+  }
+
   public static void ScanMapFeatures(
     JsonElement features,
     string? routeIdFilter,
@@ -72,7 +125,8 @@ internal static class ScheduledRailMapParser
     Dictionary<string, SortedSet<string>> routeTripIds,
     List<StopScheduleFeature> pendingStops,
     HashSet<int>? includedFeatures = null,
-    Action<string, string?, JsonElement, JsonElement, List<string>?>? onRouteFeature = null)
+    Action<string, string?, JsonElement, JsonElement, List<string>?>? onRouteFeature = null,
+    Dictionary<string, int>? routeAdjustments = null)
   {
     var hasRouteFilter = !string.IsNullOrEmpty(routeIdFilter);
     var featureIndex = 0;
@@ -108,6 +162,13 @@ internal static class ScheduledRailMapParser
               {
                 set.Add(tripId);
               }
+            }
+
+            if (routeAdjustments != null &&
+                !string.IsNullOrWhiteSpace(routeId) &&
+                TryReadRouteAdjustmentSecs(props, out var adjustmentSecs))
+            {
+              routeAdjustments.TryAdd(routeId, adjustmentSecs);
             }
 
             if (hasGeometry && onRouteFeature != null && !string.IsNullOrWhiteSpace(routeId))
@@ -289,6 +350,20 @@ internal static class ScheduledRailMapParser
       return true;
     }
     return false;
+  }
+
+  public static bool TryReadRouteAdjustmentSecs(JsonElement element, out int adjustmentSecs)
+  {
+    adjustmentSecs = 0;
+    if (!element.TryGetProperty("adjustment_secs", out var value) ||
+        value.ValueKind != JsonValueKind.Number ||
+        !value.TryGetInt64(out var raw))
+    {
+      return false;
+    }
+
+    adjustmentSecs = (int)Math.Clamp(raw, MinRouteAdjustmentSecs, MaxRouteAdjustmentSecs);
+    return true;
   }
 
   public static string? ReadString(JsonElement element, string property)

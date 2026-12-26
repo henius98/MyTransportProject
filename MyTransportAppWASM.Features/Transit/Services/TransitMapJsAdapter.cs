@@ -93,8 +93,13 @@ public sealed class TransitMapJsAdapter : IAsyncDisposable
   public ValueTask SwapAutocompleteLocationsAsync(string firstId, string secondId) =>
     RequireModule().InvokeVoidAsync("swapAutocompleteLocations", firstId, secondId);
 
-  public ValueTask ShowStaticRouteAsync(string geoJson) =>
-    RequireModule().InvokeVoidAsync("showStaticRoute", geoJson);
+  public ValueTask ShowStaticRouteAsync(string geoJson, JsStaticBusynessPayload? busyness = null) =>
+    busyness is null
+      ? RequireModule().InvokeVoidAsync("showStaticRoute", geoJson)
+      : RequireModule().InvokeVoidAsync("showStaticRoute", geoJson, busyness);
+
+  public ValueTask SetStaticBusynessViewAsync(JsStaticBusynessViewOptions options) =>
+    RequireModule().InvokeVoidAsync("setStaticBusynessView", options);
 
   public ValueTask ClearStaticRouteAsync(bool preserveVehicleSelection = false) =>
     preserveVehicleSelection

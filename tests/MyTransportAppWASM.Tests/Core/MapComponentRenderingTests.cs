@@ -209,6 +209,7 @@ public class MapComponentRenderingTests
     Assert.DoesNotContain("value=\"1\">KTMB", html);
     Assert.Contains("All routes", html);
     Assert.Contains("R1 (Route One)", html);
+    Assert.Contains("class=\"static-routes-controls\"", html);
     Assert.Contains("id=\"static-date-input\"", html);
     Assert.Contains("type=\"date\"", html);
     Assert.Contains("value=\"2026-11-28\"", html);

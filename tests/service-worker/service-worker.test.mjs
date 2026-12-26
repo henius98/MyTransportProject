@@ -906,7 +906,46 @@ test("static-data-cache excludes subfolder /MyTransportProject/map on same origi
   runInContext(staticDataCacheSource, ctx);
   assert.equal(selfObj.staticDataCache.isGtfsStaticRequest(new URL("https://example.com/MyTransportProject/map")), false);
   assert.equal(selfObj.staticDataCache.isGtfsStaticRequest(new URL("https://example.com/MyTransportProject/map/")), false);
+  assert.equal(selfObj.staticDataCache.isGtfsStaticRequest(new URL("https://example.com/MyTransportProject/busyness")), false);
   assert.equal(selfObj.staticDataCache.isGtfsStaticRequest(new URL("https://gtfs.workers.dev/rapid-rail/map?date=2026-12-11")), true);
+  assert.equal(selfObj.staticDataCache.isGtfsStaticRequest(new URL("https://gtfs.workers.dev/rapid-rail-kl/busyness?kind=all&day=mon&sort=sequence")), true);
+});
+
+test("dev worker caches cross-origin /busyness 200 responses daily and does not cache 404 errors", async () => {
+  let okFetches = 0;
+  let errFetches = 0;
+  const okUrl = "https://my-gtfs-worker.henius98.workers.dev/rapid-rail-kl/busyness?kind=all&day=mon&sort=sequence";
+  const errUrl = "https://my-gtfs-worker.henius98.workers.dev/rapid-rail-kl/busyness?kind=all&day=tue&sort=sequence";
+  const { handlers, caches } = setupDevWorker(async (req) => {
+    const url = typeof req === "string" ? req : req.url;
+    if (url === okUrl) {
+      okFetches++;
+      return new Response("{\"provider\":\"rapid-rail-kl\",\"stations\":[]}", {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    errFetches++;
+    return new Response("{\"error\":\"not found\"}", { status: 404 });
+  });
+
+  const firstOk = await dispatchFetch(handlers, okUrl);
+  assert.equal(firstOk.status, 200);
+  assert.equal(okFetches, 1);
+
+  const secondOk = await dispatchFetch(handlers, okUrl);
+  assert.equal(secondOk.status, 200);
+  assert.equal(okFetches, 1);
+
+  const firstErr = await dispatchFetch(handlers, errUrl);
+  assert.equal(firstErr.status, 404);
+  const secondErr = await dispatchFetch(handlers, errUrl);
+  assert.equal(secondErr.status, 404);
+  assert.equal(errFetches, 2);
+
+  const staticCache = await caches.open("static-data-cache-v1");
+  assert.ok(await staticCache.match(okUrl));
+  assert.equal(await staticCache.match(errUrl), null);
 });
 
 test("prod worker bypasses cross-origin radar tiles and index.html CSP allows tile.openweathermap.org", async () => {

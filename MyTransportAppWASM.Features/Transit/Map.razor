@@ -39,6 +39,11 @@
         </div>
     }
 
+    @if (Session.ShowBusynessOverlay && Session.HasLoadedStaticMap && Session.ActiveBusynessData is { } activeBusyness && !Session.MapAuthFailed)
+    {
+        <MapBusynessLegend Stacked="MapWeather.IsRainRadarActiveOnMap" DataAsOf="@activeBusyness.DataAsOf" />
+    }
+
     <div class="@MapOverlayClass glass-panel">
         <h1 class="m-0">
             <button type="button" class="overlay-header"
@@ -102,12 +107,7 @@
                  role="tabpanel"
                  aria-labelledby="tab-tracker"
                  hidden="@(activeTab != "tracker")">
-                <div class="tracker-status @(Session.IsErrorStatus ? "tracker-status--error" : "")" role="status" aria-live="polite">
-                    <span class="pulse-dot @(Session.IsErrorStatus ? "pulse-dot--error" : "")" aria-hidden="true"></span>
-                    <span>@(string.IsNullOrEmpty(Session.LocationStatus) ? Language["MapStatusReady"] : Language[Session.LocationStatus])</span>
-                </div>
-
-                <div class="d-flex gap-2 mt-3 mb-3">
+                <div class="d-flex gap-2">
                     <button type="button" @onclick="RequestManualLocationUpdate"
                             disabled="@isLocatingUser"
                             class="btn btn--secondary btn--sm flex-grow-1">
@@ -126,9 +126,12 @@
                                   Routes="Session.StaticRoutes"
                                   Status="@Session.StaticStatus"
                                   IsErrorStatus="Session.IsStaticErrorStatus"
+                                  Busyness="BuildBusynessPanelState()"
                                   OnProviderChanged="SelectStaticProvider"
                                   OnRouteChanged="SelectStaticRoute"
-                                  OnDateChanged="SelectStaticDate" />
+                                  OnDateChanged="SelectStaticDate"
+                                  OnBusynessOverlayChanged="ToggleStaticBusynessAsync"
+                                  OnBusynessDirectionChanged="SelectStaticBusynessDirectionAsync" />
             </div>
 
             <div id="panel-planner"
@@ -239,37 +242,27 @@
                         </div>
                     }
 
-                    <div class="d-flex gap-2 mb-3">
+                    <div class="d-flex gap-2">
                         <button type="button" @onclick="ShowRoute" class="btn btn--primary flex-grow-1 shadow-sm">
                             🗺️ @Language["RouteBtn"]
                         </button>
                         <button type="button" @onclick="ClearRoute" class="btn btn--secondary btn--sm">
                             🗑️ @Language["ClearBtn"]
                         </button>
+                        @if (HasActivePlannedRoute)
+                        {
+                            <button type="button"
+                                    class="btn btn--secondary btn--sm planner-search-panel__collapse"
+                                    @onclick="CollapseSearchPanel"
+                                    aria-expanded="true"
+                                    aria-controls="planner-search-panel"
+                                    aria-label="@Language.GetOrDefault("CollapseSearchPanel", "Hide search")"
+                                    title="@Language.GetOrDefault("CollapseSearchPanel", "Hide search")">
+                                <i class="bi bi-chevron-up" aria-hidden="true"></i>
+                            </button>
+                        }
                     </div>
                 </div>
-
-                <div class="tracker-status @(Session.IsErrorStatus ? "tracker-status--error" : "")" role="status" aria-live="polite">
-                    <span class="pulse-dot @(Session.IsErrorStatus ? "pulse-dot--error" : "")" aria-hidden="true"></span>
-                    <span>@(string.IsNullOrEmpty(Session.LocationStatus) ? Language["MapStatusReady"] : Language[Session.LocationStatus])</span>
-                </div>
-
-                @if (activeTab != "favorites" && !string.IsNullOrEmpty(favoriteStatusMessage))
-                {
-                    <div class="tracker-status @(isFavoriteErrorStatus ? "tracker-status--error" : "") mt-2"
-                         role="@(isFavoriteErrorStatus ? "alert" : "status")"
-                         aria-live="@(isFavoriteErrorStatus ? "assertive" : "polite")">
-                        <span class="pulse-dot @(isFavoriteErrorStatus ? "pulse-dot--error" : "")" aria-hidden="true"></span>
-                        <span>@favoriteStatusMessage</span>
-                    </div>
-                }
-
-                @if (!string.Equals(mode, "TRANSIT", StringComparison.Ordinal) && _lastNonTransitRouteOutcome is { Found: true } && MapWeather.ActiveRouteWeather is { HasAny: true })
-                {
-                    <div role="status" aria-live="polite">
-                        <RouteWeatherLine Summary="MapWeather.ActiveRouteWeather" CssClass="tracker-status route-weather-banner mt-2" />
-                    </div>
-                }
 
                 <LiveRouteOptionsList RouteOptions="Session.RouteOptions"
                                       ActiveRouteId="Session.ActiveRouteId"
@@ -277,6 +270,13 @@
                                       IsFavoriteRoute="IsRouteFavorited"
                                       OnSelectRoute="SelectRoute"
                                       OnToggleFavorite="ToggleFavoriteRouteAsync" />
+
+                @if (!string.Equals(mode, "TRANSIT", StringComparison.Ordinal) && _lastNonTransitRouteOutcome is { Found: true } && MapWeather.ActiveRouteWeather is { HasAny: true })
+                {
+                    <div role="status" aria-live="polite">
+                        <RouteWeatherLine Summary="MapWeather.ActiveRouteWeather" CssClass="tracker-status route-weather-banner mt-2" />
+                    </div>
+                }
             </div>
 
             <div id="panel-favorites"
@@ -284,16 +284,6 @@
                  role="tabpanel"
                  aria-labelledby="tab-favorites"
                  hidden="@(activeTab != "favorites")">
-                @if (activeTab == "favorites" && !string.IsNullOrEmpty(favoriteStatusMessage))
-                {
-                    <div class="tracker-status @(isFavoriteErrorStatus ? "tracker-status--error" : "") mb-2"
-                         role="@(isFavoriteErrorStatus ? "alert" : "status")"
-                         aria-live="@(isFavoriteErrorStatus ? "assertive" : "polite")">
-                        <span class="pulse-dot @(isFavoriteErrorStatus ? "pulse-dot--error" : "")" aria-hidden="true"></span>
-                        <span>@favoriteStatusMessage</span>
-                    </div>
-                }
-
                 <FavoritePlacesPanel FavoritePlaces="favoritePlaces"
                                      RequestedEditorKind="@requestedPlaceEditorKind"
                                      EditorRequestVersion="placeEditorRequestVersion"
@@ -308,6 +298,23 @@
                                      OnSelectFavorite="SelectFavoriteRouteAsync"
                                      OnRemoveFavorite="RemoveFavoriteRouteAsync"
                                      OnOpenPlanner='() => SelectTab("planner")' />
+            </div>
+
+            <div class="overlay-status-footer">
+                <div class="tracker-status @(Session.IsErrorStatus ? "tracker-status--error" : "")" role="status" aria-live="polite">
+                    <span class="pulse-dot @(Session.IsErrorStatus ? "pulse-dot--error" : "")" aria-hidden="true"></span>
+                    <span>@(string.IsNullOrEmpty(Session.LocationStatus) ? Language["MapStatusReady"] : Language[Session.LocationStatus])</span>
+                </div>
+
+                @if (!string.IsNullOrEmpty(favoriteStatusMessage))
+                {
+                    <div class="tracker-status @(isFavoriteErrorStatus ? "tracker-status--error" : "")"
+                         role="@(isFavoriteErrorStatus ? "alert" : "status")"
+                         aria-live="@(isFavoriteErrorStatus ? "assertive" : "polite")">
+                        <span class="pulse-dot @(isFavoriteErrorStatus ? "pulse-dot--error" : "")" aria-hidden="true"></span>
+                        <span>@favoriteStatusMessage</span>
+                    </div>
+                }
             </div>
         </div>
     </div>

@@ -21,6 +21,8 @@ public sealed class ScheduledRailNetworkService
   private readonly Dictionary<string, DateTimeOffset> _providerFrequenciesRetryAfter = new(StringComparer.OrdinalIgnoreCase);
   private readonly Dictionary<string, ScheduledDayEntry> _scheduledDayEntries = new(StringComparer.OrdinalIgnoreCase);
   private readonly Dictionary<string, DateTimeOffset> _scheduledNetworkRetryAfter = new(StringComparer.OrdinalIgnoreCase);
+  private readonly Dictionary<string, RailBusynessResponse> _busynessEntries = new(StringComparer.OrdinalIgnoreCase);
+  private readonly Dictionary<string, DateTimeOffset> _busynessRetryAfter = new(StringComparer.OrdinalIgnoreCase);
 
   public ScheduledRailNetworkService(
     ITransportStaticDataService? staticDataService = null,
@@ -36,6 +38,8 @@ public sealed class ScheduledRailNetworkService
     _providerFrequenciesRetryAfter.Clear();
     _scheduledDayEntries.Clear();
     _scheduledNetworkRetryAfter.Clear();
+    _busynessEntries.Clear();
+    _busynessRetryAfter.Clear();
   }
 
   public async Task EnsureNetworksAsync(
@@ -183,6 +187,62 @@ public sealed class ScheduledRailNetworkService
     return ScheduledRailMapEnricher.Enrich(rawGeoJson, frequencies, routeId);
   }
 
+  public async Task<RailBusynessResponse?> TryGetBusynessAsync(
+    TransportStaticData source,
+    string? serviceDate,
+    CancellationToken cancellationToken)
+  {
+    if (_staticDataService == null ||
+        string.IsNullOrWhiteSpace(source.BaseUrl) ||
+        string.IsNullOrWhiteSpace(source.BusynessPath))
+    {
+      return null;
+    }
+
+    var now = DateTimeOffset.UtcNow;
+    var todayDate = GetServiceDate(now);
+    PruneDictionaryBySuffix(_busynessEntries, _busynessRetryAfter, $"|{todayDate}");
+
+    var dayScope = TransportStaticDataService.ResolveBusynessDayScope(serviceDate);
+    var busynessKey = GetBusynessKey(source, dayScope, todayDate);
+    if (_busynessEntries.TryGetValue(busynessKey, out var cached))
+    {
+      return cached;
+    }
+
+    if (_busynessRetryAfter.TryGetValue(busynessKey, out var retryAt) && now < retryAt)
+    {
+      return null;
+    }
+
+    try
+    {
+      var response = await _staticDataService.GetBusynessAsync(source, serviceDate, cancellationToken);
+      if (response != null && ((response.Stations?.Count ?? 0) > 0 || (response.Segments?.Count ?? 0) > 0))
+      {
+        _busynessRetryAfter.Remove(busynessKey);
+        _busynessEntries[busynessKey] = response;
+        return response;
+      }
+
+      _busynessRetryAfter[busynessKey] = now.AddMinutes(1);
+      return null;
+    }
+    catch (OperationCanceledException)
+    {
+      throw;
+    }
+    catch (Exception ex)
+    {
+      _busynessRetryAfter[busynessKey] = now.AddMinutes(1);
+      if (_logger.IsEnabled(LogLevel.Debug))
+      {
+        _logger.LogDebug("Static busyness fetch failed for {BaseUrl} ({DayScope}): {Message}", source.BaseUrl, dayScope, ex.Message);
+      }
+      return null;
+    }
+  }
+
   private async Task<IReadOnlyList<StaticFrequency>?> TryFetchFrequenciesAsync(
     string label,
     TransportStaticData source,
@@ -240,11 +300,28 @@ public sealed class ScheduledRailNetworkService
 
   private void PruneStaleEntries(string todayDate)
   {
-    if (_scheduledDayEntries.Count == 0) return;
-
     var suffix = $"|{todayDate}";
+    PruneDictionaryBySuffix(_scheduledDayEntries, _scheduledNetworkRetryAfter, suffix);
+    PruneDictionaryBySuffix(_busynessEntries, _busynessRetryAfter, suffix);
+  }
+
+  private static void PruneDictionaryBySuffix<T>(
+    Dictionary<string, T> entries,
+    Dictionary<string, DateTimeOffset> retryAfter,
+    string suffix)
+  {
+    if (entries.Count == 0 && retryAfter.Count == 0) return;
+
     var staleKeys = new List<string>();
-    foreach (var key in _scheduledDayEntries.Keys)
+    foreach (var key in entries.Keys)
+    {
+      if (!key.EndsWith(suffix, StringComparison.Ordinal))
+      {
+        staleKeys.Add(key);
+      }
+    }
+
+    foreach (var key in retryAfter.Keys)
     {
       if (!key.EndsWith(suffix, StringComparison.Ordinal))
       {
@@ -254,8 +331,8 @@ public sealed class ScheduledRailNetworkService
 
     foreach (var key in staleKeys)
     {
-      _scheduledDayEntries.Remove(key);
-      _scheduledNetworkRetryAfter.Remove(key);
+      entries.Remove(key);
+      retryAfter.Remove(key);
     }
   }
 
@@ -267,4 +344,7 @@ public sealed class ScheduledRailNetworkService
 
   private static string GetScheduledDayKey(TransportStaticData source, string serviceDate) =>
     $"{source.BaseUrl.Trim()}|{serviceDate}";
+
+  private static string GetBusynessKey(TransportStaticData source, string dayScope, string todayDate) =>
+    $"{source.BaseUrl.Trim()}|{source.BusynessPath.Trim()}|{dayScope}|{todayDate}";
 }

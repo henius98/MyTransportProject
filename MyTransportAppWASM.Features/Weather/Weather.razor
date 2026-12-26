@@ -31,11 +31,11 @@
   </form>
 </dialog>
 
-<div class="weather-layout mt-2">
+<div class="@(isLocationPanelExpanded ? "weather-layout mt-2" : "weather-layout weather-layout--collapsed mt-2")">
   <div class="weather-layout__sidebar">
     <div class="position-sticky weather-sidebar-sticky">
-      <div class="card">
-        <h2 class="mb-0 h3">
+      <div class="card weather-panel-card">
+        <h2 class="mb-0 h3 weather-panel-heading">
           <button type="button" class="location-panel-toggle"
                   @onclick="() => isLocationPanelExpanded = !isLocationPanelExpanded"
                   aria-expanded="@(isLocationPanelExpanded ? "true" : "false")" aria-controls="location-panel-inputs"
@@ -75,12 +75,12 @@
             }
           </div>
           <div class="row g-3">
-            <div class="col-12 col-sm-6 col-lg-12 col-xxl-6">
+            <div class="col-6">
               <label class="form-label" for="departInput">@Language["DepartLabel"]</label>
               <input id="departInput" type="date" @bind="departureDate" class="form-input"
                      min="@MinimumForecastDateValue" max="@MaximumForecastDateValue" />
             </div>
-            <div class="col-12 col-sm-6 col-lg-12 col-xxl-6">
+            <div class="col-6">
               <label class="form-label" for="returnInput">@Language["ReturnLabel"]</label>
               <input id="returnInput" type="date" @bind="returnDate" class="form-input"
                      min="@MinimumReturnDateValue" max="@MaximumForecastDateValue" />
@@ -122,7 +122,7 @@
         </div>
         @if (isFetched && plan != null)
         {
-          <div class="mt-3 pt-3 d-flex flex-wrap gap-2 mb-0 weather-summary-chips" role="status" aria-live="polite">
+          <div class="d-flex align-items-center gap-2 mb-0 weather-summary-chips" role="status" aria-live="polite">
             <button type="button"
                     class="chip chip--location tabular-nums @(isSummaryLocationExpanded ? "is-expanded" : "")"
                     aria-expanded="@isSummaryLocationExpanded.ToString().ToLowerInvariant()"

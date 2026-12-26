@@ -13,16 +13,23 @@
   white-space: nowrap;
 }
 
-.forecast-day {
+.forecast-day,
+.forecast-realtime {
   cursor: pointer;
 }
 
-.forecast-day:is(:hover, :focus-within) > td {
+.forecast-day:is(:hover, :focus-within) > td,
+.forecast-realtime:is(:hover, :focus-within) {
   background: var(--accent-peach);
   color: #1E1E1C;
+  --bs-primary-rgb: 30, 30, 28;
+  --bs-danger-rgb: 139, 38, 29;
+  --bs-warning-rgb: 124, 65, 16;
+  --bs-info-rgb: 27, 73, 101;
 }
 
-.forecast-day:is(:hover, :focus-within) > td .text-dim {
+.forecast-day:is(:hover, :focus-within) > td .text-dim,
+.forecast-realtime:is(:hover, :focus-within) .text-dim {
   color: #1E1E1C;
 }
 
@@ -34,6 +41,10 @@
   font-size: 0.75rem;
   font-weight: 700;
   text-align: start;
+}
+
+.forecast-realtime-button {
+  font-size: 0.78rem;
 }
 
 .forecast-metrics {

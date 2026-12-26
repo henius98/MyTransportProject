@@ -51,25 +51,26 @@ public class HourlyForecastChartTests : BunitContext
 
     cut.Find(".forecast-day-button").Click();
 
-    // Default view is Table
-    Assert.NotEmpty(cut.FindAll(".hourly-forecast-table"));
-    Assert.Empty(cut.FindAll(".hourly-chart-svg"));
-
-    // Switch to Chart view
-    cut.FindAll(".hourly-view-btn").First(b => b.TextContent.Contains("Chart", StringComparison.Ordinal)).Click();
-
+    // Default view is Chart
     Assert.Empty(cut.FindAll(".hourly-forecast-table"));
     Assert.Single(cut.FindAll(".hourly-chart-svg"));
     Assert.Single(cut.FindAll(".hourly-chart-line--temp"));
     Assert.Single(cut.FindAll(".hourly-chart-line--rain"));
     Assert.Equal("true", cut.FindAll(".hourly-view-btn").First(b => b.TextContent.Contains("Chart", StringComparison.Ordinal)).GetAttribute("aria-pressed"));
 
-    // Switch back to Table view
+    // Switch to Table view
     cut.FindAll(".hourly-view-btn").First(b => b.TextContent.Contains("Table", StringComparison.Ordinal)).Click();
 
     Assert.Single(cut.FindAll(".hourly-forecast-table"));
     Assert.Empty(cut.FindAll(".hourly-chart-svg"));
     Assert.Equal("true", cut.FindAll(".hourly-view-btn").First(b => b.TextContent.Contains("Table", StringComparison.Ordinal)).GetAttribute("aria-pressed"));
+
+    // Switch back to Chart view
+    cut.FindAll(".hourly-view-btn").First(b => b.TextContent.Contains("Chart", StringComparison.Ordinal)).Click();
+
+    Assert.Empty(cut.FindAll(".hourly-forecast-table"));
+    Assert.Single(cut.FindAll(".hourly-chart-svg"));
+    Assert.Equal("true", cut.FindAll(".hourly-view-btn").First(b => b.TextContent.Contains("Chart", StringComparison.Ordinal)).GetAttribute("aria-pressed"));
   }
 
   [Fact]
@@ -221,34 +222,42 @@ public class HourlyForecastChartTests : BunitContext
     Assert.Equal("Comfort ≤ 28.5°C", cut.Find("text.hourly-chart-baseline-label--temp").TextContent);
     Assert.Equal("Comfort ≤ 25%", cut.Find("text.hourly-chart-baseline-label--rain").TextContent);
     Assert.Single(cut.FindAll(".hourly-chart-comfort-reset"));
+    Assert.Equal(2, cut.FindAll(".hourly-chart-dot--temp.is-comfortable").Count);
+    Assert.Single(cut.FindAll(".hourly-chart-dot--rain.is-comfortable"));
+    Assert.Single(cut.FindAll(".hourly-chart-dot--rain.is-over-comfort"));
+    Assert.Single(cut.FindAll("path.hourly-chart-area--temp"));
+    Assert.Single(cut.FindAll("path.hourly-chart-area--rain"));
 
-    // Committed onchange above forecast max expands temp axis while keeping forecast summary unchanged
+    // Committed onchange within nearby range keeps baseline on-scale and moves it
     var beforeTempY = cut.Find("line.hourly-chart-baseline--temp").GetAttribute("y1");
-    cut.Find("#comfort-chart-comfort-temp").Change("34");
+    cut.Find("#comfort-chart-comfort-temp").Change("29.5");
 
-    Assert.Equal("Comfort ≤ 34°C", cut.Find("text.hourly-chart-baseline-label--temp").TextContent);
+    Assert.Equal("Comfort ≤ 29.5°C", cut.Find("text.hourly-chart-baseline-label--temp").TextContent);
     Assert.Contains("25°C – 27°C", cut.Find(".hourly-chart-readout").TextContent);
     Assert.NotEqual(beforeTempY, cut.Find("line.hourly-chart-baseline--temp").GetAttribute("y1"));
-    var tempTicks = cut.FindAll("text.hourly-chart-axis-label--temp").Select(el => el.TextContent).ToList();
-    Assert.Contains("35°", tempTicks);
+
+    // Committed onchange far above forecast max pins baseline above without flattening the zoomed axis
+    cut.Find("#comfort-chart-comfort-temp").Change("34");
+    Assert.Equal("↑ Comfort ≤ 34°C", cut.Find("text.hourly-chart-baseline-label--temp.is-pinned").TextContent);
+    Assert.Empty(cut.FindAll("rect.hourly-chart-zone--temp"));
 
     // Clearing an input restores the previous committed threshold without saving a partial digit
     persisted = null;
     cut.Find("#comfort-chart-comfort-temp").Change("");
     cut.Find("#comfort-chart-comfort-rain").Change("");
     Assert.Null(persisted);
-    Assert.Equal("Comfort ≤ 34°C", cut.Find("text.hourly-chart-baseline-label--temp").TextContent);
+    Assert.Equal("↑ Comfort ≤ 34°C", cut.Find("text.hourly-chart-baseline-label--temp.is-pinned").TextContent);
     Assert.Equal("Comfort ≤ 25%", cut.Find("text.hourly-chart-baseline-label--rain").TextContent);
 
     // Committing out-of-range values clamps and persists via UpdateWeatherComfortAsync
     cut.Find("#comfort-chart-comfort-temp").Change("99");
     Assert.NotNull(persisted);
     Assert.Equal(WeatherComfortSettings.MaxTemperatureC, persisted!.TemperatureC);
-    Assert.Equal("Comfort ≤ 55°C", cut.Find("text.hourly-chart-baseline-label--temp").TextContent);
+    Assert.Equal("↑ Comfort ≤ 55°C", cut.Find("text.hourly-chart-baseline-label--temp.is-pinned").TextContent);
 
     cut.Find("#comfort-chart-comfort-rain").Change("140");
     Assert.Equal(WeatherComfortSettings.MaxRainChancePercent, persisted!.RainChancePercent);
-    Assert.Equal("Comfort ≤ 100%", cut.Find("text.hourly-chart-baseline-label--rain").TextContent);
+    Assert.Equal("↑ Comfort ≤ 100%", cut.Find("text.hourly-chart-baseline-label--rain.is-pinned").TextContent);
 
     // Reset button restores defaults and persists
     cut.Find(".hourly-chart-comfort-reset").Click();
@@ -267,6 +276,147 @@ public class HourlyForecastChartTests : BunitContext
     {
       Assert.Equal("Comfort ≤ 26°C", cut.Find("text.hourly-chart-baseline-label--temp").TextContent);
       Assert.Equal("Comfort ≤ 15%", cut.Find("text.hourly-chart-baseline-label--rain").TextContent);
+      Assert.Single(cut.FindAll(".hourly-chart-dot--temp.is-comfortable"));
+      Assert.Single(cut.FindAll(".hourly-chart-dot--temp.is-over-comfort"));
     });
+  }
+
+  [Fact]
+  public void ChartAutoZoomsNarrowRangesWithCleanTicksAndPinsFarBaselines()
+  {
+    var userSettings = new Mock<IUserSettingsService>();
+    userSettings.Setup(s => s.GetSettingsAsync())
+      .ReturnsAsync(new UserSettings
+      {
+        WeatherComfort = new WeatherComfortSettings { TemperatureC = 46.0, RainChancePercent = 50 }
+      });
+
+    Services.AddSingleton(userSettings.Object);
+    Services.AddCascadingValue(_ => new LanguageService(new HttpClient()));
+
+    var periods = new[]
+    {
+      Hour(0, 24.8, 1.0),
+      Hour(6, 23.5, 0.96),
+      Hour(14, 27.8, 0.98),
+      Hour(23, 24.0, 0.88)
+    };
+
+    var cut = Render<HourlyForecastChart>(parameters => parameters
+      .Add(p => p.Periods, periods)
+      .Add(p => p.ChartLabelId, "zoomed-chart"));
+
+    // Both axes zoom cleanly to narrow data ranges instead of stretching to 46°C or 0%
+    var tempTicks = cut.FindAll("text.hourly-chart-axis-label--temp").Select(el => el.TextContent).ToList();
+    var rainTicks = cut.FindAll("text.hourly-chart-axis-label--rain").Select(el => el.TextContent).ToList();
+    Assert.Equal(["22°", "24°", "26°", "28°", "30°"], tempTicks);
+    Assert.Equal(["80%", "85%", "90%", "95%", "100%"], rainTicks);
+
+    // Far-off comfort baselines pin cleanly above/below the plot
+    Assert.Equal("↑ Comfort ≤ 46°C", cut.Find("text.hourly-chart-baseline-label--temp.is-pinned").TextContent);
+    Assert.Equal("↓ Comfort ≤ 50%", cut.Find("text.hourly-chart-baseline-label--rain.is-pinned").TextContent);
+
+    // All temp dots are comfortable (below 46°C); all rain dots exceed comfort (above 50%)
+    Assert.Equal(4, cut.FindAll(".hourly-chart-dot--temp.is-comfortable").Count);
+    Assert.Empty(cut.FindAll(".hourly-chart-dot--temp.is-over-comfort"));
+    Assert.Equal(4, cut.FindAll(".hourly-chart-dot--rain.is-over-comfort").Count);
+    Assert.Empty(cut.FindAll(".hourly-chart-dot--rain.is-comfortable"));
+    Assert.Empty(cut.FindAll("rect.hourly-chart-zone--temp"));
+    Assert.Single(cut.FindAll("rect.hourly-chart-zone--rain"));
+  }
+
+  [Fact]
+  public void ChartUsesExpandedPlotGeometryWithNonOverlappingPinnedLabels()
+  {
+    var userSettings = new Mock<IUserSettingsService>();
+    userSettings.Setup(s => s.GetSettingsAsync())
+      .ReturnsAsync(new UserSettings
+      {
+        WeatherComfort = new WeatherComfortSettings { TemperatureC = 46.0, RainChancePercent = 50 }
+      });
+
+    Services.AddSingleton(userSettings.Object);
+    Services.AddCascadingValue(_ => new LanguageService(new HttpClient()));
+
+    var cut = Render<HourlyForecastChart>(parameters => parameters
+      .Add(p => p.Periods, [Hour(0, 24.0, 0.95), Hour(12, 28.0, 0.90)])
+      .Add(p => p.ChartLabelId, "expanded-chart"));
+
+    var svg = cut.Find(".hourly-chart-svg");
+    Assert.Equal("0 0 820 340", svg.GetAttribute("viewBox"));
+
+    var gridlines = cut.FindAll("line.hourly-chart-gridline");
+    var gridYValues = gridlines
+      .Select(line => double.Parse(line.GetAttribute("y1")!, System.Globalization.CultureInfo.InvariantCulture))
+      .ToList();
+    var plotHeight = gridYValues.Max() - gridYValues.Min();
+    Assert.True(plotHeight >= 280, $"Expected expanded plot height >= 280, got {plotHeight}");
+
+    var xLabelY = double.Parse(
+      cut.FindAll("text.hourly-chart-axis-label")
+        .First(el => !el.ClassList.Contains("hourly-chart-axis-label--temp") && !el.ClassList.Contains("hourly-chart-axis-label--rain"))
+        .GetAttribute("y")!,
+      System.Globalization.CultureInfo.InvariantCulture);
+    var pinnedAboveY = double.Parse(
+      cut.Find("text.hourly-chart-baseline-label--temp.is-pinned").GetAttribute("y")!,
+      System.Globalization.CultureInfo.InvariantCulture);
+    var pinnedBelowY = double.Parse(
+      cut.Find("text.hourly-chart-baseline-label--rain.is-pinned").GetAttribute("y")!,
+      System.Globalization.CultureInfo.InvariantCulture);
+
+    Assert.InRange(pinnedAboveY, 8, gridYValues.Min() - 4);
+    Assert.InRange(pinnedBelowY, xLabelY + 12, 338);
+  }
+
+  [Fact]
+  public void ChartWideTemperatureSpanExceeding40DegreesStaysInsidePlotBounds()
+  {
+    Services.AddCascadingValue(_ => new LanguageService(new HttpClient()));
+
+    var cut = Render<HourlyForecastChart>(parameters => parameters
+      .Add(p => p.Periods, [Hour(0, -5.0, null), Hour(12, 37.0, null)])
+      .Add(p => p.ChartLabelId, "wide-span-chart"));
+
+    var dotYs = cut.FindAll(".hourly-chart-dot--temp")
+      .Select(el => double.Parse(el.GetAttribute("cy")!, System.Globalization.CultureInfo.InvariantCulture))
+      .ToList();
+
+    Assert.Equal(2, dotYs.Count);
+    Assert.All(dotYs, y => Assert.InRange(y, HourlyForecastChartLayout.PlotTop, HourlyForecastChartLayout.PlotBottom));
+  }
+
+  [Fact]
+  public void ChartPreservesLocalComfortEditWhileSignedInSettingsLoadIsInFlight()
+  {
+    var settingsTcs = new TaskCompletionSource<UserSettings>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var userSettings = new Mock<IUserSettingsService>();
+    userSettings.Setup(s => s.GetSettingsAsync()).Returns(() => settingsTcs.Task);
+    userSettings.Setup(s => s.UpdateWeatherComfortAsync(It.IsAny<WeatherComfortSettings>())).Returns(Task.CompletedTask);
+
+    Services.AddSingleton(userSettings.Object);
+    Services.AddCascadingValue(_ => new LanguageService(new HttpClient()));
+    Services.AddCascadingValue(_ => new AuthSessionState(new FirebaseUser { Uid = "uid1" }, IsInitialized: true));
+
+    var periods = new[] { Hour(8, 25.0, 0.1), Hour(12, 31.0, 0.4) };
+    var cut = Render<HourlyForecastChart>(parameters => parameters
+      .Add(p => p.Periods, periods)
+      .Add(p => p.ChartLabelId, "inflight-chart"));
+
+    // User edits comfort threshold while GetSettingsAsync is still pending, then parent re-renders.
+    cut.Find("#inflight-chart-comfort-temp").Change("27.5");
+    cut.Render(parameters => parameters
+      .Add(p => p.Periods, periods)
+      .Add(p => p.ChartLabelId, "inflight-chart"));
+
+    settingsTcs.SetResult(new UserSettings
+    {
+      WeatherComfort = new WeatherComfortSettings { TemperatureC = 33.0, RainChancePercent = 50 }
+    });
+
+    cut.WaitForAssertion(() =>
+    {
+      Assert.Equal("Comfort ≤ 27.5°C", cut.Find("text.hourly-chart-baseline-label--temp").TextContent);
+    });
+    userSettings.Verify(s => s.GetSettingsAsync(), Times.Once);
   }
 }

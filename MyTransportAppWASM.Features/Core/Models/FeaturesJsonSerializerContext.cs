@@ -15,6 +15,7 @@ namespace MyTransportAppWASM.Core.Models
   [JsonSerializable(typeof(DateFortuneRequest))]
   [JsonSerializable(typeof(CachedDateFortune))]
   [JsonSerializable(typeof(MapWeatherViewPreferences))]
+  [JsonSerializable(typeof(RailBusynessResponse))]
   internal partial class FeaturesJsonSerializerContext : JsonSerializerContext
   {
   }

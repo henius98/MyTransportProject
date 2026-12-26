@@ -863,4 +863,223 @@ public sealed class ScheduledRailPositionEstimatorTests
     string[] departures = ["06:05:00", "06:15:00"];
     Assert.Equal(21600, ScheduledRailMapParser.ResolveDepartureSecs(departures, index, 21600));
   }
+
+  [Fact]
+  public void EstimateVehicles_AppliesPositiveAndNegativeRouteAdjustmentSecsPerRoute()
+  {
+    // Worker already shifts stop arrival_times by adjustment_secs while /data/frequencies stays unshifted.
+    const string mapGeoJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": { "type": "LineString", "coordinates": [[101.00, 3.00], [101.02, 3.00]] },
+            "properties": {
+              "kind": "route", "route_id": "KJ", "shape_id": "shp_KJ_0",
+              "trip_ids": ["KJL_MonFri_0"], "route_short_name": "KJL",
+              "adjustment_secs": 60
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.00, 3.00] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "KJ1",
+              "trip_ids": ["KJL_MonFri_0"], "arrival_times": "06:01:00"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.02, 3.00] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "KJ2",
+              "trip_ids": ["KJL_MonFri_0"], "arrival_times": "06:04:20"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "LineString", "coordinates": [[101.10, 3.10], [101.12, 3.10]] },
+            "properties": {
+              "kind": "route", "route_id": "AG", "shape_id": "shp_AG_0",
+              "trip_ids": ["AGL_MonFri_0"], "route_short_name": "AGL",
+              "adjustment_secs": -30
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.10, 3.10] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG1",
+              "trip_ids": ["AGL_MonFri_0"], "arrival_times": "05:59:30"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.12, 3.10] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG2",
+              "trip_ids": ["AGL_MonFri_0"], "arrival_times": "06:02:50"
+            }
+          }
+        ]
+      }
+      """;
+
+    IReadOnlyList<StaticFrequency> frequencies =
+    [
+      new("KJL_MonFri_0", "6:00:00", "7:00:00", 600),
+      new("AGL_MonFri_0", "6:00:00", "7:00:00", 600)
+    ];
+
+    var network = ScheduledRailPositionEstimator.CompileForServiceDay(mapGeoJson, frequencies);
+
+    // At 06:00:00: KJ (+60s) has not started; AG (-30s) departed at 05:59:30 and is 30s/200s along.
+    var atSix = ScheduledRailPositionEstimator.EstimateVehicles(
+      network, RapidRail, new DateTimeOffset(2026, 6, 3, 6, 0, 0, MalaysiaTime.Offset));
+    var agTrain = Assert.Single(atSix);
+    Assert.Equal("AG", agTrain.RouteId);
+    Assert.Equal("AGL-0-055930", agTrain.VehicleId);
+    Assert.InRange(agTrain.Lng, 101.1025f, 101.1035f);
+
+    // At 06:01:00: KJ starts at origin; AG is 90s/200s along.
+    var atSixOhOne = ScheduledRailPositionEstimator.EstimateVehicles(
+      network, RapidRail, new DateTimeOffset(2026, 6, 3, 6, 1, 0, MalaysiaTime.Offset));
+    var kjOrigin = Assert.Single(atSixOhOne, v => v.RouteId == "KJ");
+    Assert.Equal("KJL-0-0601", kjOrigin.VehicleId);
+    Assert.Equal(0f, kjOrigin.Speed);
+    Assert.InRange(kjOrigin.Lng, 100.9999f, 101.0001f);
+
+    // At 06:02:40: KJ is 100s/200s (midpoint) after its 06:01:00 adjusted departure.
+    var atMidpoint = ScheduledRailPositionEstimator.EstimateVehicles(
+      network, RapidRail, new DateTimeOffset(2026, 6, 3, 6, 2, 40, MalaysiaTime.Offset));
+    var kjMid = Assert.Single(atMidpoint, v => v.RouteId == "KJ");
+    Assert.InRange(kjMid.Lng, 101.0095f, 101.0105f);
+  }
+
+  [Fact]
+  public void EnrichMapGeoJsonWithFrequencies_AppliesRouteAdjustmentSecsWithoutDoubleShiftingRawStopTimes()
+  {
+    const string mapGeoJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": { "type": "LineString", "coordinates": [[101.00, 3.00], [101.02, 3.02]] },
+            "properties": {
+              "kind": "route", "route_id": "KJ", "shape_id": "shp_KJ_0",
+              "trip_ids": ["KJL_MonFri_0", "KJL_Special_0"], "route_short_name": "KJL",
+              "adjustment_secs": 60
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.00, 3.00] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "S1", "stop_name": "Gombak",
+              "trip_ids": ["KJL_MonFri_0", "KJL_Special_0"],
+              "arrival_times": "06:01:00, 05:31:00"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.02, 3.02] },
+            "properties": {
+              "kind": "stop", "route_id": "KJ", "stop_id": "S2", "stop_name": "Taman Melati",
+              "trip_ids": ["KJL_MonFri_0", "KJL_Special_0"],
+              "arrival_times": "06:04:20, 05:34:20"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "LineString", "coordinates": [[101.10, 3.10], [101.12, 3.12]] },
+            "properties": {
+              "kind": "route", "route_id": "AG", "shape_id": "shp_AG_0",
+              "trip_ids": ["AGL_MonFri_0"], "route_short_name": "AGL",
+              "adjustment_secs": -30
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.10, 3.10] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG1", "stop_name": "Ampang",
+              "trip_ids": ["AGL_MonFri_0"],
+              "arrival_times": "05:59:30"
+            }
+          },
+          {
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [101.12, 3.12] },
+            "properties": {
+              "kind": "stop", "route_id": "AG", "stop_id": "AG2", "stop_name": "Cahaya",
+              "trip_ids": ["AGL_MonFri_0"],
+              "arrival_times": "06:02:50"
+            }
+          }
+        ]
+      }
+      """;
+
+    IReadOnlyList<StaticFrequency> frequencies =
+    [
+      new("KJL_MonFri_0", "06:00:00", "07:00:00", 600),
+      new("AGL_MonFri_0", "06:00:00", "07:00:00", 600)
+    ];
+
+    var enriched = ScheduledRailMapEnricher.Enrich(mapGeoJson, frequencies);
+    using var doc = System.Text.Json.JsonDocument.Parse(enriched);
+    var features = doc.RootElement.GetProperty("features");
+
+    // S1 (KJ, +60s): raw non-frequency KJL_Special_0 stays 05:31:00 (19860, already shifted by worker);
+    // frequency window shifts to [21660, 24660].
+    var s1Windows = features[1].GetProperty("properties").GetProperty("frequency_arrivals");
+    Assert.Equal(2, s1Windows.GetArrayLength());
+    Assert.Equal(19860, s1Windows[0].GetProperty("start").GetInt32());
+    Assert.Equal(19860, s1Windows[0].GetProperty("end").GetInt32());
+    Assert.Equal(21660, s1Windows[1].GetProperty("start").GetInt32());
+    Assert.Equal(24660, s1Windows[1].GetProperty("end").GetInt32());
+
+    // S2 (KJ, +200s travel, +60s route adjustment): frequency window is [21860, 24860].
+    var s2Windows = features[2].GetProperty("properties").GetProperty("frequency_arrivals");
+    Assert.Equal(2, s2Windows.GetArrayLength());
+    Assert.Equal(20060, s2Windows[0].GetProperty("start").GetInt32());
+    Assert.Equal(21860, s2Windows[1].GetProperty("start").GetInt32());
+    Assert.Equal(24860, s2Windows[1].GetProperty("end").GetInt32());
+
+    // AG1 (AG, -30s): frequency window shifts to [21570, 24570].
+    var ag1Window = features[4].GetProperty("properties").GetProperty("frequency_arrivals")[0];
+    Assert.Equal(21570, ag1Window.GetProperty("start").GetInt32());
+    Assert.Equal(24570, ag1Window.GetProperty("end").GetInt32());
+  }
+
+  [Fact]
+  public void RouteAdjustmentHelpers_HandleNegativeWindowStartsAndClampOutOfRangeValues()
+  {
+    var window = new CompiledFrequencyWindow(0, 600, 300);
+    Assert.True(ScheduledRailMapParser.TryComputeShiftedWindowRange(window, -30, out var startSecs, out var endSecs));
+    Assert.Equal(270, startSecs);
+    Assert.Equal(270, endSecs);
+
+    var shifted = ScheduledRailMapParser.ShiftFrequencyWindows([window], -30);
+    var single = Assert.Single(shifted);
+    Assert.Equal(270, single.StartSecs);
+    Assert.Equal(270, ScheduledRailMapParser.ComputeLastWindowDeparture(single));
+
+    var singleDepartureWindow = new CompiledFrequencyWindow(0, 300, 300);
+    Assert.False(ScheduledRailMapParser.TryComputeShiftedWindowRange(singleDepartureWindow, -30, out _, out _));
+    Assert.Empty(ScheduledRailMapParser.ShiftFrequencyWindows([singleDepartureWindow], -30));
+
+    using var highDoc = System.Text.Json.JsonDocument.Parse("""{"adjustment_secs": 5000}""");
+    Assert.True(ScheduledRailMapParser.TryReadRouteAdjustmentSecs(highDoc.RootElement, out var clampedHigh));
+    Assert.Equal(ScheduledRailMapParser.MaxRouteAdjustmentSecs, clampedHigh);
+
+    using var lowDoc = System.Text.Json.JsonDocument.Parse("""{"adjustment_secs": -5000}""");
+    Assert.True(ScheduledRailMapParser.TryReadRouteAdjustmentSecs(lowDoc.RootElement, out var clampedLow));
+    Assert.Equal(ScheduledRailMapParser.MinRouteAdjustmentSecs, clampedLow);
+
+    using var invalidDoc = System.Text.Json.JsonDocument.Parse("""{"adjustment_secs": null}""");
+    Assert.False(ScheduledRailMapParser.TryReadRouteAdjustmentSecs(invalidDoc.RootElement, out _));
+  }
 }

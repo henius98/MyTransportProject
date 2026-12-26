@@ -55,11 +55,12 @@ internal static class ScheduledRailPositionEstimator
 
     var shapes = new Dictionary<string, CompiledPolyline>(StringComparer.Ordinal);
     var routeShortNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    var routeAdjustments = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     var tripMeta = new Dictionary<string, TripMeta>(StringComparer.Ordinal);
     var routeTripIds = new Dictionary<string, SortedSet<string>>(StringComparer.OrdinalIgnoreCase);
     var tripStops = new Dictionary<string, List<RawTripStop>>(StringComparer.Ordinal);
 
-    ParseMapGeoJson(mapGeoJson, freqByTrip, shapes, routeShortNames, tripMeta, routeTripIds, tripStops);
+    ParseMapGeoJson(mapGeoJson, freqByTrip, shapes, routeShortNames, routeAdjustments, tripMeta, routeTripIds, tripStops);
 
     var compiledTrips = new List<CompiledScheduledTrip>(tripStops.Count);
     foreach (var (tripId, rawStops) in tripStops)
@@ -76,6 +77,15 @@ internal static class ScheduledRailPositionEstimator
       });
 
       var meta = tripMeta[tripId];
+      var adjustmentSecs = routeAdjustments.GetValueOrDefault(meta.RouteId);
+      var tripFrequencies = adjustmentSecs == 0
+        ? freqByTrip[tripId]
+        : ScheduledRailMapParser.ShiftFrequencyWindows(freqByTrip[tripId], adjustmentSecs);
+      if (tripFrequencies.Count == 0)
+      {
+        continue;
+      }
+
       CompiledPolyline? track = null;
       if (!string.IsNullOrWhiteSpace(meta.ShapeId))
       {
@@ -92,7 +102,7 @@ internal static class ScheduledRailPositionEstimator
         routeShortName,
         ResolveTransportType(meta.RouteId, routeShortName),
         meta.DirectionId,
-        freqByTrip[tripId],
+        tripFrequencies,
         compiledStops,
         track));
     }
@@ -170,6 +180,7 @@ internal static class ScheduledRailPositionEstimator
     Dictionary<string, List<CompiledFrequencyWindow>> freqByTrip,
     Dictionary<string, CompiledPolyline> shapes,
     Dictionary<string, string> routeShortNames,
+    Dictionary<string, int> routeAdjustments,
     Dictionary<string, TripMeta> tripMeta,
     Dictionary<string, SortedSet<string>> routeTripIds,
     Dictionary<string, List<RawTripStop>> tripStops)
@@ -224,7 +235,8 @@ internal static class ScheduledRailPositionEstimator
             tripMeta.TryAdd(tripId, new TripMeta(routeId, shapeId, ScheduledRailMapParser.InferDirectionId(tripId, shapeId)));
           }
         }
-      });
+      },
+      routeAdjustments: routeAdjustments);
 
     Dictionary<string, string[]>? sortedRouteTrips = null;
 

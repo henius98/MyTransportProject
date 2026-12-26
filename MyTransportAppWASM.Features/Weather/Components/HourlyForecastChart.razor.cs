@@ -9,11 +9,15 @@ namespace MyTransportAppWASM.Features.Weather.Components;
 
 public partial class HourlyForecastChart : ComponentBase, IDisposable
 {
+  private static readonly string ChartViewBox = HourlyForecastChartLayout.ChartViewBox;
   private const double PlotLeft = HourlyForecastChartLayout.PlotLeft;
   private const double PlotRight = HourlyForecastChartLayout.PlotRight;
   private const double PlotTop = HourlyForecastChartLayout.PlotTop;
   private const double PlotBottom = HourlyForecastChartLayout.PlotBottom;
+  private const double PlotWidth = HourlyForecastChartLayout.PlotWidth;
   private const double PlotHeight = HourlyForecastChartLayout.PlotHeight;
+  private const double PinnedAboveLabelY = HourlyForecastChartLayout.PinnedAboveLabelY;
+  private const double PinnedBelowLabelY = HourlyForecastChartLayout.PinnedBelowLabelY;
 
   [Inject]
   private IServiceProvider Services { get; set; } = default!;
@@ -48,15 +52,23 @@ public partial class HourlyForecastChart : ComponentBase, IDisposable
   private IReadOnlyList<YGridTick> yGridTicks => _chart.YGridTicks;
   private string tempPathData => _chart.TempPathData;
   private string rainPathData => _chart.RainPathData;
+  private string tempAreaPathData => _chart.TempAreaPathData;
+  private string rainAreaPathData => _chart.RainAreaPathData;
   private bool hasTemperatureData => _chart.HasTemperatureData;
   private bool hasRainData => _chart.HasRainData;
   private string? tempSummaryText => _chart.TempSummaryText;
   private string? peakRainText => _chart.PeakRainText;
   private double? tempBaselineY => _chart.TempBaselineY;
   private double? rainBaselineY => _chart.RainBaselineY;
+  private BaselinePlacement tempBaselinePlacement => _chart.TempBaselinePlacement;
+  private BaselinePlacement rainBaselinePlacement => _chart.RainBaselinePlacement;
+  private double? tempExceedZoneHeight => _chart.TempExceedZoneHeight;
+  private double? rainExceedZoneHeight => _chart.RainExceedZoneHeight;
 
   private string TempBaselineInputId => $"{ChartLabelId}-comfort-temp";
   private string RainBaselineInputId => $"{ChartLabelId}-comfort-rain";
+  private string TempAreaGradientId => $"{ChartLabelId}-temp-area-grad";
+  private string RainAreaGradientId => $"{ChartLabelId}-rain-area-grad";
   private string TempBaselineLabel => $"Comfort ≤ {_comfortTempC.ToString("0.#", CultureInfo.InvariantCulture)}°C";
   private string RainBaselineLabel => $"Comfort ≤ {_comfortRainPercent.ToString(CultureInfo.InvariantCulture)}%";
 
@@ -139,8 +151,8 @@ public partial class HourlyForecastChart : ComponentBase, IDisposable
 
   private async Task HandleTempChangeAsync(ChangeEventArgs e)
   {
-    var raw = e.Value?.ToString() ?? string.Empty;
-    if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+    _tempInputText = e.Value?.ToString() ?? string.Empty;
+    if (!double.TryParse(_tempInputText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
         || !double.IsFinite(parsed))
     {
       _tempInputText = FormatTempInput(_comfortTempC);
@@ -156,8 +168,8 @@ public partial class HourlyForecastChart : ComponentBase, IDisposable
 
   private async Task HandleRainChangeAsync(ChangeEventArgs e)
   {
-    var raw = e.Value?.ToString() ?? string.Empty;
-    if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+    _rainInputText = e.Value?.ToString() ?? string.Empty;
+    if (!double.TryParse(_rainInputText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
         || !double.IsFinite(parsed))
     {
       _rainInputText = _comfortRainPercent.ToString(CultureInfo.InvariantCulture);
@@ -234,6 +246,63 @@ public partial class HourlyForecastChart : ComponentBase, IDisposable
 
   private static string F(double value) =>
     HourlyForecastChartLayout.FormatCoordinate(value);
+
+  private static RenderFragment SvgBaseline(
+    string series,
+    BaselinePlacement placement,
+    double? onScaleY,
+    string label,
+    bool alignStart) => builder =>
+  {
+    double lineY;
+    double labelY;
+    string text;
+    bool isPinned;
+
+    switch (placement)
+    {
+      case BaselinePlacement.OnScale when onScaleY is double y:
+        lineY = y;
+        labelY = BaselineLabelY(y);
+        text = label;
+        isPinned = false;
+        break;
+      case BaselinePlacement.PinnedAbove:
+        lineY = PlotTop;
+        labelY = PinnedAboveLabelY;
+        text = $"↑ {label}";
+        isPinned = true;
+        break;
+      case BaselinePlacement.PinnedBelow:
+        lineY = PlotBottom;
+        labelY = PinnedBelowLabelY;
+        text = $"↓ {label}";
+        isPinned = true;
+        break;
+      default:
+        return;
+    }
+
+    var lineClass = isPinned
+      ? $"hourly-chart-baseline hourly-chart-baseline--{series} is-pinned"
+      : $"hourly-chart-baseline hourly-chart-baseline--{series}";
+    var labelClass = isPinned
+      ? $"hourly-chart-baseline-label hourly-chart-baseline-label--{series} is-pinned"
+      : $"hourly-chart-baseline-label hourly-chart-baseline-label--{series}";
+    var labelInset = isPinned ? 4 : 6;
+    var labelX = alignStart ? PlotLeft + labelInset : PlotRight - labelInset;
+    var anchor = alignStart ? "start" : "end";
+
+    builder.OpenElement(0, "line");
+    builder.AddAttribute(1, "class", lineClass);
+    builder.AddAttribute(2, "x1", F(PlotLeft));
+    builder.AddAttribute(3, "y1", F(lineY));
+    builder.AddAttribute(4, "x2", F(PlotRight));
+    builder.AddAttribute(5, "y2", F(lineY));
+    builder.CloseElement();
+
+    SvgText(labelClass, labelX, labelY, anchor, text)(builder);
+  };
 
   private static RenderFragment SvgText(string cssClass, double x, double y, string textAnchor, string content) => builder =>
   {

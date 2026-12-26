@@ -64,6 +64,13 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private void ToggleCollapse() => isCollapsed = !isCollapsed;
   private void ExpandSearchPanel() => isSearchPanelCollapsed = false;
+  private void CollapseSearchPanel()
+  {
+    if (HasActivePlannedRoute)
+    {
+      isSearchPanelCollapsed = true;
+    }
+  }
   private static readonly string[] OverlayTabOrder = ["tracker", "planner", "favorites"];
   private ElementReference _tabTrackerRef;
   private ElementReference _tabPlannerRef;
@@ -245,7 +252,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       {
         if (geoJson != null)
         {
-          await _mapAdapter.ShowStaticRouteAsync(geoJson);
+          await _mapAdapter.ShowStaticRouteAsync(geoJson, BuildStaticBusynessPayload());
         }
         await SyncMarkersFromCacheAsync();
       }
@@ -320,6 +327,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       try
       {
         await _mapAdapter.SetUserMarkerLabelsAsync(BuildUserMarkerLabels());
+        await SyncStaticBusynessViewAsync();
       }
       catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
       {
@@ -686,6 +694,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
         if (_isDisposed || seq != _routeRequestSeq) return;
         _lastNonTransitRouteOutcome = outcome.Found ? outcome : null;
         Session.ApplyNonTransitRouteResult(requestMode, outcome.Found);
+        isSearchPanelCollapsed = outcome.Found;
         if (outcome.Found && MapWeather.Preferences.ShowRouteWeather)
         {
           await RefreshNonTransitRouteWeatherAsync(outcome);
@@ -718,13 +727,13 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
       if (options.Count > 0)
       {
+        isSearchPanelCollapsed = true;
         var matchedFavorite = preferredFavorite is not null
           ? FavoriteRouteHelper.FindMatchingRoute(options, preferredFavorite)
           : null;
         if (matchedFavorite is not null)
         {
           Session.SetActiveRoute(matchedFavorite.OriginalRoute.RouteId, announceRoute: true, filterVehicles: true);
-          isSearchPanelCollapsed = true;
         }
 
         var routeData = options.Select(r => new RenderedRouteSummary(
@@ -748,12 +757,17 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
           if (_isDisposed || seq != _routeRequestSeq) return;
         }
       }
+      else
+      {
+        isSearchPanelCollapsed = false;
+      }
 
       StateHasChanged();
     }
     catch (Exception ex)
     {
       if (_isDisposed || seq != _routeRequestSeq) return;
+      isSearchPanelCollapsed = false;
       Session.ReportRouteFailure();
       Logger.LogWarning("Route display failed: {Message}", ex.Message);
       StateHasChanged();
