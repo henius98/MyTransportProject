@@ -217,3 +217,72 @@ export function createCalloutPillElement(
   pill.appendChild(textWrap);
   return pill;
 }
+
+function buildUserMarkerClassName(pinned, pulse) {
+  const classes = [
+    "user-location-marker",
+    pinned ? "user-location-marker--pinned" : "user-location-marker--gps",
+  ];
+  if (pulse) {
+    classes.push("user-location-marker--pulse");
+  }
+  return classes.join(" ");
+}
+
+export function createUserMarkerElement({
+  label = "YOU",
+  pinned = false,
+  pulse = false,
+  ariaLabel = "",
+} = {}) {
+  const root = document.createElement("div");
+  root.className = buildUserMarkerClassName(pinned, pulse);
+  root.setAttribute("data-user-marker-state", pinned ? "pinned" : "gps");
+  if (ariaLabel) {
+    root.setAttribute("aria-label", ariaLabel);
+  }
+
+  const labelChip = document.createElement("span");
+  labelChip.className = "user-location-marker__label";
+  labelChip.textContent = label || (pinned ? "PINNED" : "YOU");
+
+  const halo = document.createElement("span");
+  halo.className = "user-location-marker__halo";
+  halo.setAttribute("aria-hidden", "true");
+
+  const icon = document.createElement("span");
+  icon.className = "user-location-marker__icon";
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = "🚶";
+
+  root.appendChild(labelChip);
+  root.appendChild(halo);
+  root.appendChild(icon);
+  return root;
+}
+
+export function updateUserMarkerElement(
+  element,
+  { label, pinned = false, pulse = false, ariaLabel } = {},
+) {
+  if (!element) return;
+
+  // Reset pulse class first so repeated Locate Me taps replay the two-pulse animation.
+  element.className = buildUserMarkerClassName(pinned, false);
+  if (pulse) {
+    if (typeof element.offsetWidth === "number") {
+      void element.offsetWidth;
+    }
+    element.className = buildUserMarkerClassName(pinned, true);
+  }
+
+  element.setAttribute("data-user-marker-state", pinned ? "pinned" : "gps");
+  if (typeof ariaLabel === "string" && ariaLabel) {
+    element.setAttribute("aria-label", ariaLabel);
+  }
+
+  const labelChip = element.querySelector?.(".user-location-marker__label");
+  if (labelChip && typeof label === "string" && label) {
+    labelChip.textContent = label;
+  }
+}

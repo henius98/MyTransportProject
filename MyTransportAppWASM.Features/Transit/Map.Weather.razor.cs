@@ -27,6 +27,10 @@ public partial class Map
         () => _mapAdapter.SetViewportWeatherReportingAsync(next.NeedsViewportUpdates),
         "Update viewport weather reporting failed");
 
+      await TryInvokeMapCleanupAsync(
+        () => _mapAdapter.SetWeatherTileOverlayAsync(MapWeather.GetActiveRainRadarTileUrlTemplate()),
+        "Update weather radar overlay failed");
+
       if (!next.ShowRouteWeather)
       {
         _routeWeatherSeq++;

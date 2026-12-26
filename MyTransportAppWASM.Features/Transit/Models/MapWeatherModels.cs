@@ -4,8 +4,9 @@ public sealed record MapWeatherViewPreferences
 {
   public bool ShowCenterChip { get; init; }
   public bool ShowRouteWeather { get; init; }
+  public bool ShowRainRadar { get; init; }
 
-  public int ActiveCount => (ShowCenterChip ? 1 : 0) + (ShowRouteWeather ? 1 : 0);
+  public int ActiveCount => (ShowCenterChip ? 1 : 0) + (ShowRouteWeather ? 1 : 0) + (ShowRainRadar ? 1 : 0);
   public bool AnyEnabled => ActiveCount > 0;
   public bool NeedsViewportUpdates => ShowCenterChip;
 }

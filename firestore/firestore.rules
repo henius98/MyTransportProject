@@ -44,11 +44,51 @@ service cloud.firestore {
           && (count <= 9 || validFavoriteRoute(routes[9], allowedKeys));
       }
 
+      function validFavoritePlace(place, allowedKeys) {
+        return place is map
+          && place.keys().hasOnly(allowedKeys)
+          && place.id.matches('(?s).{1,128}')
+          && place.kind.matches('^(home|work|custom)$')
+          && place.label.matches('(?s).{1,60}')
+          && place.address.matches('(?s).{1,300}')
+          && place.latitude is number && place.latitude >= -90 && place.latitude <= 90
+          && place.longitude is number && place.longitude >= -180 && place.longitude <= 180;
+      }
+
+      function validFavoritePlaces(places) {
+        let count = places is list ? places.size() : -1;
+        let allowedKeys = ['id', 'kind', 'label', 'address', 'latitude', 'longitude'];
+        return count >= 0
+          && count <= 10
+          && (count <= 0 || validFavoritePlace(places[0], allowedKeys))
+          && (count <= 1 || validFavoritePlace(places[1], allowedKeys))
+          && (count <= 2 || validFavoritePlace(places[2], allowedKeys))
+          && (count <= 3 || validFavoritePlace(places[3], allowedKeys))
+          && (count <= 4 || validFavoritePlace(places[4], allowedKeys))
+          && (count <= 5 || validFavoritePlace(places[5], allowedKeys))
+          && (count <= 6 || validFavoritePlace(places[6], allowedKeys))
+          && (count <= 7 || validFavoritePlace(places[7], allowedKeys))
+          && (count <= 8 || validFavoritePlace(places[8], allowedKeys))
+          && (count <= 9 || validFavoritePlace(places[9], allowedKeys));
+      }
+
+      function validWeatherComfort(comfort) {
+        return comfort is map
+          && comfort.keys().hasOnly(['temperatureC', 'rainChancePercent'])
+          && comfort.keys().hasAll(['temperatureC', 'rainChancePercent'])
+          && comfort.temperatureC is number
+          && comfort.temperatureC >= -20 && comfort.temperatureC <= 55
+          && comfort.rainChancePercent is int
+          && comfort.rainChancePercent >= 0 && comfort.rainChancePercent <= 100;
+      }
+
       function validSettings() {
         let data = request.resource.data;
         let location = data.get('defaultLocation', null);
         let favoriteRoutes = data.get('favoriteRoutes', null);
-        return data.keys().hasOnly(['theme', 'language', 'hasSeenWelcome', 'defaultLocation', 'favoriteRoutes'])
+        let favoritePlaces = data.get('favoritePlaces', null);
+        let weatherComfort = data.get('weatherComfort', null);
+        return data.keys().hasOnly(['theme', 'language', 'hasSeenWelcome', 'defaultLocation', 'favoriteRoutes', 'favoritePlaces', 'weatherComfort'])
           && data.get('theme', null) in [null, 'dark', 'light']
           && data.get('language', null) in [null, 'en-US', 'zh-CN', 'ms-MY']
           && (data.get('hasSeenWelcome', null) == null || data.hasSeenWelcome is bool)
@@ -57,7 +97,9 @@ service cloud.firestore {
             && location.latitude is number && location.longitude is number
             && location.latitude >= -90 && location.latitude <= 90
             && location.longitude >= -180 && location.longitude <= 180))
-          && (favoriteRoutes == null || validFavoriteRoutes(favoriteRoutes));
+          && (favoriteRoutes == null || validFavoriteRoutes(favoriteRoutes))
+          && (favoritePlaces == null || validFavoritePlaces(favoritePlaces))
+          && (weatherComfort == null || validWeatherComfort(weatherComfort));
       }
 
       allow read, delete: if isOwner();

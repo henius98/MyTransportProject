@@ -1,4 +1,5 @@
 using Bunit;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -21,12 +22,105 @@ public class MapWeatherHudTests : BunitContext
     Assert.Contains("Weather unavailable", cut.Markup);
 
     var checkboxes = cut.FindAll("input[type='checkbox']");
-    Assert.Equal(2, checkboxes.Count);
+    Assert.Equal(3, checkboxes.Count);
     checkboxes[0].Change(true);
 
     Assert.NotNull(received);
     Assert.True(received!.ShowCenterChip);
     Assert.False(received.ShowRouteWeather);
+    Assert.False(received.ShowRainRadar);
+
+    checkboxes[2].Change(true);
+    Assert.True(received.ShowRainRadar);
+  }
+
+  [Fact]
+  public void MapWeatherHud_DisplaysRadarKeyMissingNotice_WhenRadarEnabledWithoutApiKey()
+  {
+    var cut = Render<MapWeatherHud>(parameters => parameters
+      .Add(p => p.Preferences, new MapWeatherViewPreferences { ShowRainRadar = true })
+      .Add(p => p.IsRadarKeyMissing, true));
+
+    cut.Find(".map-weather-btn").Click();
+
+    Assert.Equal("1", cut.Find(".map-weather-btn__count").TextContent.Trim());
+    Assert.Contains("Rain radar overlay", cut.Markup);
+    Assert.Contains("Set OpenWeatherMap API key to show rain radar", cut.Markup);
+  }
+
+  [Fact]
+  public void Map_TogglesRainRadarViaHudMenu_SyncsOverlayAndRendersLegend()
+  {
+    var tracking = new Mock<ITransitTrackingService>();
+    tracking.Setup(t => t.CachedVehicles).Returns([]);
+    using var session = new TransitMapSession(
+      tracking.Object,
+      Mock.Of<ITransportStaticDataService>(),
+      Mock.Of<ILocationService>(),
+      Microsoft.Extensions.Options.Options.Create(new TransitOptions()),
+      Microsoft.Extensions.Options.Options.Create(new DefaultLocationOptions { Latitude = 3.139, Longitude = 101.6869 }));
+
+    var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+      .AddInMemoryCollection(new Dictionary<string, string?>
+      {
+        ["OpenWeatherMap:ApiKey"] = "owm-test-key",
+        ["OpenWeatherMap:Layer"] = "precipitation_new"
+      })
+      .Build();
+
+    var overlayCalls = new List<string?>();
+    var mapModule = new Mock<Microsoft.JSInterop.IJSObjectReference>();
+    mapModule
+      .Setup(m => m.InvokeAsync<Microsoft.JSInterop.Infrastructure.IJSVoidResult>("setViewportWeatherReporting", It.IsAny<object?[]?>()))
+      .ReturnsAsync(Mock.Of<Microsoft.JSInterop.Infrastructure.IJSVoidResult>());
+    mapModule
+      .Setup(m => m.InvokeAsync<Microsoft.JSInterop.Infrastructure.IJSVoidResult>("setRouteEndpointWeather", It.IsAny<object?[]?>()))
+      .ReturnsAsync(Mock.Of<Microsoft.JSInterop.Infrastructure.IJSVoidResult>());
+    mapModule
+      .Setup(m => m.InvokeAsync<Microsoft.JSInterop.Infrastructure.IJSVoidResult>("setWeatherTileOverlay", It.IsAny<object?[]?>()))
+      .Callback<string, object?[]?>((_, args) => overlayCalls.Add(args is { Length: > 0 } ? args[0] as string : null))
+      .ReturnsAsync(Mock.Of<Microsoft.JSInterop.Infrastructure.IJSVoidResult>());
+
+    var userSettings = new Mock<IUserSettingsService>();
+    userSettings.Setup(s => s.GetSettingsAsync()).ReturnsAsync(new UserSettings());
+
+    JSInterop.Mode = JSRuntimeMode.Loose;
+    Services.AddSingleton(session);
+    Services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(config);
+    Services.AddSingleton(Mock.Of<ILocationService>());
+    Services.AddSingleton(userSettings.Object);
+    Services.AddSingleton(Mock.Of<IPlaceResolutionService>());
+    Services.AddSingleton(new MapWeatherCoordinator(
+      Mock.Of<IWeatherPlannerService>(),
+      Mock.Of<IBrowserStorageService>(),
+      Microsoft.Extensions.Logging.Abstractions.NullLogger<MapWeatherCoordinator>.Instance,
+      config));
+
+    var lang = new LanguageService(new HttpClient());
+    lang.LoadDefaultLanguage();
+    var theme = new ThemeService(JSInterop.JSRuntime, userSettings.Object);
+
+    var cut = Render<Map>(parameters => parameters
+      .AddCascadingValue(lang)
+      .AddCascadingValue(theme));
+
+    cut.Instance.MapAdapter.Attach(mapModule.Object);
+
+    Assert.Empty(cut.FindAll(".map-radar-legend"));
+
+    cut.Find(".map-weather-btn").Click();
+    cut.FindAll("input[type='checkbox']")[2].Change(true);
+
+    Assert.Single(cut.FindAll(".map-radar-legend"));
+    Assert.Equal(
+      ["https://tile.openweathermap.org/map/precipitation_new/{z}/{x}/{y}.png?appid=owm-test-key"],
+      overlayCalls);
+
+    cut.FindAll("input[type='checkbox']")[2].Change(false);
+
+    Assert.Empty(cut.FindAll(".map-radar-legend"));
+    Assert.Equal(2, overlayCalls.Count);
+    Assert.Null(overlayCalls[1]);
   }
 
   [Fact]
@@ -119,6 +213,7 @@ public class MapWeatherHudTests : BunitContext
     Services.AddSingleton(planner.Object);
     Services.AddSingleton(Mock.Of<IPlaceResolutionService>());
     Services.AddSingleton(Mock.Of<ILocationService>());
+    Services.AddSingleton(Mock.Of<IUserSettingsService>(s => s.GetSettingsAsync() == Task.FromResult(new UserSettings())));
     Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new DefaultLocationOptions { Latitude = 3.139, Longitude = 101.6869 }));
     var lang = new LanguageService(new HttpClient());
 

@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   createEndpointFlagElement,
   applyEndpointWeatherBadge,
+  createUserMarkerElement,
+  updateUserMarkerElement,
 } from "../../MyTransportAppWASM/wwwroot/js/google-maps-dom.js";
 
 function installMiniDom() {
@@ -111,6 +113,54 @@ test("applyEndpointWeatherBadge inserts, replaces, and clears badge safely via t
     // Passing null removes the badge cleanly.
     applyEndpointWeatherBadge(flag, null);
     assert.equal(flag.querySelector(".route-endpoint-flag__weather"), null);
+  } finally {
+    restore();
+  }
+});
+
+test("createUserMarkerElement and updateUserMarkerElement build medallion pin and toggle gps/pinned/pulse states", () => {
+  const restore = installMiniDom();
+  try {
+    const markerEl = createUserMarkerElement({
+      label: "YOU",
+      pinned: false,
+      pulse: true,
+      ariaLabel: "My Location",
+    });
+
+    assert.equal(markerEl.getAttribute("data-user-marker-state"), "gps");
+    assert.equal(markerEl.getAttribute("aria-label"), "My Location");
+    assert.match(markerEl.className, /\buser-location-marker--gps\b/);
+    assert.match(markerEl.className, /\buser-location-marker--pulse\b/);
+    assert.equal(markerEl.querySelector(".user-location-marker__label").textContent, "YOU");
+    assert.equal(markerEl.querySelector(".user-location-marker__icon").textContent, "🚶");
+    assert.equal(markerEl.querySelector(".user-location-marker__medallion"), null);
+    assert.ok(markerEl.querySelector(".user-location-marker__halo"));
+
+    updateUserMarkerElement(markerEl, {
+      label: "PINNED",
+      pinned: true,
+      pulse: false,
+      ariaLabel: "Pinned location",
+    });
+
+    assert.equal(markerEl.getAttribute("data-user-marker-state"), "pinned");
+    assert.equal(markerEl.getAttribute("aria-label"), "Pinned location");
+    assert.match(markerEl.className, /\buser-location-marker--pinned\b/);
+    assert.doesNotMatch(markerEl.className, /\buser-location-marker--pulse\b/);
+    assert.equal(markerEl.querySelector(".user-location-marker__label").textContent, "PINNED");
+
+    updateUserMarkerElement(markerEl, {
+      label: "ANDA",
+      pinned: false,
+      pulse: true,
+      ariaLabel: "Lokasi Saya",
+    });
+
+    assert.equal(markerEl.getAttribute("data-user-marker-state"), "gps");
+    assert.match(markerEl.className, /\buser-location-marker--gps\b/);
+    assert.match(markerEl.className, /\buser-location-marker--pulse\b/);
+    assert.equal(markerEl.querySelector(".user-location-marker__label").textContent, "ANDA");
   } finally {
     restore();
   }

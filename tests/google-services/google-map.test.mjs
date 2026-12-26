@@ -78,7 +78,47 @@ function createMockGoogleMaps(overrides = {}) {
     }
   }
 
+  class MockMvcArray {
+    constructor() {
+      this.items = [];
+    }
+    push(item) {
+      this.items.push(item);
+      return this.items.length;
+    }
+    getLength() {
+      return this.items.length;
+    }
+    getAt(index) {
+      return this.items[index];
+    }
+    removeAt(index) {
+      const [removed] = this.items.splice(index, 1);
+      return removed;
+    }
+  }
+
+  class MockSize {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+    }
+  }
+
+  class MockImageMapType {
+    constructor(opts = {}) {
+      Object.assign(this, opts);
+      overrides.imageMapTypes?.push(this);
+    }
+  }
+
   class MockMap {
+    constructor(el, opts) {
+      this.el = el;
+      this.opts = opts;
+      this.overlayMapTypes = new MockMvcArray();
+      overrides.maps?.push(this);
+    }
     addListener() {}
     fitBounds() {
       overrides.onFitBounds?.();
@@ -205,6 +245,8 @@ function createMockGoogleMaps(overrides = {}) {
   return {
     maps: {
       Map: MockMap,
+      Size: MockSize,
+      ImageMapType: MockImageMapType,
       importLibrary: async (lib) => {
         if (lib === "maps")
           return {
@@ -212,6 +254,7 @@ function createMockGoogleMaps(overrides = {}) {
             InfoWindow: MockInfoWindow,
             Polyline: MockPolyline,
             TransitLayer: MockTransitLayer,
+            ImageMapType: MockImageMapType,
           };
         if (lib === "core") return { LatLngBounds: MockLatLngBounds };
         if (lib === "geocoding")
@@ -5436,7 +5479,9 @@ test("setRouteEndpointWeather preserves round-trip combined badge across setMapT
 
   api.setViewportWeatherReporting(true);
   assert.equal(idleListeners.length, 1);
-  assert.equal(calls.filter((c) => c.method === "OnMapViewportIdle").length, 1);
+  const idleCalls = calls.filter((c) => c.method === "OnMapViewportIdle");
+  assert.equal(idleCalls.length, 1);
+  assert.deepEqual(idleCalls[0].args, [3.139, 101.6869]);
 
   const routes = await api.getTransitRoutes("KL Sentral", "KL Sentral");
   assert.equal(routes.length, 1);
@@ -5474,4 +5519,491 @@ test("setRouteEndpointWeather preserves round-trip combined badge across setMapT
   api.setViewportWeatherReporting(false);
   assert.equal(idleListeners.length, 0);
   api.cleanupMap();
+});
+
+test("user marker renders high-zIndex medallion, toggles PINNED on drag, lifts coincident START flag, and enforces minZoom on Locate Me", async () => {
+  const createdMarkers = [];
+  let dragEndHandler = null;
+  let currentZoom = 12;
+  const zoomCalls = [];
+  const panCalls = [];
+
+  const baseMock = createMockGoogleMaps();
+
+  const origImport = baseMock.maps.importLibrary;
+  baseMock.maps.importLibrary = async (name) => {
+    const lib = await origImport(name);
+    if (name === "maps") {
+      class ZoomTrackingMap extends lib.Map {
+        getZoom() {
+          return currentZoom;
+        }
+        setZoom(z) {
+          currentZoom = z;
+          zoomCalls.push(z);
+        }
+        panTo(pos) {
+          panCalls.push(pos);
+        }
+      }
+      return { ...lib, Map: ZoomTrackingMap };
+    }
+    if (name === "marker") {
+      return {
+        ...lib,
+        AdvancedMarkerElement: class TrackingMarker extends lib.AdvancedMarkerElement {
+          constructor(opts) {
+            super(opts);
+            createdMarkers.push(this);
+          }
+          addEventListener(event, cb) {
+            if (event === "gmp-dragend") dragEndHandler = cb;
+          }
+        },
+      };
+    }
+    return lib;
+  };
+
+  function makeDomElement(tag) {
+    const attrs = new Map();
+    const el = {
+      tagName: tag,
+      className: "",
+      children: [],
+      parentNode: null,
+      style: {},
+      textContent: "",
+      title: "",
+      offsetWidth: 40,
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      appendChild(child) {
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      insertBefore(newNode, refNode) {
+        const idx = this.children.indexOf(refNode);
+        newNode.parentNode = this;
+        if (idx === -1) this.children.push(newNode);
+        else this.children.splice(idx, 0, newNode);
+        return newNode;
+      },
+      removeChild(child) {
+        const idx = this.children.indexOf(child);
+        if (idx !== -1) {
+          this.children.splice(idx, 1);
+          child.parentNode = null;
+        }
+        return child;
+      },
+      addEventListener() {},
+      querySelector(selector) {
+        const cls = selector.replace(/^\./, "");
+        for (const child of this.children) {
+          if (child.className.split(/\s+/).includes(cls)) return child;
+          const nested = child.querySelector(selector);
+          if (nested) return nested;
+        }
+        return null;
+      },
+    };
+    return el;
+  }
+
+  const api = await loadMapModule(baseMock, {
+    createElement: (tag) => makeDomElement(tag),
+    createElementNS: (_ns, tag) => makeDomElement(tag),
+  });
+  const { dotNetHelper } = createDotNetRecorder();
+
+  await api.initGoogleMaps(
+    "map",
+    3.14,
+    101.69,
+    12,
+    "test-api-key",
+    dotNetHelper,
+    "DARK",
+    "Asia/Kuala_Lumpur",
+    { gps: "YOU", pinned: "PINNED", title: "My Location", pinnedTitle: "Pinned origin" },
+  );
+
+  const userMarker = createdMarkers[0];
+  assert.ok(userMarker);
+  assert.equal(userMarker.zIndex, 1100);
+  assert.equal(userMarker.content.getAttribute("data-user-marker-state"), "gps");
+  assert.equal(userMarker.content.querySelector(".user-location-marker__label").textContent, "YOU");
+  assert.match(userMarker.content.className, /\buser-location-marker--pulse\b/);
+
+  // Draw a route starting at the user marker's coordinates -> START flag lifts above user marker.
+  await api.getTransitRoutes("KL Sentral", "KLCC");
+  await api.drawMultipleRoutes(
+    [{ id: 0, path: "encoded", hasLiveBus: false, durationSeconds: 900, localizedDuration: "15 min" }],
+    0,
+    dotNetHelper,
+  );
+  const startMarker = createdMarkers.find((m) => m.content?.getAttribute?.("data-endpoint-kind") === "start");
+  const endMarker = createdMarkers.find((m) => m.content?.getAttribute?.("data-endpoint-kind") === "end");
+  assert.ok(startMarker);
+  assert.ok(endMarker);
+  assert.match(startMarker.content.className, /\broute-endpoint-flag--above-user\b/);
+  assert.doesNotMatch(endMarker.content.className, /\broute-endpoint-flag--above-user\b/);
+
+  // Dragging away switches user marker to PINNED and drops the START offset.
+  userMarker.position = { lat: 3.145, lng: 101.695 };
+  await dragEndHandler();
+  assert.equal(userMarker.content.getAttribute("data-user-marker-state"), "pinned");
+  assert.equal(userMarker.content.querySelector(".user-location-marker__label").textContent, "PINNED");
+  assert.doesNotMatch(startMarker.content.className, /\broute-endpoint-flag--above-user\b/);
+
+  // Locate Me snaps back to GPS ("YOU"), pulses, lifts START again, and zooms 12 -> 15.
+  await api.updateUserMarker(3.14, 101.69, { minZoom: 15, pulse: true, pinned: false });
+  assert.equal(userMarker.content.getAttribute("data-user-marker-state"), "gps");
+  assert.equal(userMarker.content.querySelector(".user-location-marker__label").textContent, "YOU");
+  assert.match(userMarker.content.className, /\buser-location-marker--pulse\b/);
+  assert.match(startMarker.content.className, /\broute-endpoint-flag--above-user\b/);
+  assert.deepEqual(zoomCalls, [15]);
+  assert.equal(panCalls.length, 1);
+
+  // When already zoomed closer (17), minZoom: 15 leaves zoom untouched.
+  currentZoom = 17;
+  await api.updateUserMarker(3.14, 101.69, { minZoom: 15, pulse: true, pinned: false });
+  assert.deepEqual(zoomCalls, [15]);
+
+  api.cleanupMap();
+});
+
+test("getAutocompleteLocation matches expected formattedAddress even when widget value differs, and UpdateOrigin pins user marker", async () => {
+  const listeners = new Map();
+  const createdMarkers = [];
+  const baseMock = createMockGoogleMaps({
+    withPlaces: true,
+    autocompleteListeners: listeners,
+  });
+
+  const createdAutocompletes = [];
+  const origImport = baseMock.maps.importLibrary;
+  baseMock.maps.importLibrary = async (name) => {
+    const lib = await origImport(name);
+    if (name === "marker") {
+      return {
+        ...lib,
+        AdvancedMarkerElement: class extends lib.AdvancedMarkerElement {
+          constructor(opts) {
+            super(opts);
+            createdMarkers.push(this);
+          }
+        },
+      };
+    }
+    if (name === "places") {
+      return {
+        ...lib,
+        PlaceAutocompleteElement: class extends lib.PlaceAutocompleteElement {
+          constructor(opts) {
+            super(opts);
+            createdAutocompletes.push(this);
+          }
+        },
+      };
+    }
+    return lib;
+  };
+
+  function makeDomElement(tag = "div") {
+    const attrs = new Map();
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      className: "",
+      style: {},
+      textContent: "",
+      value: "",
+      children,
+      appendChild(child) {
+        children.push(child);
+        return child;
+      },
+      setAttribute(name, val) {
+        attrs.set(name, String(val));
+      },
+      getAttribute(name) {
+        return attrs.has(name) ? attrs.get(name) : null;
+      },
+      querySelector(sel) {
+        const targetClass = sel.startsWith(".") ? sel.slice(1) : null;
+        if (!targetClass) return null;
+        for (const child of children) {
+          if (String(child.className).split(/\s+/).includes(targetClass)) return child;
+        }
+        return null;
+      },
+      offsetWidth: 40,
+    };
+    return el;
+  }
+
+  const api = await loadMapModule(baseMock, {
+    createElement: (tag) => makeDomElement(tag),
+    createElementNS: (_ns, tag) => makeDomElement(tag),
+  });
+  const { dotNetHelper } = createDotNetRecorder();
+
+  await api.initGoogleMaps(
+    "map",
+    3.14,
+    101.69,
+    14,
+    "test-api-key",
+    dotNetHelper,
+    "LIGHT",
+    "Asia/Kuala_Lumpur",
+    { gps: "YOU", pinned: "PINNED", title: "My Location", pinnedTitle: "Pinned origin" },
+  );
+
+  await api.initAutocomplete(
+    "origin-input",
+    dotNetHelper,
+    "UpdateOrigin",
+    "test-api-key",
+  );
+  await api.initAutocomplete(
+    "favorite-search",
+    dotNetHelper,
+    "OnAddressChanged",
+    "test-api-key",
+  );
+
+  // Simulate PlaceAutocompleteElement holding a short Plus Code in .value while gmp-select resolves formattedAddress.
+  const favWidget = createdAutocompletes.find((w) => w.id === "favorite-search-field");
+  assert.ok(favWidget);
+  favWidget.value = "GW8F+CW";
+  await listeners.get("favorite-search-field")({
+    placePrediction: {
+      toPlace: () => ({
+        displayName: "GW8F+CW",
+        formattedAddress: "GW8F+CW, Bentong, Pahang, Malaysia",
+        location: { lat: () => 3.5160625, lng: () => 101.9248125 },
+        fetchFields: async () => {},
+      }),
+    },
+  });
+
+  assert.deepEqual(
+    plain(api.getAutocompleteLocation("favorite-search", "GW8F+CW, Bentong, Pahang, Malaysia")),
+    { lat: 3.5160625, lng: 101.9248125 },
+  );
+  // Picking a favorite place must not move or pin the user marker.
+  const userMarker = createdMarkers[0];
+  assert.equal(userMarker.content.getAttribute("data-user-marker-state"), "gps");
+
+  // Picking an origin in origin-input moves and pins the user marker.
+  await listeners.get("origin-input-field")({
+    placePrediction: {
+      toPlace: () => ({
+        displayName: "KLCC",
+        formattedAddress: "Suria KLCC, Kuala Lumpur, Malaysia",
+        location: { lat: () => 3.1579, lng: () => 101.7123 },
+        fetchFields: async () => {},
+      }),
+    },
+  });
+
+  await Promise.resolve();
+  assert.equal(userMarker.content.getAttribute("data-user-marker-state"), "pinned");
+  assert.equal(userMarker.content.querySelector(".user-location-marker__label").textContent, "PINNED");
+
+  api.cleanupMap();
+});
+
+test("setActiveRoute repositions START/END flags and updates user-overlap lift for alternative routes", async () => {
+  const createdMarkers = [];
+  const baseMock = createMockGoogleMaps({
+    routesResult: () => ({
+      routes: [
+        {
+          path: [
+            { lat: 3.14, lng: 101.69 },
+            { lat: 3.16, lng: 101.71 },
+          ],
+          durationMillis: 900000,
+          distanceMeters: 4200,
+          legs: [
+            {
+              startLocation: { lat: 3.14, lng: 101.69 },
+              endLocation: { lat: 3.16, lng: 101.71 },
+              steps: [],
+            },
+          ],
+        },
+        {
+          path: [
+            { lat: 3.145, lng: 101.695 },
+            { lat: 3.162, lng: 101.712 },
+          ],
+          durationMillis: 1020000,
+          distanceMeters: 4600,
+          legs: [
+            {
+              startLocation: { lat: 3.145, lng: 101.695 },
+              endLocation: { lat: 3.162, lng: 101.712 },
+              steps: [],
+            },
+          ],
+        },
+      ],
+    }),
+  });
+
+  const origImport = baseMock.maps.importLibrary;
+  baseMock.maps.importLibrary = async (name) => {
+    const lib = await origImport(name);
+    if (name === "marker") {
+      return {
+        ...lib,
+        AdvancedMarkerElement: class extends lib.AdvancedMarkerElement {
+          constructor(opts) {
+            super(opts);
+            createdMarkers.push(this);
+          }
+        },
+      };
+    }
+    return lib;
+  };
+
+  function makeDomElement(tag = "div") {
+    const attrs = new Map();
+    const children = [];
+    return {
+      tagName: tag.toUpperCase(),
+      className: "",
+      style: {},
+      textContent: "",
+      children,
+      appendChild(child) {
+        children.push(child);
+        return child;
+      },
+      setAttribute(name, val) {
+        attrs.set(name, String(val));
+      },
+      getAttribute(name) {
+        return attrs.has(name) ? attrs.get(name) : null;
+      },
+      querySelector(sel) {
+        const cls = sel.replace(/^\./, "");
+        for (const child of children) {
+          if (String(child.className).split(/\s+/).includes(cls)) return child;
+        }
+        return null;
+      },
+      offsetWidth: 40,
+    };
+  }
+
+  const api = await loadMapModule(baseMock, {
+    createElement: (tag) => makeDomElement(tag),
+    createElementNS: (_ns, tag) => makeDomElement(tag),
+  });
+  const { dotNetHelper } = createDotNetRecorder();
+
+  await api.initGoogleMaps("map", 3.14, 101.69, 14, "test-api-key", dotNetHelper, "LIGHT", "Asia/Kuala_Lumpur");
+  await api.getTransitRoutes("KL Sentral", "KLCC");
+  await api.drawMultipleRoutes(
+    [
+      { id: 0, path: "route0", hasLiveBus: false, durationSeconds: 900, localizedDuration: "15 min" },
+      { id: 1, path: "route1", hasLiveBus: false, durationSeconds: 1020, localizedDuration: "17 min" },
+    ],
+    0,
+    dotNetHelper,
+  );
+
+  const startMarker = createdMarkers.find((m) => m.content?.getAttribute?.("data-endpoint-kind") === "start");
+  const endMarker = createdMarkers.find((m) => m.content?.getAttribute?.("data-endpoint-kind") === "end");
+  assert.ok(startMarker);
+  assert.ok(endMarker);
+  assert.match(startMarker.content.className, /\broute-endpoint-flag--above-user\b/);
+
+  api.setActiveRoute(1);
+  assert.deepEqual(plain(startMarker.position), { lat: 3.145, lng: 101.695 });
+  assert.deepEqual(plain(endMarker.position), { lat: 3.162, lng: 101.712 });
+  assert.doesNotMatch(startMarker.content.className, /\broute-endpoint-flag--above-user\b/);
+
+  api.setActiveRoute(0);
+  assert.deepEqual(plain(startMarker.position), { lat: 3.14, lng: 101.69 });
+  assert.match(startMarker.content.className, /\broute-endpoint-flag--above-user\b/);
+
+  api.cleanupMap();
+});
+
+test("setWeatherTileOverlay attaches ImageMapType, wraps tile coordinates, survives setMapTheme, and cleans up", async () => {
+  const maps = [];
+  const imageMapTypes = [];
+  const mock = createMockGoogleMaps({ maps, imageMapTypes });
+  const api = await loadMapModule(mock);
+  const { dotNetHelper } = createDotNetRecorder();
+
+  const template =
+    "https://tile.openweathermap.org/map/precipitation_new/{z}/{x}/{y}.png?appid=test-owm";
+
+  // Setting overlay before initGoogleMaps queues it and attaches on map creation.
+  api.setWeatherTileOverlay(template);
+  assert.equal(imageMapTypes.length, 0);
+
+  await api.initGoogleMaps(
+    "map",
+    3.14,
+    101.69,
+    14,
+    "test-api-key",
+    dotNetHelper,
+    "DARK",
+    "Asia/Kuala_Lumpur",
+  );
+
+  assert.equal(maps.length, 1);
+  assert.equal(maps[0].overlayMapTypes.getLength(), 1);
+  const layer = maps[0].overlayMapTypes.getAt(0);
+  assert.equal(layer.name, "WeatherRadar");
+  assert.equal(layer.opacity, 0.85);
+  assert.equal(
+    layer.getTileUrl({ x: 12, y: 8 }, 4),
+    "https://tile.openweathermap.org/map/precipitation_new/4/12/8.png?appid=test-owm",
+  );
+  // Horizontal wrap across antimeridian (-1 at zoom 4 -> x = 15).
+  assert.equal(
+    layer.getTileUrl({ x: -1, y: 8 }, 4),
+    "https://tile.openweathermap.org/map/precipitation_new/4/15/8.png?appid=test-owm",
+  );
+  // Vertical out-of-range tiles return null rather than invalid URLs.
+  assert.equal(layer.getTileUrl({ x: 1, y: -1 }, 4), null);
+  assert.equal(layer.getTileUrl({ x: 1, y: 16 }, 4), null);
+
+  // Calling setWeatherTileOverlay again with identical template & opacity is a no-op (no tile reload).
+  api.setWeatherTileOverlay(template);
+  assert.equal(imageMapTypes.length, 1);
+  assert.equal(maps[0].overlayMapTypes.getLength(), 1);
+
+  // Theme switch recreates Map and re-attaches the weather radar layer to the new map.
+  await api.setMapTheme("LIGHT");
+  assert.equal(maps.length, 2);
+  assert.equal(maps[0].overlayMapTypes.getLength(), 0);
+  assert.equal(maps[1].overlayMapTypes.getLength(), 1);
+
+  // Passing null removes the overlay cleanly.
+  api.setWeatherTileOverlay(null);
+  assert.equal(maps[1].overlayMapTypes.getLength(), 0);
+
+  // Re-enable and verify cleanupMap removes it and resets state.
+  api.setWeatherTileOverlay(template);
+  assert.equal(maps[1].overlayMapTypes.getLength(), 1);
+  api.cleanupMap();
+  assert.equal(maps[1].overlayMapTypes.getLength(), 0);
 });

@@ -25,27 +25,37 @@ namespace MyTransportAppWASM.Core.Services
       ILogger<PlaceResolutionService>? logger = null)
     {
       _stationCatalog = stationCatalog;
-      var rawApiKey = configuration["GoogleMaps:ApiKey"]?.Trim() ?? string.Empty;
-      _apiKey = IsPlaceholderApiKey(rawApiKey) ? string.Empty : rawApiKey;
+      _apiKey = FeatureOptionsBinder.NormalizeConfiguredApiKey(configuration["GoogleMaps:ApiKey"]);
       _mapModule = jsRuntime is null ? null : new JsModuleLoader(jsRuntime, "./js/google-maps-core.js", passCancellationToken: true);
       _logger = logger ?? NullLogger<PlaceResolutionService>.Instance;
     }
-
-    private static bool IsPlaceholderApiKey(string value) =>
-      string.IsNullOrWhiteSpace(value)
-      || string.Equals(value, "dummy_key", StringComparison.OrdinalIgnoreCase)
-      || (value.StartsWith("__", StringComparison.Ordinal) && value.EndsWith("__", StringComparison.Ordinal))
-      || value.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase);
 
     public async Task<(double Lat, double Lng, string FormattedAddress)?> GeocodeAsync(string address, CancellationToken cancellationToken = default)
     {
       cancellationToken.ThrowIfCancellationRequested();
 
-      if (string.IsNullOrWhiteSpace(address) || string.IsNullOrWhiteSpace(_apiKey))
+      if (string.IsNullOrWhiteSpace(address))
+        return null;
+
+      var trimmed = address.Trim();
+      if (TryParseCoordinatePair(trimmed, out var lat, out var lng))
+      {
+        if (!GeoMath.IsValidCoordinates(lat, lng))
+          return null;
+
+        var formatted = !string.IsNullOrWhiteSpace(_apiKey)
+          ? await ReverseGeocodeAsync(lat, lng, cancellationToken)
+          : null;
+        return (lat, lng, !string.IsNullOrWhiteSpace(formatted)
+          ? formatted
+          : FormattableString.Invariant($"{lat:F5}, {lng:F5}"));
+      }
+
+      if (string.IsNullOrWhiteSpace(_apiKey))
         return null;
 
       // Geocode address via Google Maps JavaScript Geocoder to avoid browser CORS restrictions
-      var place = await InvokeMapModuleAsync<GeocodeResult>("geocodePlaceName", "Geocoding", cancellationToken, address, _apiKey);
+      var place = await InvokeMapModuleAsync<GeocodeResult>("geocodePlaceName", "Geocoding", cancellationToken, trimmed, _apiKey);
       if (place != null && GeoMath.IsValidCoordinates(place.Lat, place.Lng))
       {
         return (place.Lat, place.Lng, place.FormattedAddress ?? string.Empty);

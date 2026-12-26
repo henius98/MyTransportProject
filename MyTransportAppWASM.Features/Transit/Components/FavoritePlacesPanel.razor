@@ -1,0 +1,170 @@
+<section class="favorite-places mb-3" aria-labelledby="saved-places-heading">
+  <div class="favorites-section-header mb-2">
+    <h2 id="saved-places-heading" class="favorites-section-heading m-0">@T("SavedPlacesHeading", "Saved Places")</h2>
+    @if (!_isEditorOpen && FavoritePlaces.Count < UserSettings.MaxFavoritePlaces)
+    {
+      <button type="button"
+              class="btn btn--secondary btn--sm favorites-section-add"
+              @onclick="() => OpenNewEditor(FavoritePlace.KindCustom)">
+        + @T("AddFavoritePlaceBtn", "Add place")
+      </button>
+    }
+  </div>
+
+  @if (_isEditorOpen)
+  {
+    <div class="mb-2">
+      <FavoritePlaceEditor @key="_editorSessionKey"
+                           IdPrefix="map-favorite-place"
+                           EditingPlace="_editingPlace"
+                           InitialKind="@_editorInitialKind"
+                           HasHome="_hasHome"
+                           HasWork="_hasWork"
+                           OnSave="HandleSavePlaceAsync"
+                           OnCancel="CloseEditor" />
+    </div>
+  }
+  else if (!_hasHome || !_hasWork)
+  {
+    <div class="favorite-places__presets mb-2">
+      @if (!_hasHome && FavoritePlaces.Count < UserSettings.MaxFavoritePlaces)
+      {
+        <button type="button"
+                class="btn btn--secondary btn--sm"
+                @onclick="() => OpenNewEditor(FavoritePlace.KindHome)">
+          <span aria-hidden="true">🏠</span> @T("SetHomeBtn", "Set Home")
+        </button>
+      }
+      @if (!_hasWork && FavoritePlaces.Count < UserSettings.MaxFavoritePlaces)
+      {
+        <button type="button"
+                class="btn btn--secondary btn--sm"
+                @onclick="() => OpenNewEditor(FavoritePlace.KindWork)">
+          <span aria-hidden="true">🏢</span> @T("SetWorkBtn", "Set Work")
+        </button>
+      }
+    </div>
+  }
+
+  @if (FavoritePlaces.Count == 0 && !_isEditorOpen)
+  {
+    <p class="favorite-places__empty small mb-0">
+      @T("FavoritePlacesEmptyDesc", "Save Home, Work, or frequent places for one-tap transit routing and weather checks.")
+    </p>
+  }
+  else if (FavoritePlaces.Count > 0)
+  {
+    <div class="favorite-places__list">
+      @foreach (var place in FavoritePlaces)
+      {
+        var label = FavoritePlaceHelper.DisplayLabel(place, Language);
+        <div @key="place.Id" class="favorite-place-card mb-2">
+          <button type="button"
+                  class="favorite-place-card__select"
+                  title="@T("RouteToHere", "Route to here")"
+                  @onclick="() => OnRouteToPlace.InvokeAsync(place)">
+            <div class="favorite-place-card__header">
+              <span class="favorite-place-card__icon" aria-hidden="true">@FavoritePlaceHelper.IconForKind(place.Kind)</span>
+              <strong class="favorite-place-card__label">@label</strong>
+            </div>
+            <div class="favorite-place-card__address small">@place.Address</div>
+          </button>
+
+          <div class="favorite-place-card__actions">
+            <button type="button"
+                    class="favorite-place-card__action"
+                    aria-label="@string.Format(T("EditFavoritePlaceFormat", "Edit {0}"), label)"
+                    title="@T("EditFavoritePlace", "Edit place")"
+                    @onclick="() => OpenEditEditor(place)">
+              <i class="bi bi-pencil" aria-hidden="true"></i>
+            </button>
+            <button type="button"
+                    class="favorite-place-card__action favorite-place-card__action--danger"
+                    aria-label="@string.Format(T("RemoveFavoritePlaceFormat", "Remove saved place {0}"), label)"
+                    title="@T("RemoveFavoritePlace", "Remove saved place")"
+                    @onclick="() => OnRemovePlace.InvokeAsync(place)">
+              <i class="bi bi-trash" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+      }
+    </div>
+  }
+</section>
+
+@code {
+  [CascadingParameter]
+  private LanguageService? Language { get; set; }
+
+  [Parameter, EditorRequired]
+  public IReadOnlyList<FavoritePlace> FavoritePlaces { get; set; } = [];
+
+  [Parameter]
+  public string? RequestedEditorKind { get; set; }
+
+  [Parameter]
+  public int EditorRequestVersion { get; set; }
+
+  [Parameter]
+  public Func<FavoritePlace, string?, Task<bool>>? OnSavePlace { get; set; }
+
+  [Parameter]
+  public EventCallback<FavoritePlace> OnRemovePlace { get; set; }
+
+  [Parameter]
+  public EventCallback<FavoritePlace> OnRouteToPlace { get; set; }
+
+  private bool _hasHome;
+  private bool _hasWork;
+  private bool _isEditorOpen;
+  private FavoritePlace? _editingPlace;
+  private string _editorInitialKind = FavoritePlace.KindHome;
+  private int _lastEditorRequestVersion;
+  private int _editorSessionKey;
+
+  protected override void OnParametersSet()
+  {
+    _hasHome = FavoritePlaceHelper.HasKind(FavoritePlaces, FavoritePlace.KindHome);
+    _hasWork = FavoritePlaceHelper.HasKind(FavoritePlaces, FavoritePlace.KindWork);
+
+    if (EditorRequestVersion > _lastEditorRequestVersion)
+    {
+      _lastEditorRequestVersion = EditorRequestVersion;
+      OpenNewEditor(RequestedEditorKind ?? FavoritePlace.KindHome);
+    }
+  }
+
+  private void OpenNewEditor(string kind)
+  {
+    _editingPlace = null;
+    _editorInitialKind = FavoritePlaceHelper.NormalizeKind(kind);
+    _editorSessionKey++;
+    _isEditorOpen = true;
+  }
+
+  private void OpenEditEditor(FavoritePlace place)
+  {
+    _editingPlace = place;
+    _editorInitialKind = FavoritePlaceHelper.NormalizeKind(place.Kind);
+    _editorSessionKey++;
+    _isEditorOpen = true;
+  }
+
+  private void CloseEditor()
+  {
+    _isEditorOpen = false;
+    _editingPlace = null;
+  }
+
+  private async Task HandleSavePlaceAsync(FavoritePlace draft)
+  {
+    var saved = OnSavePlace is null || await OnSavePlace(draft, _editingPlace?.Id);
+    if (saved)
+    {
+      CloseEditor();
+    }
+  }
+
+  private string T(string key, string fallback) =>
+    Language?.GetOrDefault(key, fallback) ?? fallback;
+}

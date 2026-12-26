@@ -44,6 +44,7 @@ public partial class Map
   public async Task UpdateUserPosition(double lat, double lng)
   {
     if (_isDisposed) return;
+    isUserMarkerPinned = true;
     var result = await Session.UpdateUserPositionAsync(lat, lng, _cts.Token);
     if (_isDisposed) return;
     if (result != null && _mapAdapter.IsLoaded && !Session.MapAuthFailed)
@@ -85,14 +86,7 @@ public partial class Map
   }
 
   [JSInvokable]
-  public async Task OnMapViewportIdle(
-    double centerLat,
-    double centerLng,
-    double south,
-    double west,
-    double north,
-    double east,
-    int zoom)
+  public async Task OnMapViewportIdle(double centerLat, double centerLng)
   {
     if (_isDisposed) return;
     if (MapWeather.Preferences.ShowCenterChip)

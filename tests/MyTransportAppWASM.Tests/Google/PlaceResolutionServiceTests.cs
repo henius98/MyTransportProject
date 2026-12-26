@@ -89,6 +89,20 @@ public class PlaceResolutionServiceTests
   }
 
   [Fact]
+  public async Task GeocodeAsync_ResolvesRawCoordinatesWithoutApiKeyOrJsRuntime()
+  {
+    var (service, _, _, _) = CreateService(apiKey: null, withJs: false);
+
+    var place = await service.GeocodeAsync("3.1390, 101.6869");
+
+    Assert.NotNull(place);
+    Assert.Equal(3.139, place.Value.Lat, 4);
+    Assert.Equal(101.6869, place.Value.Lng, 4);
+    Assert.Equal("3.13900, 101.68690", place.Value.FormattedAddress);
+    Assert.Null(await service.GeocodeAsync("91, 101"));
+  }
+
+  [Fact]
   public async Task GeocodeAsync_WithJSRuntime_DelegatesToGoogleMapJsModule()
   {
     var (service, _, _, mockModule) = CreateService(withImport: true);

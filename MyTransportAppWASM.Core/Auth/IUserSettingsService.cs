@@ -11,5 +11,7 @@ namespace MyTransportAppWASM.Core.Auth
     Task UpdateLanguageAsync(string language);
     Task UpdateHasSeenWelcomeAsync(bool hasSeen);
     Task UpdateFavoriteRoutesAsync(IReadOnlyList<FavoriteRoute> favoriteRoutes);
+    Task UpdateFavoritePlacesAsync(IReadOnlyList<FavoritePlace> favoritePlaces);
+    Task UpdateWeatherComfortAsync(WeatherComfortSettings weatherComfort);
   }
 }

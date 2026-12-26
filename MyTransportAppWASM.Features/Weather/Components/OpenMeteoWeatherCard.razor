@@ -1,6 +1,4 @@
 @inherits FeatureComponentBase
-@inject IJSRuntime JS
-@implements IDisposable
 
 <WeatherCardShell DefaultTitle="Open-Meteo"
                   DefaultSource="open-meteo.com"
@@ -141,111 +139,10 @@
 
 @if (FetchOutlook)
 {
-  <dialog id="@hourlyDialogId" class="hourly-forecast-dialog" closedby="any"
-          aria-labelledby="@(hourlyDialogId + "-title")" @onclick="CloseHourlyForecastAsync">
-    <div class="hourly-forecast-shell" @onclick:stopPropagation="true">
-      <div class="hourly-forecast-header border-bottom">
-        <div class="hourly-forecast-header-top">
-          <div class="hourly-forecast-heading-group">
-            <h4 id="@(hourlyDialogId + "-title")" class="hourly-forecast-title mb-0">Hourly forecast</h4>
-            @if (selectedDate.HasValue)
-            {
-              <div class="hourly-forecast-date text-dim">@selectedDate.Value.ToString("ddd, dd MMM yyyy")</div>
-            }
-          </div>
-          <div class="d-flex align-items-center gap-2 flex-shrink-0">
-            <button type="button" class="btn btn--secondary btn--sm" disabled="@isHourlyLoading"
-                    title="Fetch latest hourly forecast from Open-Meteo" @onclick="RefreshHourlyForecastAsync">
-              <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Refresh
-            </button>
-            <form method="dialog">
-              <button type="submit" class="btn-close" aria-label="Close hourly forecast" autofocus></button>
-            </form>
-          </div>
-        </div>
-        <div class="hourly-forecast-subbar">
-          <button type="button"
-                  class="hourly-forecast-location @(isLocationExpanded ? "is-expanded" : "")"
-                  aria-expanded="@isLocationExpanded.ToString().ToLowerInvariant()"
-                  title="@(Query?.PlaceName ?? "Current location")"
-                  @onclick="ToggleLocationExpanded">
-            <i class="bi bi-geo-alt flex-shrink-0" aria-hidden="true"></i>
-            <span class="hourly-forecast-location-text">@(Query?.PlaceName ?? "Current location")</span>
-          </button>
-          @if (isHourlyCached && !isHourlyLoading)
-          {
-            <span class="badge bg-secondary flex-shrink-0">Cached forecast</span>
-          }
-        </div>
-      </div>
-      <div class="hourly-forecast-meta border-bottom small text-dim">
-        @if (selectedDay is { } day)
-        {
-          @if (day.Sunrise.HasValue)
-          {
-            <span><i class="bi bi-sunrise me-1" aria-hidden="true"></i>Sunrise @MalaysiaTime.Convert(day.Sunrise.Value).ToString("HH:mm")</span>
-          }
-          @if (day.Sunset.HasValue)
-          {
-            <span><i class="bi bi-sunset me-1" aria-hidden="true"></i>Sunset @MalaysiaTime.Convert(day.Sunset.Value).ToString("HH:mm")</span>
-          }
-        }
-        <span>@MalaysiaTime.DisplayName</span>
-      </div>
-      <div class="hourly-forecast-body" aria-busy="@isHourlyLoading.ToString().ToLowerInvariant()">
-        @if (isHourlyLoading)
-        {
-          <div class="d-flex align-items-center justify-content-center gap-2 p-4" role="status">
-            <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
-            Loading hourly forecast…
-          </div>
-        }
-        else if (hourlyPeriods.Count == 0)
-        {
-          <div role="status">
-            <p>Hourly forecast is unavailable for this date. Please try again.</p>
-            <button type="button" class="btn btn--secondary btn--sm" @onclick="RefreshHourlyForecastAsync">Retry</button>
-          </div>
-        }
-        else
-        {
-          <div tabindex="0" role="region" aria-labelledby="@(hourlyDialogId + "-caption")" class="hourly-forecast-table-wrap">
-            <table class="table table-sm align-middle mb-0 hourly-forecast-table">
-              <caption id="@(hourlyDialogId + "-caption")" class="visually-hidden">Open-Meteo hourly forecast in @MalaysiaTime.DisplayName</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Time</th>
-                  <th scope="col">Weather</th>
-                  <th scope="col" class="text-end">Temp</th>
-                  <th scope="col" class="text-end">Rain chance</th>
-                  <th scope="col" class="text-end">Precip</th>
-                  <th scope="col" class="text-end">Wind</th>
-                </tr>
-              </thead>
-              <tbody>
-                @foreach (var hour in hourlyPeriods)
-                {
-                  <tr @key="hour.Time">
-                    <th scope="row" class="hourly-col-time tabular-nums">@MalaysiaTime.Convert(hour.Time).ToString("HH:mm")</th>
-                    <td class="hourly-col-weather"><i class="@hour.Icon me-1" aria-hidden="true"></i><span>@Language[hour.Summary ?? "N/A"]</span></td>
-                    <td class="hourly-col-temp text-end text-danger tabular-nums">@(hour.TemperatureC.HasValue ? $"{hour.TemperatureC:0.#}°C" : "-")</td>
-                    <td class="hourly-col-rain text-end tabular-nums">@(hour.ProbabilityOfRain.HasValue ? $"{hour.ProbabilityOfRain * 100:0}%" : "-")</td>
-                    <td class="hourly-col-precip text-end text-info tabular-nums">@(hour.PrecipitationMm.HasValue ? $"{hour.PrecipitationMm:0.#} mm" : "-")</td>
-                    <td class="hourly-col-wind text-end tabular-nums">@(hour.Wind ?? "-")</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        }
-      </div>
-    </div>
-  </dialog>
+  <OpenMeteoHourlyDialog @ref="hourlyDialog" DialogId="@hourlyDialogId" Query="Query" />
 }
 
 @code {
-  private IWeatherPlannerService WeatherPlannerService => GetFeatureService<IWeatherPlannerService>();
-
   [CascadingParameter]
   private LanguageService Language { get; set; } = default!;
 
@@ -264,103 +161,17 @@
   [Parameter]
   public bool FetchOutlook { get; set; } = false;
 
-  private string? lastQueryLocationKey;
   private readonly string hourlyDialogId = $"open-meteo-hourly-{Guid.NewGuid():N}";
-  private readonly CancellationTokenSource _cts = new();
-  private bool _disposed;
-  private DateTime? selectedDate;
-  private WeatherTimeSlice? selectedDay;
-  private IReadOnlyList<WeatherTimeSlice> hourlyPeriods = Array.Empty<WeatherTimeSlice>();
-  private bool isHourlyLoading;
-  private bool isHourlyCached;
-  private bool isLocationExpanded;
-  private int hourlyRequestId;
-
-  protected override async Task OnParametersSetAsync()
-  {
-    var locationKey = Query == null ? null : $"{Query.Latitude:F4},{Query.Longitude:F4}";
-    if (lastQueryLocationKey != null && lastQueryLocationKey != locationKey && selectedDate.HasValue)
-    {
-      hourlyRequestId++;
-      selectedDate = null;
-      selectedDay = null;
-      isLocationExpanded = false;
-      await JS.TryCloseModalAsync(hourlyDialogId);
-    }
-
-    lastQueryLocationKey = locationKey;
-  }
+  private OpenMeteoHourlyDialog? hourlyDialog;
 
   // Filter logic
-  private async Task ShowHourlyForecastAsync(WeatherTimeSlice slice)
-  {
-    if (!FetchOutlook || slice.IsPlaceholder || _disposed || Query == null)
-      return;
+  private Task ShowHourlyForecastAsync(WeatherTimeSlice slice) =>
+    FetchOutlook && hourlyDialog is not null
+      ? hourlyDialog.ShowAsync(slice)
+      : Task.CompletedTask;
 
-    selectedDate = MalaysiaTime.Convert(slice.Time).Date;
-    selectedDay = slice;
-    hourlyPeriods = Array.Empty<WeatherTimeSlice>();
-    isHourlyCached = false;
-    isLocationExpanded = false;
-    isHourlyLoading = true;
-    await JS.TryShowModalAsync(hourlyDialogId);
-    if (!_disposed)
-    {
-      await LoadHourlyForecastAsync();
-    }
-  }
-
-  private void ToggleLocationExpanded() => isLocationExpanded = !isLocationExpanded;
-
-  private Task CloseHourlyForecastAsync() => JS.TryCloseModalAsync(hourlyDialogId);
-
-  private Task RefreshHourlyForecastAsync() => LoadHourlyForecastAsync(forceRefresh: true);
-
-  private async Task LoadHourlyForecastAsync(bool forceRefresh = false)
-  {
-    if (!selectedDate.HasValue || Query == null)
-      return;
-
-    var date = selectedDate.Value;
-    var requestId = ++hourlyRequestId;
-    isHourlyLoading = true;
-    hourlyPeriods = Array.Empty<WeatherTimeSlice>();
-    isHourlyCached = false;
-    try
-    {
-      var res = await WeatherPlannerService.GetHourlyForecastAsync(
-        Query,
-        date,
-        cancellationToken: _cts.Token,
-        forceRefresh: forceRefresh);
-
-      if (!_disposed && requestId == hourlyRequestId)
-      {
-        isHourlyCached = res.IsCached;
-        hourlyPeriods = res.Periods;
-      }
-    }
-    catch (OperationCanceledException)
-    {
-    }
-    catch (Exception ex)
-    {
-      if (!_disposed)
-      {
-        Console.Error.WriteLine($"Failed to load hourly forecast: {ex.Message}");
-      }
-    }
-    finally
-    {
-      if (!_disposed && requestId == hourlyRequestId)
-        isHourlyLoading = false;
-    }
-  }
-
-  public void Dispose()
-  {
-    _disposed = true;
-    _cts.Cancel();
-    _cts.Dispose();
-  }
+  private Task RefreshHourlyForecastAsync() =>
+    hourlyDialog is not null
+      ? hourlyDialog.RefreshAsync()
+      : Task.CompletedTask;
 }

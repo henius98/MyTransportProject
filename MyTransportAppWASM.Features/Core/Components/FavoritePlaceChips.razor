@@ -1,0 +1,85 @@
+<div class="favorite-place-chips" role="group" aria-label="@T("SavedPlacesHeading", "Saved Places")">
+  @if (ShowTargetToggle && FavoritePlaces.Count > 0)
+  {
+    <button type="button"
+            class="favorite-place-chip favorite-place-chip--target"
+            aria-label="@(IsOriginTarget ? T("ChipTargetFrom", "From") : T("ChipTargetTo", "To"))"
+            title="@(IsOriginTarget ? T("ChipTargetFrom", "From") : T("ChipTargetTo", "To"))"
+            @onclick="OnToggleTarget">
+      <span>@(IsOriginTarget ? T("ChipTargetFrom", "From") : T("ChipTargetTo", "To"))</span>
+    </button>
+  }
+
+  @foreach (var place in FavoritePlaces)
+  {
+    <button @key="place.Id"
+            type="button"
+            class="favorite-place-chip"
+            disabled="@Disabled"
+            title="@place.Address"
+            @onclick="() => OnSelectPlace.InvokeAsync(place)">
+      <span aria-hidden="true">@FavoritePlaceHelper.IconForKind(place.Kind)</span>
+      <span class="favorite-place-chip__label">@FavoritePlaceHelper.DisplayLabel(place, Language)</span>
+    </button>
+  }
+
+  @if (OnQuickSetup.HasDelegate)
+  {
+    @if (!_hasHome && FavoritePlaces.Count < UserSettings.MaxFavoritePlaces)
+    {
+      <button type="button"
+              class="favorite-place-chip favorite-place-chip--setup"
+              @onclick="() => OnQuickSetup.InvokeAsync(FavoritePlace.KindHome)">
+        <span aria-hidden="true">🏠</span>
+        <span>+ @T("PlaceHome", "Home")</span>
+      </button>
+    }
+    @if (!_hasWork && FavoritePlaces.Count < UserSettings.MaxFavoritePlaces)
+    {
+      <button type="button"
+              class="favorite-place-chip favorite-place-chip--setup"
+              @onclick="() => OnQuickSetup.InvokeAsync(FavoritePlace.KindWork)">
+        <span aria-hidden="true">🏢</span>
+        <span>+ @T("PlaceWork", "Work")</span>
+      </button>
+    }
+  }
+</div>
+
+@code {
+  [CascadingParameter]
+  private LanguageService? Language { get; set; }
+
+  [Parameter, EditorRequired]
+  public IReadOnlyList<FavoritePlace> FavoritePlaces { get; set; } = [];
+
+  [Parameter]
+  public bool ShowTargetToggle { get; set; }
+
+  [Parameter]
+  public bool IsOriginTarget { get; set; }
+
+  [Parameter]
+  public bool Disabled { get; set; }
+
+  [Parameter]
+  public EventCallback OnToggleTarget { get; set; }
+
+  [Parameter]
+  public EventCallback<FavoritePlace> OnSelectPlace { get; set; }
+
+  [Parameter]
+  public EventCallback<string> OnQuickSetup { get; set; }
+
+  private bool _hasHome;
+  private bool _hasWork;
+
+  protected override void OnParametersSet()
+  {
+    _hasHome = FavoritePlaceHelper.HasKind(FavoritePlaces, FavoritePlace.KindHome);
+    _hasWork = FavoritePlaceHelper.HasKind(FavoritePlaces, FavoritePlace.KindWork);
+  }
+
+  private string T(string key, string fallback) =>
+    Language?.GetOrDefault(key, fallback) ?? fallback;
+}

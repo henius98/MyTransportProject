@@ -583,6 +583,100 @@ public class UserSettingsServiceTests
     }
   }
 
+  [Fact]
+  public async Task FavoritePlaces_PersistLocallyAndSyncToCloudWhenReconnected()
+  {
+    var storage = new Dictionary<string, string>();
+    var cloud = new Dictionary<string, UserSettings>();
+    var place = new FavoritePlace
+    {
+      Id = FavoritePlace.KindHome,
+      Kind = FavoritePlace.KindHome,
+      Label = "Home",
+      Address = "123 Jalan Ampang, Kuala Lumpur",
+      Latitude = 3.157,
+      Longitude = 101.712
+    };
+
+    await using (var offlineSession = new SettingsHarness(
+        uid: "alice",
+        failWrites: true,
+        sharedStorage: storage,
+        sharedCloud: cloud))
+    {
+      await offlineSession.Settings.UpdateFavoritePlacesAsync([place]);
+
+      Assert.NotNull(offlineSession.Settings.SyncError);
+      Assert.Empty(cloud);
+    }
+
+    await using (var onlineSession = new SettingsHarness(
+        uid: "alice",
+        sharedStorage: storage,
+        sharedCloud: cloud))
+    {
+      var loaded = await onlineSession.Settings.GetSettingsAsync();
+
+      Assert.Null(onlineSession.Settings.SyncError);
+      Assert.Single(loaded.FavoritePlaces!);
+      Assert.Equal("home", loaded.FavoritePlaces![0].Id);
+      Assert.Equal("123 Jalan Ampang, Kuala Lumpur", loaded.FavoritePlaces![0].Address);
+      Assert.Single(cloud["alice"].FavoritePlaces!);
+    }
+  }
+
+  [Fact]
+  public async Task WeatherComfort_NormalizesDefensivelyClonesAndSyncsWhenReconnected()
+  {
+    var storage = new Dictionary<string, string>();
+    var cloud = new Dictionary<string, UserSettings>
+    {
+      ["alice"] = new() { Theme = "light" }
+    };
+
+    await using (var offlineSession = new SettingsHarness(
+        uid: "alice",
+        failWrites: true,
+        sharedStorage: storage,
+        sharedCloud: cloud))
+    {
+      await offlineSession.Settings.UpdateWeatherComfortAsync(new WeatherComfortSettings
+      {
+        TemperatureC = 62.76,
+        RainChancePercent = -12
+      });
+
+      var saved = await offlineSession.Settings.GetSettingsAsync();
+      Assert.NotNull(saved.WeatherComfort);
+      Assert.Equal(WeatherComfortSettings.MaxTemperatureC, saved.WeatherComfort!.TemperatureC);
+      Assert.Equal(WeatherComfortSettings.MinRainChancePercent, saved.WeatherComfort.RainChancePercent);
+      Assert.NotNull(offlineSession.Settings.SyncError);
+
+      // Mutating returned object must not affect cached settings.
+      saved.WeatherComfort.TemperatureC = 10.0;
+      var reread = await offlineSession.Settings.GetSettingsAsync();
+      Assert.Equal(WeatherComfortSettings.MaxTemperatureC, reread.WeatherComfort!.TemperatureC);
+    }
+
+    // Cloud updates an unrelated field while weatherComfort is pending.
+    cloud["alice"] = cloud["alice"] with { Theme = "dark" };
+
+    await using (var onlineSession = new SettingsHarness(
+        uid: "alice",
+        sharedStorage: storage,
+        sharedCloud: cloud))
+    {
+      var merged = await onlineSession.Settings.GetSettingsAsync();
+      Assert.Null(onlineSession.Settings.SyncError);
+      Assert.Equal("dark", merged.Theme);
+      Assert.NotNull(merged.WeatherComfort);
+      Assert.Equal(WeatherComfortSettings.MaxTemperatureC, merged.WeatherComfort!.TemperatureC);
+      Assert.Equal(WeatherComfortSettings.MinRainChancePercent, merged.WeatherComfort.RainChancePercent);
+      Assert.Equal(WeatherComfortSettings.MaxTemperatureC, cloud["alice"].WeatherComfort!.TemperatureC);
+      Assert.Equal(WeatherComfortSettings.MinRainChancePercent, cloud["alice"].WeatherComfort!.RainChancePercent);
+    }
+  }
+
   private sealed class SettingsHarness : IAsyncDisposable
   {
     private readonly FirebaseClientService _firebase;
@@ -728,7 +822,9 @@ public class UserSettingsServiceTests
               result = settings with
               {
                 DefaultLocation = settings.DefaultLocation is { } loc ? loc with { } : null,
-                FavoriteRoutes = settings.FavoriteRoutes?.Select(r => r with { }).ToList()
+                FavoriteRoutes = settings.FavoriteRoutes?.Select(r => r with { }).ToList(),
+                FavoritePlaces = settings.FavoritePlaces?.Select(p => p with { }).ToList(),
+                WeatherComfort = settings.WeatherComfort is { } comfort ? comfort with { } : null
               };
             }
             break;
@@ -740,7 +836,9 @@ public class UserSettingsServiceTests
               owner.Cloud[key] = fullSettings with
               {
                 DefaultLocation = fullSettings.DefaultLocation is { } loc ? loc with { } : null,
-                FavoriteRoutes = fullSettings.FavoriteRoutes?.Select(r => r with { }).ToList()
+                FavoriteRoutes = fullSettings.FavoriteRoutes?.Select(r => r with { }).ToList(),
+                FavoritePlaces = fullSettings.FavoritePlaces?.Select(p => p with { }).ToList(),
+                WeatherComfort = fullSettings.WeatherComfort is { } comfort ? comfort with { } : null
               };
             }
             else
@@ -757,6 +855,8 @@ public class UserSettingsServiceTests
                   "hasSeenWelcome" => saved with { HasSeenWelcome = (bool?)fieldValue },
                   "defaultLocation" => saved with { DefaultLocation = (UserLocation?)fieldValue },
                   "favoriteRoutes" => saved with { FavoriteRoutes = ((IReadOnlyList<FavoriteRoute>?)fieldValue)?.Select(r => r with { }).ToList() },
+                  "favoritePlaces" => saved with { FavoritePlaces = ((IReadOnlyList<FavoritePlace>?)fieldValue)?.Select(p => p with { }).ToList() },
+                  "weatherComfort" => saved with { WeatherComfort = fieldValue is WeatherComfortSettings c ? c with { } : null },
                   _ => throw new InvalidOperationException(field)
                 };
               }

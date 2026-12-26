@@ -1,0 +1,268 @@
+.hourly-chart-wrap {
+  padding-top: 0.75rem;
+}
+
+.hourly-chart-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.9rem;
+  margin-bottom: 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+.hourly-chart-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.hourly-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.hourly-chart-swatch {
+  display: inline-block;
+  width: 1.1rem;
+  height: 0;
+  border-top: 2.5px solid currentColor;
+}
+
+.hourly-chart-swatch--temp {
+  border-top-color: var(--bs-danger);
+}
+
+.hourly-chart-swatch--rain {
+  border-top-color: var(--bs-info);
+  border-top-style: dashed;
+}
+
+.hourly-chart-swatch--baseline {
+  border-top-color: var(--text-dim);
+  border-top-style: dotted;
+}
+
+.hourly-chart-comfort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin-bottom: 0.55rem;
+  padding: 0.35rem 0.6rem;
+  border: var(--border-crisp);
+  border-radius: var(--radius-panel);
+  background: var(--surface-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.hourly-chart-comfort-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-dim);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.7rem;
+}
+
+.hourly-chart-comfort-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+}
+
+.hourly-chart-comfort-label {
+  font-weight: 700;
+}
+
+.hourly-chart-comfort-input {
+  width: 4.1rem;
+  padding: 0.14rem 0.35rem;
+  border: var(--border-crisp);
+  border-radius: 4px;
+  background: var(--input-bg);
+  color: var(--text-color);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-align: end;
+}
+
+.hourly-chart-comfort-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.hourly-chart-comfort-unit {
+  font-weight: 600;
+}
+
+.hourly-chart-comfort-reset {
+  margin-inline-start: auto;
+  padding: 0.12rem 0.5rem;
+  border: var(--border-crisp);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hourly-chart-comfort-reset:hover {
+  background: var(--accent-peach);
+  color: #1E1E1C;
+}
+
+.hourly-chart-comfort-reset:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.hourly-chart-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.65rem;
+  min-height: 1.35rem;
+}
+
+.hourly-chart-canvas {
+  padding: 0.5rem 0.35rem 0.35rem;
+  overflow-x: auto;
+}
+
+.hourly-chart-svg {
+  display: block;
+  width: 100%;
+  min-width: 440px;
+  height: auto;
+  overflow: visible;
+}
+
+.hourly-chart-gridline {
+  stroke: var(--border-color);
+  stroke-opacity: 0.2;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.hourly-chart-axis-line {
+  stroke: var(--border-color);
+  stroke-opacity: 0.45;
+  stroke-width: 1.25;
+}
+
+.hourly-chart-svg ::deep .hourly-chart-axis-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  fill: var(--text-dim);
+}
+
+.hourly-chart-svg ::deep .hourly-chart-axis-label--temp {
+  fill: var(--bs-danger);
+  font-weight: 600;
+}
+
+.hourly-chart-svg ::deep .hourly-chart-axis-label--rain {
+  fill: var(--bs-info);
+  font-weight: 600;
+}
+
+.hourly-chart-baseline {
+  stroke-width: 1.5;
+  stroke-opacity: 0.7;
+  stroke-dasharray: 8 3 2 3;
+}
+
+.hourly-chart-baseline--temp {
+  stroke: var(--bs-danger);
+}
+
+.hourly-chart-baseline--rain {
+  stroke: var(--bs-info);
+}
+
+.hourly-chart-svg ::deep .hourly-chart-baseline-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.hourly-chart-svg ::deep .hourly-chart-baseline-label--temp {
+  fill: var(--bs-danger);
+}
+
+.hourly-chart-svg ::deep .hourly-chart-baseline-label--rain {
+  fill: var(--bs-info);
+}
+
+.hourly-chart-guide {
+  stroke: var(--border-color);
+  stroke-opacity: 0.5;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.hourly-chart-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hourly-chart-line--temp {
+  stroke: var(--bs-danger);
+  stroke-width: 2.5;
+}
+
+.hourly-chart-line--rain {
+  stroke: var(--bs-info);
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+}
+
+.hourly-chart-point-group {
+  cursor: pointer;
+}
+
+.hourly-chart-point-group:focus-visible {
+  outline: none;
+}
+
+.hourly-chart-point-group:focus-visible .hourly-chart-hit {
+  fill: var(--accent-peach);
+  fill-opacity: 0.28;
+}
+
+.hourly-chart-point-group:hover .hourly-chart-hit,
+.hourly-chart-point-group.is-selected .hourly-chart-hit {
+  fill: var(--accent-peach);
+  fill-opacity: 0.22;
+}
+
+.hourly-chart-hit {
+  fill: transparent;
+}
+
+.hourly-chart-dot {
+  stroke: var(--surface-subtle);
+  stroke-width: 1.5;
+}
+
+.hourly-chart-dot--temp {
+  fill: var(--bs-danger);
+}
+
+.hourly-chart-dot--rain {
+  fill: var(--bs-info);
+}

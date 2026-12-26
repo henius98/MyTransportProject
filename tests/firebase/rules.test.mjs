@@ -85,6 +85,8 @@ test("optional preference fields can be omitted or null", async () => {
       hasSeenWelcome: null,
       defaultLocation: null,
       favoriteRoutes: null,
+      favoritePlaces: null,
+      weatherComfort: null,
     }),
   );
 });
@@ -138,6 +140,91 @@ test("favoriteRoutes enforces schema and max 10 routes", async () => {
     { favoriteRoutes: [{ id: "fav-missing-dest", origin: "A", travelMode: "TRANSIT" }] },
     { favoriteRoutes: [{ ...validRoute(0), lineSummary: 123 }] },
     { favoriteRoutes: [{ ...validRoute(0), lineSummary: "a".repeat(201) }] },
+  ]) {
+    await assertFails(setDoc(ref, invalid, { merge: true }));
+  }
+});
+
+test("favoritePlaces enforces schema, coordinates, and max 10 places", async () => {
+  const ref = settings(environment.authenticatedContext("alice").firestore());
+  const validPlace = (i) => ({
+    id: i === 0 ? "home" : i === 1 ? "work" : `place-${i}`,
+    kind: i === 0 ? "home" : i === 1 ? "work" : "custom",
+    label: i === 0 ? "Home" : i === 1 ? "Work" : `Place ${i}`,
+    address: "KL Sentral, Kuala Lumpur",
+    latitude: 3.134,
+    longitude: 101.686,
+  });
+
+  await assertSucceeds(
+    setDoc(ref, {
+      favoritePlaces: Array.from({ length: 10 }, (_, i) => validPlace(i)),
+    }, { merge: true }),
+  );
+  await assertSucceeds(
+    setDoc(ref, {
+      favoritePlaces: [
+        {
+          id: "home",
+          kind: "home",
+          label: "Home",
+          address: "123 Jalan Ampang",
+          latitude: 3.157,
+          longitude: 101.712,
+        },
+      ],
+    }, { merge: true }),
+  );
+  await assertSucceeds(setDoc(ref, { favoritePlaces: [] }, { merge: true }));
+
+  for (const invalid of [
+    { favoritePlaces: "not-a-list" },
+    { favoritePlaces: Array.from({ length: 11 }, (_, i) => validPlace(i)) },
+    { favoritePlaces: [{ ...validPlace(0), id: "" }] },
+    { favoritePlaces: [{ ...validPlace(0), id: "a".repeat(129) }] },
+    { favoritePlaces: [{ ...validPlace(0), kind: "gym" }] },
+    { favoritePlaces: [{ ...validPlace(0), label: "" }] },
+    { favoritePlaces: [{ ...validPlace(0), label: "a".repeat(61) }] },
+    { favoritePlaces: [{ ...validPlace(0), address: "" }] },
+    { favoritePlaces: [{ ...validPlace(0), address: "a".repeat(301) }] },
+    { favoritePlaces: [{ ...validPlace(0), latitude: 91 }] },
+    { favoritePlaces: [{ ...validPlace(0), longitude: -181 }] },
+    { favoritePlaces: [{ ...validPlace(0), latitude: "3.13" }] },
+    { favoritePlaces: [{ ...validPlace(0), extra: true }] },
+    { favoritePlaces: [{ id: "home", kind: "home", label: "Home", address: "KL" }] },
+  ]) {
+    await assertFails(setDoc(ref, invalid, { merge: true }));
+  }
+});
+
+test("weatherComfort enforces schema and bounds", async () => {
+  const ref = settings(environment.authenticatedContext("alice").firestore());
+
+  await assertSucceeds(
+    setDoc(ref, { weatherComfort: { temperatureC: 30, rainChancePercent: 30 } }, { merge: true }),
+  );
+  await assertSucceeds(
+    setDoc(ref, { weatherComfort: { temperatureC: 27.5, rainChancePercent: 0 } }, { merge: true }),
+  );
+  await assertSucceeds(
+    setDoc(ref, { weatherComfort: { temperatureC: -20, rainChancePercent: 100 } }, { merge: true }),
+  );
+  await assertSucceeds(
+    setDoc(ref, { weatherComfort: { temperatureC: 55, rainChancePercent: 45 } }, { merge: true }),
+  );
+
+  for (const invalid of [
+    { weatherComfort: "hot" },
+    { weatherComfort: { temperatureC: -20.1, rainChancePercent: 30 } },
+    { weatherComfort: { temperatureC: 55.1, rainChancePercent: 30 } },
+    { weatherComfort: { temperatureC: "30", rainChancePercent: 30 } },
+    { weatherComfort: { temperatureC: 30, rainChancePercent: -1 } },
+    { weatherComfort: { temperatureC: 30, rainChancePercent: 101 } },
+    { weatherComfort: { temperatureC: 30, rainChancePercent: 30.5 } },
+    { weatherComfort: { temperatureC: 30, rainChancePercent: "30" } },
+    { weatherComfort: { temperatureC: 30 } },
+    { weatherComfort: { rainChancePercent: 30 } },
+    { weatherComfort: { temperatureC: 30, rainChancePercent: 30, extra: true } },
   ]) {
     await assertFails(setDoc(ref, invalid, { merge: true }));
   }

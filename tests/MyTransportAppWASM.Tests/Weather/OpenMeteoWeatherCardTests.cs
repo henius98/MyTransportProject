@@ -1,6 +1,7 @@
 using System.Net;
 using System.Reflection;
 using System.Text;
+using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
@@ -252,7 +253,7 @@ public class OpenMeteoWeatherCardTests
   }
 
   [Fact]
-  public async Task HourlyDialogSupportsExpandableAddressAndMobileResponsiveTableStructure()
+  public void HourlyDialogSupportsExpandableAddressAndMobileResponsiveTableStructure()
   {
     const string longAddress = "Menara uncang emas, 85, Jln Loke Yew, Taman Miharja, 55200 Kuala Lumpur, Wilayah Persekutuan Kuala Lumpur, Malaysia";
     var query = new WeatherQuery
@@ -262,31 +263,35 @@ public class OpenMeteoWeatherCardTests
       PlaceName = longAddress
     };
 
-    await WithCardAsync(async (card, renderer, html, planner, _) =>
+    using var ctx = new BunitContext();
+    var planner = new Mock<IWeatherPlannerService>();
+    SetupHourly(planner, new WeatherProviderResult
     {
-      SetupHourly(planner, new WeatherProviderResult
-      {
-        Periods = [Day with { ProbabilityOfRain = 0.4, PrecipitationMm = 1.2, Wind = "5.4 km/h" }]
-      });
+      Periods = [Day with { ProbabilityOfRain = 0.4, PrecipitationMm = 1.2, Wind = "5.4 km/h" }]
+    });
+    ctx.Services.AddSingleton(planner.Object);
+    ctx.Services.AddCascadingValue(_ => new LanguageService(new HttpClient()));
+    ctx.JSInterop.Mode = JSRuntimeMode.Loose;
 
-      await ClickAsync(card, renderer, "ShowHourlyForecastAsync", Day);
-      var markup = await renderer.Dispatcher.InvokeAsync(html.ToHtmlString);
-      Assert.Contains(longAddress, markup);
-      Assert.Contains("hourly-forecast-location", markup);
-      Assert.Contains("aria-expanded=\"false\"", markup);
-      Assert.Contains("hourly-forecast-table-wrap", markup);
-      Assert.Contains("hourly-col-rain", markup);
-      Assert.Contains("hourly-col-precip", markup);
-      Assert.Contains("hourly-col-wind", markup);
+    var cut = ctx.Render<OpenMeteoWeatherCard>(parameters => parameters
+      .Add(p => p.Query, query)
+      .Add(p => p.Result, new WeatherProviderResult { Periods = [Day] })
+      .Add(p => p.FetchOutlook, true));
 
-      await renderer.Dispatcher.InvokeAsync(() => ((IHandleEvent)card).HandleEventAsync(
-          new EventCallbackWorkItem((Action)(() =>
-              typeof(OpenMeteoWeatherCard).GetMethod("ToggleLocationExpanded", BindingFlags.Instance | BindingFlags.NonPublic)!
-                  .Invoke(card, null))), null));
-      markup = await renderer.Dispatcher.InvokeAsync(html.ToHtmlString);
-      Assert.Contains("aria-expanded=\"true\"", markup);
-      Assert.Contains("hourly-forecast-location is-expanded", markup);
-    }, query: query);
+    cut.Find(".forecast-day-button").Click();
+
+    var locationButton = cut.Find(".hourly-forecast-location");
+    Assert.Contains(longAddress, locationButton.TextContent);
+    Assert.Equal("false", locationButton.GetAttribute("aria-expanded"));
+    Assert.Single(cut.FindAll(".hourly-forecast-table-wrap"));
+    Assert.NotEmpty(cut.FindAll(".hourly-col-rain"));
+    Assert.NotEmpty(cut.FindAll(".hourly-col-precip"));
+    Assert.NotEmpty(cut.FindAll(".hourly-col-wind"));
+
+    locationButton.Click();
+    locationButton = cut.Find(".hourly-forecast-location");
+    Assert.Equal("true", locationButton.GetAttribute("aria-expanded"));
+    Assert.Contains("is-expanded", locationButton.ClassList);
   }
 
   private static void SetupHourly(Mock<IWeatherPlannerService> planner, WeatherProviderResult result) =>

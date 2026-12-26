@@ -182,6 +182,7 @@ body {
   background-color: var(--bg-color);
   background-image: none;
   color: var(--text-color);
+  overscroll-behavior-y: contain;
   transition:
     background-color 0.15s ease,
     color 0.15s ease;

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace MyTransportAppWASM.Features.Transit.Services;
@@ -5,6 +6,7 @@ namespace MyTransportAppWASM.Features.Transit.Services;
 internal static class FavoriteRouteHelper
 {
   private const string LineSeparator = " → ";
+  private static readonly string[] AddressPrefixTokens = ["No.", "No ", "Lot.", "Lot ", "Unit.", "Unit "];
 
   public static FavoriteRoute Create(
       string origin,
@@ -92,6 +94,69 @@ internal static class FavoriteRouteHelper
 
     return lineSummary
         .Split(LineSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+  }
+
+  public static string FormatPlaceLabel(string? place)
+  {
+    if (string.IsNullOrWhiteSpace(place))
+    {
+      return string.Empty;
+    }
+
+    var trimmed = place.Trim();
+    var parts = trimmed.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    if (parts.Length <= 1)
+    {
+      return trimmed;
+    }
+
+    if (parts.Length == 2
+        && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+        && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+    {
+      return trimmed;
+    }
+
+    return IsAddressNumberPrefix(parts[0])
+        ? $"{parts[0]}, {parts[1]}"
+        : parts[0];
+  }
+
+  private static bool IsAddressNumberPrefix(string segment)
+  {
+    var span = segment.AsSpan().Trim();
+    foreach (var prefix in AddressPrefixTokens)
+    {
+      if (span.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+      {
+        span = span[prefix.Length..].TrimStart();
+        break;
+      }
+    }
+
+    var hasDigit = false;
+    var letterCount = 0;
+    foreach (var ch in span)
+    {
+      if (char.IsDigit(ch))
+      {
+        hasDigit = true;
+      }
+      else if (char.IsLetter(ch))
+      {
+        letterCount++;
+        if (letterCount > 2)
+        {
+          return false;
+        }
+      }
+      else if (ch is not ('-' or '/' or '.' or ' ' or '#'))
+      {
+        return false;
+      }
+    }
+
+    return hasDigit;
   }
 
   public static string? ExtractLineSummary(GoogleRoute route)

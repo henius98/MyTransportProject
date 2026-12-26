@@ -6,10 +6,38 @@
 <div id="map-container" class="@MapContainerClass">
     <div id="map"></div>
 
-    <MapWeatherHud Preferences="MapWeather.Preferences"
-                   CenterSnapshot="MapWeather.CenterSnapshot"
-                   IsUnavailable="MapWeather.IsAnyActiveViewUnavailable"
-                   OnPreferencesChanged="OnMapWeatherPreferencesChangedAsync" />
+    <div class="map-top-right-hud">
+        <MapWeatherHud Preferences="MapWeather.Preferences"
+                       CenterSnapshot="MapWeather.CenterSnapshot"
+                       IsUnavailable="MapWeather.IsAnyActiveViewUnavailable"
+                       IsRadarKeyMissing="MapWeather.IsRainRadarMissingApiKey"
+                       OnPreferencesChanged="OnMapWeatherPreferencesChangedAsync" />
+
+        <button type="button"
+                class="map-locate-btn @(isUserMarkerPinned ? "map-locate-btn--pinned" : "") @(isLocatingUser ? "map-locate-btn--busy" : "")"
+                disabled="@isLocatingUser"
+                aria-busy="@(isLocatingUser ? "true" : "false")"
+                aria-label="@LocateMeAriaLabel"
+                title="@LocateMeAriaLabel"
+                @onclick="RequestManualLocationUpdate">
+            <svg class="map-locate-btn__icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <circle cx="12" cy="12" r="3.2" fill="currentColor" />
+                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                      d="M12 3v3M12 18v3M3 12h3M18 12h3M12 6.2a5.8 5.8 0 1 0 0 11.6a5.8 5.8 0 1 0 0-11.6" />
+            </svg>
+        </button>
+    </div>
+
+    @if (MapWeather.IsRainRadarActiveOnMap && !Session.MapAuthFailed)
+    {
+        <div class="map-radar-legend"
+             role="region"
+             aria-label="@Language.GetOrDefault("MapWeatherRadarLegendAria", "Rain radar intensity scale")">
+            <span class="map-radar-legend__label">@Language.GetOrDefault("MapWeatherRadarLight", "Light")</span>
+            <span class="map-radar-legend__bar" aria-hidden="true"></span>
+            <span class="map-radar-legend__label">@Language.GetOrDefault("MapWeatherRadarHeavy", "Heavy")</span>
+        </div>
+    }
 
     <div class="@MapOverlayClass glass-panel">
         <h1 class="m-0">
@@ -80,7 +108,8 @@
                 </div>
 
                 <div class="d-flex gap-2 mt-3 mb-3">
-                    <button type="button" @onclick="() => RequestManualLocationUpdate()"
+                    <button type="button" @onclick="RequestManualLocationUpdate"
+                            disabled="@isLocatingUser"
                             class="btn btn--secondary btn--sm flex-grow-1">
                         🎯 @Language["MyLocationBtn"]
                     </button>
@@ -161,9 +190,15 @@
 
                         <div class="directions-fields">
                             <span id="origin-input-label" class="visually-hidden">@Language["OriginLabel"]</span>
-                            <div id="origin-input" class="form-input autocomplete-container directions-input-box"></div>
+                            <div id="origin-input"
+                                 class="form-input autocomplete-container directions-input-box"
+                                 @onfocusin='() => SetActiveDirectionField("origin")'
+                                 @onclick='() => SetActiveDirectionField("origin")'></div>
                             <span id="destination-input-label" class="visually-hidden">@Language["DestinationLabel"]</span>
-                            <div id="destination-input" class="form-input autocomplete-container directions-input-box"></div>
+                            <div id="destination-input"
+                                 class="form-input autocomplete-container directions-input-box"
+                                 @onfocusin='() => SetActiveDirectionField("destination")'
+                                 @onclick='() => SetActiveDirectionField("destination")'></div>
                         </div>
 
                         <button type="button"
@@ -173,6 +208,15 @@
                                 title="@Language["SwapOriginDestination"]">
                             <i class="bi bi-arrow-down-up" aria-hidden="true"></i>
                         </button>
+                    </div>
+
+                    <div class="mb-2">
+                        <FavoritePlaceChips FavoritePlaces="favoritePlaces"
+                                            ShowTargetToggle="true"
+                                            IsOriginTarget='@(string.Equals(activeDirectionField, "origin", StringComparison.Ordinal))'
+                                            OnToggleTarget="ToggleActiveDirectionField"
+                                            OnSelectPlace="ApplyFavoritePlaceChipAsync"
+                                            OnQuickSetup="OpenPlaceEditorInFavoritesTab" />
                     </div>
 
                     @if (string.Equals(mode, "TRANSIT", StringComparison.Ordinal))
@@ -210,7 +254,7 @@
                     <span>@(string.IsNullOrEmpty(Session.LocationStatus) ? Language["MapStatusReady"] : Language[Session.LocationStatus])</span>
                 </div>
 
-                @if (!string.IsNullOrEmpty(favoriteStatusMessage))
+                @if (activeTab != "favorites" && !string.IsNullOrEmpty(favoriteStatusMessage))
                 {
                     <div class="tracker-status @(isFavoriteErrorStatus ? "tracker-status--error" : "") mt-2"
                          role="@(isFavoriteErrorStatus ? "alert" : "status")"
@@ -240,6 +284,24 @@
                  role="tabpanel"
                  aria-labelledby="tab-favorites"
                  hidden="@(activeTab != "favorites")">
+                @if (activeTab == "favorites" && !string.IsNullOrEmpty(favoriteStatusMessage))
+                {
+                    <div class="tracker-status @(isFavoriteErrorStatus ? "tracker-status--error" : "") mb-2"
+                         role="@(isFavoriteErrorStatus ? "alert" : "status")"
+                         aria-live="@(isFavoriteErrorStatus ? "assertive" : "polite")">
+                        <span class="pulse-dot @(isFavoriteErrorStatus ? "pulse-dot--error" : "")" aria-hidden="true"></span>
+                        <span>@favoriteStatusMessage</span>
+                    </div>
+                }
+
+                <FavoritePlacesPanel FavoritePlaces="favoritePlaces"
+                                     RequestedEditorKind="@requestedPlaceEditorKind"
+                                     EditorRequestVersion="placeEditorRequestVersion"
+                                     OnSavePlace="SaveFavoritePlaceAsync"
+                                     OnRemovePlace="RemoveFavoritePlaceAsync"
+                                     OnRouteToPlace="RouteToFavoritePlaceAsync" />
+
+                <h2 class="favorites-section-heading favorites-section-divider mb-2">@Language.GetOrDefault("SavedRoutesHeading", "Saved Routes")</h2>
                 <FavoriteRoutesPanel FavoriteRoutes="favoriteRoutes"
                                      IsAuthenticated="@(AuthState?.IsAuthenticated == true)"
                                      SyncError="@UserSettings.SyncError"

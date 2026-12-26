@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MyTransportAppWASM.Tests;
@@ -15,14 +16,68 @@ public class MapWeatherCoordinatorTests
     Assert.False(initial.AnyEnabled);
     Assert.False(initial.ShowCenterChip);
     Assert.False(initial.ShowRouteWeather);
+    Assert.False(initial.ShowRainRadar);
 
-    var updated = initial with { ShowCenterChip = true, ShowRouteWeather = true };
+    var updated = initial with { ShowCenterChip = true, ShowRouteWeather = true, ShowRainRadar = true };
     await coordinator.SavePreferencesAsync(updated);
 
     using var reloadedCoordinator = new MapWeatherCoordinator(planner, storage, NullLogger<MapWeatherCoordinator>.Instance);
     var reloaded = await reloadedCoordinator.LoadPreferencesAsync();
     Assert.True(reloaded.ShowCenterChip);
     Assert.True(reloaded.ShowRouteWeather);
+    Assert.True(reloaded.ShowRainRadar);
+    Assert.Equal(3, reloaded.ActiveCount);
+    Assert.False((new MapWeatherViewPreferences { ShowRainRadar = true }).NeedsViewportUpdates);
+  }
+
+  [Fact]
+  public async Task RainRadarTileTemplate_ValidatesApiKeyAndLayer_AndTracksMissingKeyState()
+  {
+    Assert.Null(MapWeatherCoordinator.BuildOpenWeatherTileUrlTemplate(null));
+    Assert.Null(MapWeatherCoordinator.BuildOpenWeatherTileUrlTemplate(""));
+    Assert.Null(MapWeatherCoordinator.BuildOpenWeatherTileUrlTemplate("__OPENWEATHERMAP_API_KEY__"));
+    Assert.Null(MapWeatherCoordinator.BuildOpenWeatherTileUrlTemplate("YOUR_OPENWEATHERMAP_API_KEY"));
+    Assert.Null(MapWeatherCoordinator.BuildOpenWeatherTileUrlTemplate("dummy_key"));
+
+    Assert.Equal(
+      "https://tile.openweathermap.org/map/precipitation_new/{z}/{x}/{y}.png?appid=abc123",
+      MapWeatherCoordinator.BuildOpenWeatherTileUrlTemplate(" abc123 "));
+    Assert.Equal(
+      "https://tile.openweathermap.org/map/clouds_new/{z}/{x}/{y}.png?appid=key%2B1",
+      MapWeatherCoordinator.BuildOpenWeatherTileUrlTemplate("key+1", "clouds_new"));
+    Assert.Equal(
+      "https://tile.openweathermap.org/map/precipitation_new/{z}/{x}/{y}.png?appid=abc123",
+      MapWeatherCoordinator.BuildOpenWeatherTileUrlTemplate("abc123", "../bad/layer"));
+
+    var storage = new InMemoryBrowserStorage();
+    var planner = new StubWeatherPlannerService();
+
+    using var unconfigured = new MapWeatherCoordinator(planner, storage, NullLogger<MapWeatherCoordinator>.Instance);
+    await unconfigured.SavePreferencesAsync(new MapWeatherViewPreferences { ShowRainRadar = true });
+    Assert.False(unconfigured.HasRainRadarTileSource);
+    Assert.False(unconfigured.IsRainRadarActiveOnMap);
+    Assert.True(unconfigured.IsRainRadarMissingApiKey);
+    Assert.Null(unconfigured.GetActiveRainRadarTileUrlTemplate());
+
+    var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+      .AddInMemoryCollection(new Dictionary<string, string?>
+      {
+        ["OpenWeatherMap:ApiKey"] = "owm-live-key",
+        ["OpenWeatherMap:Layer"] = "precipitation_new"
+      })
+      .Build();
+
+    using var configured = new MapWeatherCoordinator(planner, storage, NullLogger<MapWeatherCoordinator>.Instance, config);
+    await configured.LoadPreferencesAsync();
+    Assert.True(configured.HasRainRadarTileSource);
+    Assert.True(configured.IsRainRadarActiveOnMap);
+    Assert.False(configured.IsRainRadarMissingApiKey);
+    Assert.Equal(
+      "https://tile.openweathermap.org/map/precipitation_new/{z}/{x}/{y}.png?appid=owm-live-key",
+      configured.GetActiveRainRadarTileUrlTemplate());
+
+    await configured.SavePreferencesAsync(new MapWeatherViewPreferences { ShowRainRadar = false });
+    Assert.Null(configured.GetActiveRainRadarTileUrlTemplate());
   }
 
   [Fact]

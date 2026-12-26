@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 
 namespace MyTransportAppWASM.Features.Transit;
@@ -30,19 +29,13 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   private string departureMode = "now";
   private DateTime departureDateTime = MalaysiaTime.Now.DateTime;
   private string activeTab = "tracker";
-  private List<FavoriteRoute> favoriteRoutes = [];
-  private HashSet<string> favoriteRouteIds = new(StringComparer.OrdinalIgnoreCase);
-  private string favoriteStatusMessage = "";
-  private bool isFavoriteErrorStatus;
-  private int _favoritesLoadSeq;
-  private bool _hasLoadedFavorites;
-  private string? _loadedFavoritesUserId;
-  private Task<bool>? _favoritesLoadTask;
-  private string? _favoritesLoadTaskUserId;
   private int _routeRequestSeq;
   private bool _isDisposed;
   private bool isCollapsed;
   private bool isSearchPanelCollapsed;
+  private bool isUserMarkerPinned;
+  private bool isLocatingUser;
+  private const int MinLocateZoom = 15;
   private Task _autocompleteTask = Task.CompletedTask;
   private Task _pollingTask = Task.CompletedTask;
 
@@ -57,6 +50,17 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private string MapContainerClass => Theme?.IsDarkMode == true ? "theme-dark" : "theme-light";
   private string MapOverlayClass => $"map-overlay {(isCollapsed ? "collapsed" : "")}".Trim();
+  private bool HasActivePlannedRoute => Session.RouteOptions.Count > 0 || _lastNonTransitRouteOutcome is { Found: true };
+  private string LocateMeAriaLabel => isUserMarkerPinned
+    ? Language.GetOrDefault("LocateMePinnedHint", "Reset to my live GPS location")
+    : Language.GetOrDefault("MyLocationBtn", "My Location");
+
+  private JsUserMarkerLabels BuildUserMarkerLabels() =>
+    new(
+      Language.GetOrDefault("UserMarkerYou", "YOU"),
+      Language.GetOrDefault("UserMarkerPinned", "PINNED"),
+      Language.GetOrDefault("MyLocationBtn", "My Location"),
+      Language.GetOrDefault("UserMarkerPinnedTitle", "Pinned origin — drag or tap My Location to reset to GPS"));
 
   private void ToggleCollapse() => isCollapsed = !isCollapsed;
   private void ExpandSearchPanel() => isSearchPanelCollapsed = false;
@@ -134,163 +138,11 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     }
   }
 
-  private void ClearFavoriteStatus()
-  {
-    favoriteStatusMessage = "";
-    isFavoriteErrorStatus = false;
-  }
-
   private string EffectivePlannedOrigin =>
       !string.IsNullOrWhiteSpace(plannedOrigin) ? plannedOrigin : origin;
 
   private string EffectivePlannedDestination =>
       !string.IsNullOrWhiteSpace(plannedDestination) ? plannedDestination : destination;
-
-  private void SetFavoriteRoutes(IReadOnlyList<FavoriteRoute>? routes)
-  {
-    favoriteRoutes = routes is null
-        ? []
-        : routes.Select(route => route with { }).ToList();
-    favoriteRouteIds = new HashSet<string>(
-        favoriteRoutes.Select(route => route.Id),
-        StringComparer.OrdinalIgnoreCase);
-  }
-
-  private bool IsRouteFavorited(EnrichedRoute route)
-  {
-    var effectiveOrigin = EffectivePlannedOrigin;
-    var effectiveDestination = EffectivePlannedDestination;
-    if (string.IsNullOrWhiteSpace(effectiveOrigin) || string.IsNullOrWhiteSpace(effectiveDestination))
-    {
-      return false;
-    }
-
-    var candidate = FavoriteRouteHelper.Create(effectiveOrigin, effectiveDestination, route, "TRANSIT");
-    return favoriteRouteIds.Contains(candidate.Id);
-  }
-
-  private async Task<bool> EnsureFavoritesLoadedAsync()
-  {
-    if (_isDisposed) return false;
-    if (AuthState is { IsInitialized: false }) return false;
-
-    var currentUserId = AuthState?.UserId;
-    if (_hasLoadedFavorites && string.Equals(_loadedFavoritesUserId, currentUserId, StringComparison.Ordinal))
-    {
-      return true;
-    }
-
-    return await LoadFavoriteRoutesAsync(currentUserId);
-  }
-
-  private async Task ToggleFavoriteRouteAsync(EnrichedRoute route)
-  {
-    if (!await EnsureFavoritesLoadedAsync()) return;
-
-    var effectiveOrigin = EffectivePlannedOrigin;
-    var effectiveDestination = EffectivePlannedDestination;
-    if (string.IsNullOrWhiteSpace(effectiveOrigin) || string.IsNullOrWhiteSpace(effectiveDestination))
-    {
-      return;
-    }
-
-    var candidate = FavoriteRouteHelper.Create(effectiveOrigin, effectiveDestination, route, "TRANSIT");
-    if (favoriteRouteIds.Contains(candidate.Id))
-    {
-      var remaining = favoriteRoutes
-          .Where(item => !string.Equals(item.Id, candidate.Id, StringComparison.OrdinalIgnoreCase))
-          .ToList();
-      ClearFavoriteStatus();
-      await PersistFavoriteRoutesAsync(remaining);
-      return;
-    }
-
-    if (favoriteRoutes.Count >= MyTransportAppWASM.Core.Auth.UserSettings.MaxFavoriteRoutes)
-    {
-      var format = Language["FavoriteRoutesLimitReachedFormat"];
-      if (string.Equals(format, "FavoriteRoutesLimitReachedFormat", StringComparison.Ordinal))
-      {
-        format = "You can save up to {0} favorite routes. Remove one to add another.";
-      }
-
-      favoriteStatusMessage = string.Format(
-        CultureInfo.CurrentCulture,
-        format,
-        MyTransportAppWASM.Core.Auth.UserSettings.MaxFavoriteRoutes);
-      isFavoriteErrorStatus = true;
-      StateHasChanged();
-      return;
-    }
-
-    var updated = new List<FavoriteRoute>(favoriteRoutes.Count + 1) { candidate };
-    updated.AddRange(favoriteRoutes);
-    ClearFavoriteStatus();
-    await PersistFavoriteRoutesAsync(updated);
-  }
-
-  private async Task RemoveFavoriteRouteAsync(FavoriteRoute favorite)
-  {
-    if (favorite is null || !await EnsureFavoritesLoadedAsync()) return;
-    if (!favoriteRouteIds.Contains(favorite.Id)) return;
-
-    var remaining = favoriteRoutes
-        .Where(item => !string.Equals(item.Id, favorite.Id, StringComparison.OrdinalIgnoreCase))
-        .ToList();
-    ClearFavoriteStatus();
-    await PersistFavoriteRoutesAsync(remaining);
-  }
-
-  private async Task SelectFavoriteRouteAsync(FavoriteRoute favorite)
-  {
-    if (_isDisposed || favorite is null) return;
-
-    var seq = ++_routeRequestSeq;
-    origin = favorite.Origin;
-    destination = favorite.Destination;
-    mode = string.IsNullOrWhiteSpace(favorite.TravelMode) ? "TRANSIT" : favorite.TravelMode;
-    departureMode = "now";
-    activeTab = "planner";
-    isSearchPanelCollapsed = false;
-    ClearFavoriteStatus();
-
-    if (_mapAdapter.IsLoaded && !_isDisposed)
-    {
-      try
-      {
-        await Task.WhenAll(
-            _mapAdapter.SetAutocompleteValueAsync("origin-input", origin).AsTask(),
-            _mapAdapter.SetAutocompleteValueAsync("destination-input", destination).AsTask());
-      }
-      catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
-      {
-        if (!_isDisposed && Logger.IsEnabled(LogLevel.Debug))
-        {
-          Logger.LogDebug("Autocomplete sync for favorite route failed: {Message}", ex.Message);
-        }
-      }
-    }
-
-    if (_isDisposed || seq != _routeRequestSeq) return;
-    await ShowRouteCoreAsync(favorite, seq);
-  }
-
-  private async Task PersistFavoriteRoutesAsync(List<FavoriteRoute> updatedRoutes)
-  {
-    _favoritesLoadSeq++;
-    SetFavoriteRoutes(updatedRoutes);
-    if (!_isDisposed) StateHasChanged();
-
-    try
-    {
-      await UserSettings.UpdateFavoriteRoutesAsync(updatedRoutes);
-    }
-    catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
-    {
-      if (!_isDisposed) Logger.LogWarning("Saving favorite routes failed: {Message}", ex.Message);
-    }
-
-    if (!_isDisposed) StateHasChanged();
-  }
 
   private string SearchSummaryText
   {
@@ -322,8 +174,33 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     if (_mapAdapter.IsLoaded && !_isDisposed)
     {
       await _mapAdapter.SwapAutocompleteLocationsAsync("origin-input", "destination-input");
+      if (_isDisposed) return;
+
+      if (!string.IsNullOrWhiteSpace(origin))
+      {
+        try
+        {
+          var swappedOrigin = await _mapAdapter.GetAutocompleteLocationAsync("origin-input", origin);
+          if (_isDisposed) return;
+          if (swappedOrigin is not null && GeoMath.IsValidCoordinates(swappedOrigin.Lat, swappedOrigin.Lng))
+          {
+            isUserMarkerPinned = true;
+            await _mapAdapter.UpdateUserMarkerAsync(swappedOrigin.Lat, swappedOrigin.Lng, pulse: false, pinned: true);
+            if (_isDisposed) return;
+            await UpdateUserPosition(swappedOrigin.Lat, swappedOrigin.Lng);
+            if (_isDisposed) return;
+          }
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
+        {
+          if (!_isDisposed && ex is JSException && Logger.IsEnabled(LogLevel.Debug))
+          {
+            Logger.LogDebug("User marker sync after swap failed: {Message}", ex.Message);
+          }
+        }
+      }
     }
-    if (!string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(destination) && Session.RouteOptions.Count > 0)
+    if (!string.IsNullOrWhiteSpace(origin) && !string.IsNullOrWhiteSpace(destination) && HasActivePlannedRoute)
     {
       await ShowRoute();
     }
@@ -391,9 +268,15 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       Theme.OnThemeChanged += OnThemeChanged;
     }
 
+    if (Language != null)
+    {
+      Language.OnLanguageChanged += OnLanguageChanged;
+    }
+
     if (UserSettings != null)
     {
       UserSettings.SyncStatusChanged += OnSettingsSyncStatusChanged;
+      InitializeFavoritesSubscription();
     }
 
     // Fortune data is optional route decoration and must not delay the map's first render.
@@ -403,60 +286,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   protected override async Task OnParametersSetAsync()
   {
     if (_isDisposed) return;
-    if (AuthState is { IsInitialized: false }) return;
-
-    var currentUserId = AuthState?.UserId;
-    if (_hasLoadedFavorites && string.Equals(_loadedFavoritesUserId, currentUserId, StringComparison.Ordinal))
-    {
-      return;
-    }
-
-    await LoadFavoriteRoutesAsync(currentUserId);
-  }
-
-  private Task<bool> LoadFavoriteRoutesAsync(string? userId)
-  {
-    if (_favoritesLoadTask is { IsCompleted: false }
-        && string.Equals(_favoritesLoadTaskUserId, userId, StringComparison.Ordinal))
-    {
-      return _favoritesLoadTask;
-    }
-
-    if (!string.Equals(_loadedFavoritesUserId, userId, StringComparison.Ordinal))
-    {
-      _hasLoadedFavorites = false;
-      _loadedFavoritesUserId = null;
-      SetFavoriteRoutes(null);
-      ClearFavoriteStatus();
-    }
-
-    var seq = ++_favoritesLoadSeq;
-    _favoritesLoadTaskUserId = userId;
-    _favoritesLoadTask = LoadFavoriteRoutesCoreAsync(userId, seq);
-    return _favoritesLoadTask;
-  }
-
-  private async Task<bool> LoadFavoriteRoutesCoreAsync(string? userId, int seq)
-  {
-    try
-    {
-      var settings = await UserSettings.GetSettingsAsync();
-      if (_isDisposed || seq != _favoritesLoadSeq) return false;
-
-      _hasLoadedFavorites = true;
-      _loadedFavoritesUserId = userId;
-      SetFavoriteRoutes(settings?.FavoriteRoutes);
-      ClearFavoriteStatus();
-      return true;
-    }
-    catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or JSException)
-    {
-      if (!_isDisposed && Logger.IsEnabled(LogLevel.Debug))
-      {
-        Logger.LogDebug("Could not load favorite routes: {Message}", ex.Message);
-      }
-      return false;
-    }
+    await EnsureFavoritesLoadedAsync();
   }
 
   private void OnSettingsSyncStatusChanged()
@@ -473,6 +303,33 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     {
       _ = InvokeAsync(UpdateMapThemeAsync);
     }
+  }
+
+  private void OnLanguageChanged()
+  {
+    if (!_isDisposed)
+    {
+      _ = InvokeAsync(SyncUserMarkerLabelsAsync);
+    }
+  }
+
+  private async Task SyncUserMarkerLabelsAsync()
+  {
+    if (_mapAdapter.IsLoaded && !_isDisposed && !Session.MapAuthFailed)
+    {
+      try
+      {
+        await _mapAdapter.SetUserMarkerLabelsAsync(BuildUserMarkerLabels());
+      }
+      catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
+      {
+        if (!_isDisposed && ex is JSException && Logger.IsEnabled(LogLevel.Debug))
+        {
+          Logger.LogDebug("User marker label sync failed: {Message}", ex.Message);
+        }
+      }
+    }
+    if (!_isDisposed) StateHasChanged();
   }
 
   private async Task UpdateMapThemeAsync()
@@ -518,12 +375,26 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       if (_isDisposed) return;
 
       await weatherPrefsTask;
-      if (!_isDisposed && MapWeather.Preferences.NeedsViewportUpdates && _mapAdapter.IsLoaded && !Session.MapAuthFailed)
+      if (!_isDisposed && _mapAdapter.IsLoaded && !Session.MapAuthFailed)
       {
-        await TryInvokeMapCleanupAsync(
-          () => _mapAdapter.SetViewportWeatherReportingAsync(true),
-          "Enable viewport weather reporting failed");
-        if (!_isDisposed) StateHasChanged();
+        if (MapWeather.Preferences.NeedsViewportUpdates)
+        {
+          await TryInvokeMapCleanupAsync(
+            () => _mapAdapter.SetViewportWeatherReportingAsync(true),
+            "Enable viewport weather reporting failed");
+        }
+
+        if (MapWeather.IsRainRadarActiveOnMap)
+        {
+          await TryInvokeMapCleanupAsync(
+            () => _mapAdapter.SetWeatherTileOverlayAsync(MapWeather.GetActiveRainRadarTileUrlTemplate()),
+            "Enable weather radar overlay failed");
+        }
+
+        if (!_isDisposed && MapWeather.Preferences.AnyEnabled)
+        {
+          StateHasChanged();
+        }
       }
 
       // Start periodic bus refresh using PeriodicTimer (WASM-friendly, no SynchronizationContext issues)
@@ -594,7 +465,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       var initialLng = initialLocation?.Longitude ?? Session.DefaultLongitude;
 
       var initMapTask = _mapAdapter.InitGoogleMapsAsync("map", initialLat, initialLng, 14, apiKey, objRef!,
-        Theme.IsDarkMode ? "DARK" : "LIGHT", MalaysiaTime.IanaTimeZone).AsTask();
+        Theme.IsDarkMode ? "DARK" : "LIGHT", MalaysiaTime.IanaTimeZone, BuildUserMarkerLabels()).AsTask();
 
       if (resolvedEarly is null && !locationTask.IsCompleted)
       {
@@ -689,25 +560,44 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
   private async Task RequestManualLocationUpdate()
   {
-    var position = await LocationService.GetCurrentLocationAsync(forceRefresh: true);
-    if (_isDisposed || position == null || !_mapAdapter.IsLoaded) return;
+    if (isLocatingUser || _isDisposed) return;
+
+    isLocatingUser = true;
+    StateHasChanged();
 
     try
     {
-      await _mapAdapter.UpdateUserMarkerAsync(position.Latitude, position.Longitude);
-      var resolved = await PlaceResolution.ReverseGeocodeAsync(position.Latitude, position.Longitude);
-      if (!string.IsNullOrEmpty(resolved)) origin = resolved;
+      var position = await LocationService.GetCurrentLocationAsync(forceRefresh: true);
+      if (_isDisposed || position == null || !_mapAdapter.IsLoaded) return;
 
-      if (_isDisposed || !_mapAdapter.IsLoaded) return;
-      await _mapAdapter.SetAutocompleteValueAsync("origin-input", origin,
-        new LatLngCoordinates(position.Latitude, position.Longitude));
+      LocationService.UpdateLocation(position.Latitude, position.Longitude, position.Accuracy);
+      await _mapAdapter.UpdateUserMarkerAsync(position.Latitude, position.Longitude, minZoom: MinLocateZoom, pulse: true);
+      if (_isDisposed) return;
+      isUserMarkerPinned = false;
+
+      if (!HasActivePlannedRoute)
+      {
+        var resolved = await PlaceResolution.ReverseGeocodeAsync(position.Latitude, position.Longitude, _cts.Token);
+        if (_isDisposed || !_mapAdapter.IsLoaded) return;
+        origin = !string.IsNullOrWhiteSpace(resolved)
+          ? resolved
+          : FormattableString.Invariant($"{position.Latitude:F5}, {position.Longitude:F5}");
+
+        await _mapAdapter.SetAutocompleteValueAsync("origin-input", origin,
+          new LatLngCoordinates(position.Latitude, position.Longitude));
+      }
+
       await RefreshBusesAsync();
-      StateHasChanged();
     }
     catch (Exception ex)
     {
       if (_isDisposed) return;
       Logger.LogWarning("Manual location update failed: {Message}", ex.Message);
+    }
+    finally
+    {
+      isLocatingUser = false;
+      if (!_isDisposed) StateHasChanged();
     }
   }
 
@@ -964,10 +854,16 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       Theme.OnThemeChanged -= OnThemeChanged;
     }
 
+    if (Language != null)
+    {
+      Language.OnLanguageChanged -= OnLanguageChanged;
+    }
+
     if (UserSettings != null)
     {
       UserSettings.SyncStatusChanged -= OnSettingsSyncStatusChanged;
     }
+    _favoritesSubscription?.Dispose();
 
     await _cts.CancelAsync();
     try
@@ -996,8 +892,8 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
         await _mapAdapter.CleanupMapAsync();
       }
       catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException) { }
-      await _mapAdapter.DisposeAsync();
     }
+    await _mapAdapter.DisposeAsync();
 
     GC.SuppressFinalize(this);
   }

@@ -7,11 +7,12 @@ namespace MyTransportAppWASM.Features.Transit.Services;
 /// <summary>
 /// Coordinates weather overlays on the Transit Map (/map): local view preference persistence,
 /// 0.05-degree coordinate snapping, multi-provider center chip loading, route endpoint weather
-/// slice resolution, and stale-cache fallback handling.
+/// slice resolution, OpenWeatherMap precipitation tile URL construction, and stale-cache fallback handling.
 /// </summary>
 public sealed class MapWeatherCoordinator : IDisposable
 {
   public const string PreferencesStorageKey = "map-weather-views-v1";
+  public const string DefaultRainRadarLayer = "precipitation_new";
   private const double SnapScale = 20.0; // 0.05 degrees (~5.5 km)
   private const int MaxFallbackEntries = 32;
 
@@ -30,6 +31,10 @@ public sealed class MapWeatherCoordinator : IDisposable
   public MapWeatherViewPreferences Preferences { get; private set; } = new();
   public MapPointWeatherSnapshot? CenterSnapshot { get; private set; }
   public RouteWeatherSummary? ActiveRouteWeather { get; private set; }
+  public string? RainRadarTileUrlTemplate { get; }
+  public bool HasRainRadarTileSource => !string.IsNullOrEmpty(RainRadarTileUrlTemplate);
+  public bool IsRainRadarActiveOnMap => Preferences.ShowRainRadar && HasRainRadarTileSource;
+  public bool IsRainRadarMissingApiKey => Preferences.ShowRainRadar && !HasRainRadarTileSource;
   public bool IsCenterUnavailable { get; private set; }
   public bool IsRouteWeatherUnavailable { get; private set; }
 
@@ -41,8 +46,9 @@ public sealed class MapWeatherCoordinator : IDisposable
   public MapWeatherCoordinator(
     IWeatherPlannerService weatherPlanner,
     IBrowserStorageService storage,
-    ILogger<MapWeatherCoordinator> logger)
-    : this(weatherPlanner, storage, logger, () => DateTimeOffset.UtcNow)
+    ILogger<MapWeatherCoordinator> logger,
+    IConfiguration? configuration = null)
+    : this(weatherPlanner, storage, logger, () => DateTimeOffset.UtcNow, configuration)
   {
   }
 
@@ -50,12 +56,50 @@ public sealed class MapWeatherCoordinator : IDisposable
     IWeatherPlannerService weatherPlanner,
     IBrowserStorageService storage,
     ILogger<MapWeatherCoordinator> logger,
-    Func<DateTimeOffset> utcNow)
+    Func<DateTimeOffset> utcNow,
+    IConfiguration? configuration = null)
   {
     _weatherPlanner = weatherPlanner;
     _storage = storage;
     _logger = logger;
     _utcNow = utcNow;
+    RainRadarTileUrlTemplate = BuildOpenWeatherTileUrlTemplate(
+      configuration?["OpenWeatherMap:ApiKey"],
+      configuration?["OpenWeatherMap:Layer"]);
+  }
+
+  public string? GetActiveRainRadarTileUrlTemplate() =>
+    IsRainRadarActiveOnMap ? RainRadarTileUrlTemplate : null;
+
+  public static string? BuildOpenWeatherTileUrlTemplate(string? apiKey, string? layer = null)
+  {
+    var normalizedKey = FeatureOptionsBinder.NormalizeConfiguredApiKey(apiKey);
+    if (string.IsNullOrEmpty(normalizedKey))
+    {
+      return null;
+    }
+
+    var normalizedLayer = NormalizeOpenWeatherLayer(layer);
+    return $"https://tile.openweathermap.org/map/{normalizedLayer}/{{z}}/{{x}}/{{y}}.png?appid={Uri.EscapeDataString(normalizedKey)}";
+  }
+
+  private static string NormalizeOpenWeatherLayer(string? layer)
+  {
+    var trimmed = layer?.Trim();
+    if (string.IsNullOrEmpty(trimmed))
+    {
+      return DefaultRainRadarLayer;
+    }
+
+    foreach (var ch in trimmed)
+    {
+      if (!char.IsAsciiLetterOrDigit(ch) && ch is not '_' and not '-')
+      {
+        return DefaultRainRadarLayer;
+      }
+    }
+
+    return trimmed;
   }
 
   public static double SnapCoordinate(double value) =>

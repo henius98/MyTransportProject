@@ -908,3 +908,19 @@ test("static-data-cache excludes subfolder /MyTransportProject/map on same origi
   assert.equal(selfObj.staticDataCache.isGtfsStaticRequest(new URL("https://example.com/MyTransportProject/map/")), false);
   assert.equal(selfObj.staticDataCache.isGtfsStaticRequest(new URL("https://gtfs.workers.dev/rapid-rail/map?date=2026-12-11")), true);
 });
+
+test("prod worker bypasses cross-origin radar tiles and index.html CSP allows tile.openweathermap.org", async () => {
+  const { handlers } = setupProdWorker(
+    async () => { throw new Error("Cross-origin tiles must not be intercepted by prod worker"); },
+    [{ url: "index.html", hash: "sha256-idx" }]
+  );
+
+  const radarPromise = dispatchFetch(
+    handlers,
+    "https://tile.openweathermap.org/map/precipitation_new/14/12910/8050.png?appid=test"
+  );
+  assert.equal(radarPromise, null, "OpenWeatherMap radar tiles must bypass prod worker fetch handler");
+
+  assert.match(indexHtmlSource, /img-src[^;]*https:\/\/tile\.openweathermap\.org/);
+  assert.match(indexHtmlSource, /connect-src[^;]*https:\/\/tile\.openweathermap\.org/);
+});

@@ -15,44 +15,54 @@
   else
   {
     <div class="favorite-routes__list">
-      @foreach (var favorite in FavoriteRoutes)
+      @foreach (var item in _displayRoutes)
       {
-        var lines = FavoriteRouteHelper.SplitLineSummary(favorite.LineSummary);
+        var favorite = item.Route;
         <div @key="favorite.Id" class="favorite-route-card mb-2">
           <button type="button"
                   class="favorite-route-card__select"
                   @onclick="() => OnSelectFavorite.InvokeAsync(favorite)">
             <div class="favorite-route-card__places">
-              <strong class="favorite-route-card__origin">@favorite.Origin</strong>
-              <span class="favorite-route-card__arrow" aria-hidden="true">→</span>
-              <strong class="favorite-route-card__dest">@favorite.Destination</strong>
+              <div class="favorite-route-card__place favorite-route-card__place--origin" title="@favorite.Origin">
+                <span class="favorite-route-card__marker favorite-route-card__marker--origin" aria-hidden="true"></span>
+                <span class="favorite-route-card__origin">@item.OriginLabel</span>
+              </div>
+              <div class="favorite-route-card__place favorite-route-card__place--dest" title="@favorite.Destination">
+                <span class="favorite-route-card__marker favorite-route-card__marker--dest" aria-hidden="true"></span>
+                <strong class="favorite-route-card__dest">@item.DestinationLabel</strong>
+              </div>
             </div>
 
-            @if (lines.Count > 0)
+            @if (item.Lines.Count > 0 || item.HasBoardingStop)
             {
-              <div class="route-option__segments">
-                @for (var i = 0; i < lines.Count; i++)
+              <div class="favorite-route-card__meta">
+                @if (item.Lines.Count > 0)
                 {
-                  if (i > 0)
-                  {
-                    <span class="route-step-chevron" aria-hidden="true">›</span>
-                  }
-                  <span class="route-line-badge favorite-route-card__badge">@lines[i]</span>
+                  <div class="route-option__segments favorite-route-card__segments">
+                    @for (var i = 0; i < item.Lines.Count; i++)
+                    {
+                      if (i > 0)
+                      {
+                        <span class="route-step-chevron" aria-hidden="true">›</span>
+                      }
+                      <span class="route-line-badge favorite-route-card__badge">@item.Lines[i]</span>
+                    }
+                  </div>
                 }
-              </div>
-            }
 
-            @if (!string.IsNullOrWhiteSpace(favorite.BoardingStop))
-            {
-              <div class="favorite-route-card__stop small">
-                @favorite.BoardingStop
+                @if (item.HasBoardingStop)
+                {
+                  <span class="favorite-route-card__stop small" title="@favorite.BoardingStop">
+                    @favorite.BoardingStop
+                  </span>
+                }
               </div>
             }
           </button>
 
           <button type="button"
                   class="favorite-route-card__remove"
-                  aria-label="@string.Format(T("RemoveFavoriteRouteFormat", "Remove favorite {0} to {1}"), favorite.Origin, favorite.Destination)"
+                  aria-label="@string.Format(T("RemoveFavoriteRouteFormat", "Remove favorite {0} to {1}"), item.OriginLabel, item.DestinationLabel)"
                   title="@T("RemoveFavoriteRoute", "Remove favorite")"
                   @onclick="() => OnRemoveFavorite.InvokeAsync(favorite)">
             <i class="bi bi-trash" aria-hidden="true"></i>
@@ -97,6 +107,30 @@
 
   [Parameter]
   public EventCallback OnOpenPlanner { get; set; }
+
+  private sealed record DisplayFavoriteRoute(
+    FavoriteRoute Route,
+    string OriginLabel,
+    string DestinationLabel,
+    IReadOnlyList<string> Lines,
+    bool HasBoardingStop);
+
+  private IReadOnlyList<FavoriteRoute>? _lastFavoriteRoutes;
+  private List<DisplayFavoriteRoute> _displayRoutes = [];
+
+  protected override void OnParametersSet()
+  {
+    if (ReferenceEquals(_lastFavoriteRoutes, FavoriteRoutes)) return;
+    _lastFavoriteRoutes = FavoriteRoutes;
+    _displayRoutes = FavoriteRoutes.Count == 0
+      ? []
+      : FavoriteRoutes.Select(route => new DisplayFavoriteRoute(
+          route,
+          FavoriteRouteHelper.FormatPlaceLabel(route.Origin),
+          FavoriteRouteHelper.FormatPlaceLabel(route.Destination),
+          FavoriteRouteHelper.SplitLineSummary(route.LineSummary),
+          !string.IsNullOrWhiteSpace(route.BoardingStop))).ToList();
+  }
 
   private string T(string key, string fallback) =>
     Language?.GetOrDefault(key, fallback) ?? fallback;

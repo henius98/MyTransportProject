@@ -1,0 +1,111 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
+
+namespace MyTransportAppWASM.Features.Core.Components;
+
+public partial class FavoritePlaceEditor
+{
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (_isDisposed || !firstRender) return;
+
+    _dotNetRef = DotNetObjectReference.Create(this);
+    var apiKey = FeatureOptionsBinder.NormalizeConfiguredApiKey(Config["GoogleMaps:ApiKey"]);
+    try
+    {
+      await _mapAdapter.LoadAsync(JS, _cts.Token);
+      if (_isDisposed || !_mapAdapter.IsLoaded) return;
+      await _mapAdapter.InitAutocompleteAsync(
+        SearchInputId,
+        _dotNetRef,
+        nameof(OnAddressChanged),
+        apiKey);
+      if (_isDisposed) return;
+      if (!string.IsNullOrEmpty(_searchText))
+      {
+        await SyncAutocompleteValueAsync(_searchText, _selectedLat, _selectedLng);
+      }
+    }
+    catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
+    {
+      if (!_isDisposed && ex is JSException && Logger.IsEnabled(LogLevel.Debug))
+      {
+        Logger.LogDebug("Favorite place autocomplete init failed: {Message}", ex.Message);
+      }
+    }
+  }
+
+  [JSInvokable]
+  public Task OnAddressChanged(string value)
+  {
+    if (_isDisposed) return Task.CompletedTask;
+    _searchText = value ?? string.Empty;
+    _selectedLat = null;
+    _selectedLng = null;
+    _selectedAddress = null;
+    _validationError = null;
+    return InvokeAsync(StateHasChanged);
+  }
+
+  private async Task SyncAutocompleteValueAsync(string value, double? lat, double? lng)
+  {
+    if (_isDisposed || !_mapAdapter.IsLoaded) return;
+    try
+    {
+      if (lat.HasValue && lng.HasValue && GeoMath.IsValidCoordinates(lat.Value, lng.Value))
+      {
+        await _mapAdapter.SetAutocompleteValueAsync(SearchInputId, value, new LatLngCoordinates(lat.Value, lng.Value));
+      }
+      else
+      {
+        await _mapAdapter.SetAutocompleteValueAsync(SearchInputId, value);
+      }
+    }
+    catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
+    {
+      if (!_isDisposed && ex is JSException && Logger.IsEnabled(LogLevel.Debug))
+      {
+        Logger.LogDebug("Favorite place autocomplete sync failed: {Message}", ex.Message);
+      }
+    }
+  }
+
+  private async Task<LatLngCoordinates?> TryGetAutocompleteLocationAsync()
+  {
+    if (_isDisposed || !_mapAdapter.IsLoaded) return null;
+    try
+    {
+      var coords = await _mapAdapter.GetAutocompleteLocationAsync(SearchInputId, _searchText);
+      return coords is not null && GeoMath.IsValidCoordinates(coords.Lat, coords.Lng) ? coords : null;
+    }
+    catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
+    {
+      if (!_isDisposed && ex is JSException && Logger.IsEnabled(LogLevel.Debug))
+      {
+        Logger.LogDebug("Favorite place autocomplete location lookup failed: {Message}", ex.Message);
+      }
+      return null;
+    }
+  }
+
+  public async ValueTask DisposeAsync()
+  {
+    if (_isDisposed) return;
+    _isDisposed = true;
+    _cts.Cancel();
+    if (_mapAdapter.IsLoaded)
+    {
+      try
+      {
+        await _mapAdapter.DisposeAutocompleteAsync(SearchInputId);
+      }
+      catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or OperationCanceledException)
+      {
+      }
+    }
+    await _mapAdapter.DisposeAsync();
+    _dotNetRef?.Dispose();
+    _cts.Dispose();
+    GC.SuppressFinalize(this);
+  }
+}

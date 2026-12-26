@@ -143,6 +143,20 @@
             <span>@T("MapWeatherRouteView", "Route endpoint weather")</span>
           </label>
 
+          <label class="map-weather-menu__option">
+            <input type="checkbox"
+                   checked="@Preferences.ShowRainRadar"
+                   @onchange="OnRainRadarToggled" />
+            <span>@T("MapWeatherRadarView", "Rain radar overlay")</span>
+          </label>
+
+          @if (IsRadarKeyMissing)
+          {
+            <div class="map-weather-menu__status" role="status" aria-live="polite">
+              @T("MapWeatherRadarKeyMissing", "Set OpenWeatherMap API key to show rain radar")
+            </div>
+          }
+
           @if (IsUnavailable)
           {
             <div class="map-weather-menu__status" role="status" aria-live="polite">
@@ -167,6 +181,9 @@
 
   [Parameter]
   public bool IsUnavailable { get; set; }
+
+  [Parameter]
+  public bool IsRadarKeyMissing { get; set; }
 
   [Parameter]
   public EventCallback<MapWeatherViewPreferences> OnPreferencesChanged { get; set; }
@@ -197,6 +214,12 @@
   {
     var enabled = args.Value is true;
     return OnPreferencesChanged.InvokeAsync(Preferences with { ShowRouteWeather = enabled });
+  }
+
+  private Task OnRainRadarToggled(ChangeEventArgs args)
+  {
+    var enabled = args.Value is true;
+    return OnPreferencesChanged.InvokeAsync(Preferences with { ShowRainRadar = enabled });
   }
 
   private string? GetAgeText(DateTimeOffset retrievedAt, bool isStale)

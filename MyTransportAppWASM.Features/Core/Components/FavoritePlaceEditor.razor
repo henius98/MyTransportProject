@@ -1,0 +1,80 @@
+@inherits FeatureComponentBase
+@implements IAsyncDisposable
+
+<form class="favorite-place-editor" @onsubmit="HandleSubmitAsync" @onsubmit:preventDefault="true">
+  <div class="favorite-place-editor__kinds" role="radiogroup" aria-label="@T("FavoritePlaceTypeLabel", "Place type")">
+    <button type="button"
+            role="radio"
+            disabled="@IsHomeKindDisabled"
+            aria-checked="@(_kind == FavoritePlace.KindHome ? "true" : "false")"
+            class="favorite-place-editor__kind @(_kind == FavoritePlace.KindHome ? "favorite-place-editor__kind--active" : "")"
+            @onclick="() => SelectKind(FavoritePlace.KindHome)">
+      <span aria-hidden="true">🏠</span>
+      <span>@T("PlaceHome", "Home")</span>
+    </button>
+    <button type="button"
+            role="radio"
+            disabled="@IsWorkKindDisabled"
+            aria-checked="@(_kind == FavoritePlace.KindWork ? "true" : "false")"
+            class="favorite-place-editor__kind @(_kind == FavoritePlace.KindWork ? "favorite-place-editor__kind--active" : "")"
+            @onclick="() => SelectKind(FavoritePlace.KindWork)">
+      <span aria-hidden="true">🏢</span>
+      <span>@T("PlaceWork", "Work")</span>
+    </button>
+    <button type="button"
+            role="radio"
+            aria-checked="@(_kind == FavoritePlace.KindCustom ? "true" : "false")"
+            class="favorite-place-editor__kind @(_kind == FavoritePlace.KindCustom ? "favorite-place-editor__kind--active" : "")"
+            @onclick="() => SelectKind(FavoritePlace.KindCustom)">
+      <span aria-hidden="true">📍</span>
+      <span>@T("PlaceCustom", "Custom")</span>
+    </button>
+  </div>
+
+  @if (_kind == FavoritePlace.KindCustom)
+  {
+    <div class="mb-2">
+      <label class="form-label small mb-1" for="@LabelInputId">@T("FavoritePlaceLabel", "Label")</label>
+      <input id="@LabelInputId"
+             type="text"
+             class="form-input w-100"
+             maxlength="@FavoritePlace.MaxLabelLength"
+             placeholder="@T("FavoritePlaceLabelPlaceholder", "e.g. Gym, Campus, Parents")"
+             @bind="_customLabel" />
+    </div>
+  }
+
+  <div class="mb-2">
+    <label id="@SearchLabelId" class="form-label small mb-1" for="@SearchFieldId">@T("FavoritePlaceAddress", "Address or place")</label>
+    <div class="d-flex gap-2 align-items-center">
+      <div id="@SearchInputId" class="form-input autocomplete-container favorite-place-editor__autocomplete"></div>
+      <button type="button"
+              class="btn btn--secondary btn--icon"
+              disabled="@(_isLocating || _isSubmitting)"
+              aria-label="@T("UseMyLocation", "Use my current location")"
+              title="@T("UseMyLocation", "Use my current location")"
+              @onclick="UseCurrentLocationAsync">
+        <span aria-hidden="true">📍</span>
+      </button>
+    </div>
+  </div>
+
+  @if (!string.IsNullOrWhiteSpace(_validationError))
+  {
+    <p class="favorite-place-editor__error small mb-2" role="alert">@_validationError</p>
+  }
+
+  <div class="d-flex gap-2">
+    <button type="submit"
+            class="btn btn--primary btn--sm flex-grow-1"
+            disabled="@(_isSubmitting || _isLocating)">
+      @(_isSubmitting ? T("Loading", "Loading...") : T("SaveFavoriteBtn", "Save"))
+    </button>
+    <button type="button"
+            class="btn btn--secondary btn--sm"
+            disabled="@_isSubmitting"
+            @onclick="OnCancel">
+      @T("CancelBtn", "Cancel")
+    </button>
+  </div>
+</form>

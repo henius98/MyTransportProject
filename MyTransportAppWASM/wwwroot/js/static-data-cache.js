@@ -65,8 +65,7 @@
       url.pathname.includes("/data/frequencies") ||
       (!isSameOrigin && (
         url.pathname.endsWith("/map") ||
-        url.pathname.includes("/map?") ||
-        url.pathname.includes("/map/")
+        url.pathname.endsWith("/map/")
       ))
     );
   }

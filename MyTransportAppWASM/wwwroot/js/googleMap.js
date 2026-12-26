@@ -21,9 +21,11 @@ import {
 import {
   getEndpointFlagConfig,
   createEndpointFlagElement,
-  applyEndpointWeatherBadge,
   createCalloutPillElement,
+  createUserMarkerElement,
+  updateUserMarkerElement,
 } from "./google-maps-dom.js";
+import { createMapWeatherController } from "./google-maps-weather.js";
 
 export {
   loadGoogleMaps,
@@ -55,12 +57,20 @@ const selectedPlaceLocations = Object.create(null);
 const advancedMarkerEventHandlers = new WeakMap();
 let displayTimeZone = null;
 let pendingUserPosition = null;
-const VIEWPORT_WEATHER_DEBOUNCE_MS = 800;
-let viewportWeatherReportingEnabled = false;
-let viewportIdleListener = null;
-let viewportIdleTimerId = null;
+const USER_MARKER_Z_INDEX = 1100;
+const USER_START_COINCIDENT_METERS = 35;
+const DEFAULT_USER_MARKER_LABELS = {
+  gps: "YOU",
+  pinned: "PINNED",
+  title: "My Location",
+  pinnedTitle: "Pinned location",
+};
+let userMarkerContent = null;
+let userMarkerState = {
+  pinned: false,
+  labels: { ...DEFAULT_USER_MARKER_LABELS },
+};
 let routeEndpointMarkerEntries = [];
-let routeEndpointWeatherState = { startBadge: null, endBadge: null };
 
 function notifyMapAuthError() {
   if (!activeDotNetHelper) return;
@@ -136,6 +146,13 @@ let staticRouteSeq = 0;
 let hasStaticRouteOverlay = false;
 let activeStaticStopFeature = null;
 let transitLayer = null;
+let cachedImageMapTypeCtor = null;
+const mapWeather = createMapWeatherController({
+  getMap: () => map,
+  getDotNetHelper: () => activeDotNetHelper,
+  getImageMapTypeCtor: () => cachedImageMapTypeCtor,
+  getEndpointEntries: () => routeEndpointMarkerEntries,
+});
 let routeArrowAnimationTimer = null;
 let routeArrowAnimationFrameId = null;
 let routeArrowLastFrameAt = 0;
@@ -977,75 +994,12 @@ function bindMapClickListener(targetMap) {
   });
 }
 
-function clearViewportIdleTimer() {
-  if (viewportIdleTimerId !== null) {
-    clearTimeout(viewportIdleTimerId);
-    viewportIdleTimerId = null;
-  }
-}
-
-function emitCurrentMapViewport() {
-  if (!viewportWeatherReportingEnabled || !map || !activeDotNetHelper) return;
-  const center = toLatLngLiteral(map.getCenter?.());
-  if (!center) return;
-
-  const bounds = map.getBounds?.();
-  const sw = toLatLngLiteral(bounds?.getSouthWest?.()) || center;
-  const ne = toLatLngLiteral(bounds?.getNorthEast?.()) || center;
-  const rawZoom = typeof map.getZoom === "function" ? map.getZoom() : lastMapZoom;
-  const zoom = Number.isFinite(rawZoom) ? Math.round(rawZoom) : lastMapZoom;
-
-  activeDotNetHelper
-    .invokeMethodAsync(
-      "OnMapViewportIdle",
-      center.lat,
-      center.lng,
-      sw.lat,
-      sw.lng,
-      ne.lat,
-      ne.lng,
-      zoom,
-    )
-    ?.catch(() => {});
-}
-
-function detachViewportIdleListener() {
-  clearViewportIdleTimer();
-  if (viewportIdleListener) {
-    try {
-      if (typeof viewportIdleListener.remove === "function") {
-        viewportIdleListener.remove();
-      } else {
-        window.google?.maps?.event?.removeListener?.(viewportIdleListener);
-      }
-    } catch (_) {}
-    viewportIdleListener = null;
-  }
-}
-
-function bindViewportIdleListener(targetMap) {
-  detachViewportIdleListener();
-  if (!viewportWeatherReportingEnabled || !targetMap) return;
-  viewportIdleListener = targetMap.addListener("idle", () => {
-    if (!viewportWeatherReportingEnabled) return;
-    clearViewportIdleTimer();
-    viewportIdleTimerId = setTimeout(() => {
-      viewportIdleTimerId = null;
-      emitCurrentMapViewport();
-    }, VIEWPORT_WEATHER_DEBOUNCE_MS);
-  });
-}
-
 export function setViewportWeatherReporting(enabled) {
-  viewportWeatherReportingEnabled = Boolean(enabled);
-  if (!viewportWeatherReportingEnabled) {
-    detachViewportIdleListener();
-    return;
-  }
-  if (map) {
-    bindViewportIdleListener(map);
-    emitCurrentMapViewport();
-  }
+  mapWeather.setViewportWeatherReporting(enabled);
+}
+
+export function setWeatherTileOverlay(tileUrlTemplate, opacity) {
+  mapWeather.setWeatherTileOverlay(tileUrlTemplate, opacity);
 }
 
 function setMarkerMap(marker, targetMap) {
@@ -1059,6 +1013,103 @@ function setMarkerMap(marker, targetMap) {
   } catch (_) {}
 }
 
+function normalizeUserMarkerLabels(labels) {
+  if (!labels || typeof labels !== "object") {
+    return { ...DEFAULT_USER_MARKER_LABELS };
+  }
+  const pick = (value, fallback) =>
+    typeof value === "string" && value.trim() ? value.trim() : fallback;
+  return {
+    gps: pick(labels.gps, DEFAULT_USER_MARKER_LABELS.gps),
+    pinned: pick(labels.pinned, DEFAULT_USER_MARKER_LABELS.pinned),
+    title: pick(labels.title, DEFAULT_USER_MARKER_LABELS.title),
+    pinnedTitle: pick(labels.pinnedTitle, DEFAULT_USER_MARKER_LABELS.pinnedTitle),
+  };
+}
+
+function getMarkerPositionLiteral(marker) {
+  if (!marker) return null;
+  const raw =
+    typeof marker.getPosition === "function"
+      ? marker.getPosition()
+      : marker.position;
+  return toLatLngLiteral(raw);
+}
+
+function toggleElementClass(element, className, active) {
+  if (!element || !className) return;
+  if (element.classList && typeof element.classList.toggle === "function") {
+    element.classList.toggle(className, Boolean(active));
+    return;
+  }
+  const tokens = String(element.className || "")
+    .split(/\s+/)
+    .filter(Boolean);
+  const exists = tokens.includes(className);
+  if (active && !exists) {
+    tokens.push(className);
+    element.className = tokens.join(" ");
+  } else if (!active && exists) {
+    element.className = tokens.filter((t) => t !== className).join(" ");
+  }
+}
+
+function applyUserMarkerVisualState({
+  pinned = userMarkerState.pinned,
+  pulse = false,
+} = {}) {
+  userMarkerState.pinned = Boolean(pinned);
+  const label = userMarkerState.pinned
+    ? userMarkerState.labels.pinned
+    : userMarkerState.labels.gps;
+  const title = userMarkerState.pinned
+    ? userMarkerState.labels.pinnedTitle
+    : userMarkerState.labels.title;
+
+  if (userMarkerContent) {
+    updateUserMarkerElement(userMarkerContent, {
+      label,
+      pinned: userMarkerState.pinned,
+      pulse,
+      ariaLabel: title,
+    });
+  }
+
+  if (userMarker) {
+    if (typeof userMarker.setTitle === "function") {
+      userMarker.setTitle(title);
+    } else {
+      userMarker.title = title;
+    }
+    if (typeof userMarker.setLabel === "function") {
+      userMarker.setLabel(label);
+    }
+  }
+}
+
+function syncRouteEndpointUserOverlap() {
+  const userPos = getMarkerPositionLiteral(userMarker);
+  for (const entry of routeEndpointMarkerEntries) {
+    if (entry.kind !== "start" && entry.kind !== "both") continue;
+    const flagPos = getMarkerPositionLiteral(entry.marker);
+    const isCoincident = Boolean(
+      userPos &&
+        flagPos &&
+        distanceMeters(userPos, flagPos) <= USER_START_COINCIDENT_METERS,
+    );
+    toggleElementClass(
+      entry.marker?.content,
+      "route-endpoint-flag--above-user",
+      isCoincident,
+    );
+  }
+}
+
+export function setUserMarkerLabels(labels) {
+  userMarkerState.labels = normalizeUserMarkerLabels(labels);
+  applyUserMarkerVisualState({ pinned: userMarkerState.pinned, pulse: false });
+}
+
 export async function initGoogleMaps(
   elementId,
   lat,
@@ -1068,6 +1119,7 @@ export async function initGoogleMaps(
   dotNetHelper,
   theme = "DARK",
   timeZone,
+  userMarkerLabels = null,
 ) {
   if (map) {
     cleanupMap();
@@ -1083,6 +1135,11 @@ export async function initGoogleMaps(
   hasStaticRouteOverlay = false;
   activeStaticStopFeature = null;
   renderedSingleRoute = null;
+  userMarkerContent = null;
+  userMarkerState = {
+    pinned: false,
+    labels: normalizeUserMarkerLabels(userMarkerLabels),
+  };
   currentColorScheme = (theme || "DARK").toUpperCase();
   if (hasAuthFailureForKey(apiKey)) {
     notifyMapAuthError();
@@ -1099,11 +1156,15 @@ export async function initGoogleMaps(
   if (!el) throw new Error(`Element #${elementId} not found.`);
 
   // Using modern importLibrary pattern
-  const [{ Map, InfoWindow, TransitLayer }, { AdvancedMarkerElement }] =
-    await Promise.all([
-      google.maps.importLibrary("maps"),
-      google.maps.importLibrary("marker"),
-    ]);
+  const [
+    { Map, InfoWindow, TransitLayer, ImageMapType },
+    { AdvancedMarkerElement },
+  ] = await Promise.all([
+    google.maps.importLibrary("maps"),
+    google.maps.importLibrary("marker"),
+  ]);
+  cachedImageMapTypeCtor =
+    ImageMapType || globalThis.google?.maps?.ImageMapType || null;
 
   if (
     currentMapInitSeq !== mapInitSeq ||
@@ -1116,6 +1177,12 @@ export async function initGoogleMaps(
   if (pendingUserPosition) {
     lat = pendingUserPosition.lat;
     lng = pendingUserPosition.lng;
+    if (
+      Number.isFinite(pendingUserPosition.options?.minZoom) &&
+      zoom < pendingUserPosition.options.minZoom
+    ) {
+      zoom = pendingUserPosition.options.minZoom;
+    }
     pendingUserPosition = null;
   }
   lastMapCenter = { lat, lng };
@@ -1131,18 +1198,17 @@ export async function initGoogleMaps(
     transitLayer = new TransitLayer();
     transitLayer.setMap(map);
   }
-
   infoWindow = new InfoWindow({ disableAutoPan: true, headerDisabled: true });
 
   bindMapClickListener(map);
-  if (viewportWeatherReportingEnabled) {
-    bindViewportIdleListener(map);
-    emitCurrentMapViewport();
-  }
+  mapWeather.attachOnMapInit(map);
 
-  const pin = document.createElement("div");
-  pin.textContent = "🚶";
-  pin.style.fontSize = "33px";
+  userMarkerContent = createUserMarkerElement({
+    label: userMarkerState.labels.gps,
+    pinned: false,
+    pulse: true,
+    ariaLabel: userMarkerState.labels.title,
+  });
 
   let latestDragSeq = 0;
 
@@ -1151,6 +1217,8 @@ export async function initGoogleMaps(
     if (!coords || !map || currentMapInitSeq !== mapInitSeq) {
       return;
     }
+    applyUserMarkerVisualState({ pinned: true, pulse: false });
+    syncRouteEndpointUserOverlap();
     const dragSeq = ++latestDragSeq;
     try {
       if (dotNetHelper) {
@@ -1186,9 +1254,10 @@ export async function initGoogleMaps(
       const marker = new AdvancedMarkerElement({
         position: { lat, lng },
         map,
-        title: "Me",
+        title: userMarkerState.labels.title,
         gmpDraggable: true,
-        content: pin,
+        zIndex: USER_MARKER_Z_INDEX,
+        content: userMarkerContent,
       });
 
       // Add gmp-dragend listener to update origin in Blazor
@@ -1201,9 +1270,10 @@ export async function initGoogleMaps(
       const marker = new google.maps.Marker({
         position: { lat, lng },
         map,
-        title: "Me",
+        title: userMarkerState.labels.title,
         draggable: true,
-        label: "🚶",
+        zIndex: USER_MARKER_Z_INDEX,
+        label: userMarkerState.labels.gps,
       });
       marker.addListener("dragend", (e) => handleUserMarkerDragEnd(e?.latLng));
       return marker;
@@ -1277,6 +1347,7 @@ export async function setMapTheme(theme) {
     transitLayer.setMap(null);
     transitLayer = null;
   }
+  mapWeather.detachWeatherTileLayer(oldMap);
   setMarkerMap(userMarker, null);
   for (const key in activeMarkers) {
     setMarkerMap(activeMarkers[key], null);
@@ -1313,13 +1384,14 @@ export async function setMapTheme(theme) {
     }),
   );
   bindMapClickListener(map);
-  bindViewportIdleListener(map);
+  mapWeather.bindViewportIdleListener(map);
 
   // TransitLayer caches its initial tile style (TransitFocused vs TransitFocusedDark); recreate it for the new map.
   if (hadTransitLayer && TransitLayer) {
     transitLayer = new TransitLayer();
     transitLayer.setMap(map);
   }
+  mapWeather.syncWeatherTileLayer(map);
   setMarkerMap(userMarker, map);
   for (const key in activeMarkers) {
     setMarkerMap(activeMarkers[key], map);
@@ -1388,12 +1460,20 @@ function createMarkerWithFallback(
 
 function attachAutocompleteWidget(container, elementId, methodName, widget) {
   const placeholderText =
-    methodName === "UpdateOrigin" ? "Enter origin..." : "Enter destination...";
+    methodName === "UpdateOrigin"
+      ? "Enter origin..."
+      : methodName === "UpdateDestination"
+        ? "Enter destination..."
+        : "Search address or place...";
   widget.id = `${elementId}-field`;
   widget.name = `${elementId}-field`;
   widget.setAttribute(
     "aria-label",
-    methodName === "UpdateOrigin" ? "Origin" : "Destination",
+    methodName === "UpdateOrigin"
+      ? "Origin"
+      : methodName === "UpdateDestination"
+        ? "Destination"
+        : "Address or place",
   );
   widget.setAttribute("aria-labelledby", `${elementId}-label`);
   if ("placeholder" in widget) {
@@ -1576,7 +1656,10 @@ export async function initAutocomplete(
               ?.catch?.(() => {});
 
             if (methodName === "UpdateOrigin" && selectedLoc) {
-              updateUserMarker(selectedLoc.lat, selectedLoc.lng);
+              updateUserMarker(selectedLoc.lat, selectedLoc.lng, {
+                pinned: true,
+                pulse: false,
+              });
               dotNetHelper
                 .invokeMethodAsync(
                   "UpdateUserPosition",
@@ -1651,6 +1734,14 @@ function getAutocompleteValueAndLocation(elementId) {
   return { text, location };
 }
 
+export function getAutocompleteLocation(elementId, expectedText = null) {
+  const cached = selectedPlaceLocations[elementId];
+  if (typeof expectedText === "string" && expectedText) {
+    return cached && cached.text === expectedText ? cached.location : null;
+  }
+  return getAutocompleteValueAndLocation(elementId).location;
+}
+
 export function swapAutocompleteLocations(firstId, secondId) {
   const first = getAutocompleteValueAndLocation(firstId);
   const second = getAutocompleteValueAndLocation(secondId);
@@ -1658,8 +1749,8 @@ export function swapAutocompleteLocations(firstId, secondId) {
   setAutocompleteValue(secondId, first.text, first.location);
 }
 
-export async function updateUserMarker(lat, lng) {
-  pendingUserPosition = { lat, lng };
+export async function updateUserMarker(lat, lng, options = null) {
+  pendingUserPosition = { lat, lng, options };
   try {
     await loadGoogleMaps();
     if (hasAuthFailureForKey() || !map || !userMarker) return;
@@ -1673,8 +1764,20 @@ export async function updateUserMarker(lat, lng) {
     } catch (posErr) {
       console.debug("Could not update user marker position:", posErr);
     }
+    applyUserMarkerVisualState({
+      pinned: Boolean(options?.pinned),
+      pulse: options?.pulse !== false,
+    });
+    syncRouteEndpointUserOverlap();
     try {
       map.panTo?.({ lat, lng });
+      if (Number.isFinite(options?.minZoom)) {
+        const currentZoom =
+          typeof map.getZoom === "function" ? map.getZoom() : null;
+        if (!Number.isFinite(currentZoom) || currentZoom < options.minZoom) {
+          map.setZoom?.(options.minZoom);
+        }
+      }
     } catch (_) {}
   } catch (err) {
     console.error("updateUserMarker err: " + err);
@@ -1711,7 +1814,7 @@ export function clearRoute() {
   activeRouteDotNetRef = null;
   currentActiveRouteId = -1;
   isRouteSelectionAnimated = false;
-  routeEndpointWeatherState = { startBadge: null, endBadge: null };
+  mapWeather.clearRouteEndpointWeather();
 }
 
 function formatRouteTime(value) {
@@ -1781,52 +1884,8 @@ function createEndpointFlagMarker(
   );
 }
 
-function combineRoundTripWeatherBadge(startBadge, endBadge) {
-  if (!startBadge) return endBadge;
-  if (!endBadge) return startBadge;
-  const startPart = [startBadge.iconText, startBadge.tempText]
-    .filter(Boolean)
-    .join(" ");
-  const endPart = [endBadge.iconText, endBadge.tempText]
-    .filter(Boolean)
-    .join(" ");
-  const ariaLabel = [startBadge.ariaLabel, endBadge.ariaLabel]
-    .filter(Boolean)
-    .join("; ");
-  return {
-    iconText: "",
-    tempText: `${startPart} → ${endPart}`,
-    rainText: null,
-    ariaLabel,
-  };
-}
-
-function syncRouteEndpointWeatherBadges() {
-  for (const entry of routeEndpointMarkerEntries) {
-    const content = entry.marker?.content;
-    if (!content) continue;
-    if (entry.kind === "start") {
-      applyEndpointWeatherBadge(content, routeEndpointWeatherState.startBadge);
-    } else if (entry.kind === "end") {
-      applyEndpointWeatherBadge(content, routeEndpointWeatherState.endBadge);
-    } else if (entry.kind === "both") {
-      applyEndpointWeatherBadge(
-        content,
-        combineRoundTripWeatherBadge(
-          routeEndpointWeatherState.startBadge,
-          routeEndpointWeatherState.endBadge,
-        ),
-      );
-    }
-  }
-}
-
 export function setRouteEndpointWeather(startBadge, endBadge) {
-  routeEndpointWeatherState = {
-    startBadge: startBadge || null,
-    endBadge: endBadge || null,
-  };
-  syncRouteEndpointWeatherBadges();
+  mapWeather.setRouteEndpointWeather(startBadge, endBadge);
 }
 
 async function createRouteEndpointMarkers(startPos, endPos) {
@@ -1847,7 +1906,8 @@ async function createRouteEndpointMarkers(startPos, endPos) {
       routeMarkers.push(marker);
       routeEndpointMarkerEntries.push({ kind: "both", marker });
     }
-    syncRouteEndpointWeatherBadges();
+    mapWeather.syncRouteEndpointWeatherBadges();
+    syncRouteEndpointUserOverlap();
     return;
   }
 
@@ -1867,7 +1927,8 @@ async function createRouteEndpointMarkers(startPos, endPos) {
     routeMarkers.push(endMarker);
     routeEndpointMarkerEntries.push({ kind: "end", marker: endMarker });
   }
-  syncRouteEndpointWeatherBadges();
+  mapWeather.syncRouteEndpointWeatherBadges();
+  syncRouteEndpointUserOverlap();
 }
 
 async function addRouteCalloutMarker(
@@ -2721,6 +2782,23 @@ export async function drawMultipleRoutes(routesData, activeRouteId, dotNetRef) {
   await renderMultipleRoutes(routesData, activeRouteId, dotNetRef, true, false);
 }
 
+function updateRouteEndpointPositions(startPos, endPos) {
+  const start = toLatLngLiteral(startPos);
+  const end = toLatLngLiteral(endPos);
+  if (!start || !end) return;
+  for (const entry of routeEndpointMarkerEntries) {
+    const targetPos = entry.kind === "end" ? end : start;
+    try {
+      if (typeof entry.marker?.setPosition === "function") {
+        entry.marker.setPosition(targetPos);
+      } else if (entry.marker) {
+        entry.marker.position = targetPos;
+      }
+    } catch (_) {}
+  }
+  syncRouteEndpointUserOverlap();
+}
+
 export function setActiveRoute(routeId) {
   currentActiveRouteId = routeId;
   isRouteSelectionAnimated = true;
@@ -2768,6 +2846,12 @@ export function setActiveRoute(routeId) {
     if (entry.marker) {
       entry.marker.zIndex = isActive ? 200 : 50;
     }
+  }
+
+  const activeCached = cachedTransitRoutes.get(routeId)?.route;
+  if (activeCached) {
+    const { startPos, endPos } = getRouteEndpoints(activeCached, null, null);
+    updateRouteEndpointPositions(startPos, endPos);
   }
 
   const activeRoute = routeOptionsMap.get(routeId);
@@ -3680,8 +3764,7 @@ export function cleanupMap() {
   mapThemeSeq++;
   mapElementId = null;
   lastMapCenter = null;
-  viewportWeatherReportingEnabled = false;
-  detachViewportIdleListener();
+  mapWeather.cleanup(map);
   clearStaticRoute();
   clearRoute();
   activeDotNetHelper = null;
@@ -3713,6 +3796,11 @@ export function cleanupMap() {
     removeAdvancedMarker(userMarker);
     userMarker = null;
   }
+  userMarkerContent = null;
+  userMarkerState = {
+    pinned: false,
+    labels: { ...DEFAULT_USER_MARKER_LABELS },
+  };
   pendingUserPosition = null;
   if (map) {
     try {

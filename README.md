@@ -51,6 +51,10 @@ The application requires several API keys and configurations in `wwwroot/appsett
   "GoogleMaps": {
     "ApiKey": "YOUR_GOOGLE_MAPS_API_KEY"
   },
+  "OpenWeatherMap": {
+    "ApiKey": "YOUR_OPENWEATHERMAP_API_KEY",
+    "Layer": "precipitation_new"
+  },
   "Firebase": {
     "apiKey": "YOUR_FIREBASE_API_KEY",
     "authDomain": "YOUR_PROJECT_ID.firebaseapp.com",

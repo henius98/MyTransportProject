@@ -1018,6 +1018,22 @@ public class MapComponentRenderingTests
     Assert.Same(optionB, fallbackMatched);
   }
 
+  [Theory]
+  [InlineData(null, "")]
+  [InlineData("   ", "")]
+  [InlineData("KL Sentral", "KL Sentral")]
+  [InlineData("Suria KLCC, 241, Petronas Twin Tower, Kuala Lumpur City Centre, 50088 Kuala Lumpur, Malaysia", "Suria KLCC")]
+  [InlineData("200, Jalan Ampang, Kampung Datuk Keramat, 50450 Kuala Lumpur, Malaysia", "200, Jalan Ampang")]
+  [InlineData("No. 15, Jalan Tun Razak, 50400 Kuala Lumpur", "No. 15, Jalan Tun Razak")]
+  [InlineData("Lot 123, Jalan Ampang, 50450 Kuala Lumpur", "Lot 123, Jalan Ampang")]
+  [InlineData("Unit 8, Jalan Sultan Ismail, Kuala Lumpur", "Unit 8, Jalan Sultan Ismail")]
+  [InlineData("12A, Jalan Bukit Bintang, 55100 Kuala Lumpur", "12A, Jalan Bukit Bintang")]
+  [InlineData("3.1390, 101.6869", "3.1390, 101.6869")]
+  public void FavoriteRouteHelper_FormatPlaceLabel_SimplifiesLongAddresses(string? input, string expected)
+  {
+    Assert.Equal(expected, FavoriteRouteHelper.FormatPlaceLabel(input));
+  }
+
   [Fact]
   public async Task Map_SaveSelectAndRemoveFavoriteRoute_PersistsAndAutoSelectsMatchingOption()
   {

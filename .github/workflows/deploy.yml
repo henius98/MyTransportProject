@@ -27,12 +27,16 @@ jobs:
       - name: Inject Secrets into appsettings.json
         env:
           GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          OPENWEATHERMAP_API_KEY: ${{ secrets.OPENWEATHERMAP_API_KEY }}
         run: |
           node -e '
             const fs = require("node:fs");
             const path = "MyTransportAppWASM/wwwroot/appsettings.json";
             const apiKey = process.env.GOOGLE_MAPS_API_KEY || "dummy_key";
-            const text = fs.readFileSync(path, "utf8").replaceAll("__GOOGLE_MAPS_API_KEY__", apiKey);
+            const openWeatherApiKey = process.env.OPENWEATHERMAP_API_KEY || "";
+            const text = fs.readFileSync(path, "utf8")
+              .replaceAll("__GOOGLE_MAPS_API_KEY__", apiKey)
+              .replaceAll("__OPENWEATHERMAP_API_KEY__", openWeatherApiKey);
             fs.writeFileSync(path, text);
           '
 

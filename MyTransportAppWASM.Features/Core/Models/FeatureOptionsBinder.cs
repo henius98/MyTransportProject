@@ -80,5 +80,17 @@ namespace MyTransportAppWASM.Core.Models
       options.Enabled = AppOptionsBinder.ParseBool(section["Enabled"]);
       return options;
     }
+
+    public static string NormalizeConfiguredApiKey(string? raw)
+    {
+      var trimmed = raw?.Trim() ?? string.Empty;
+      return IsPlaceholderApiKey(trimmed) ? string.Empty : trimmed;
+    }
+
+    public static bool IsPlaceholderApiKey(string? value) =>
+      string.IsNullOrWhiteSpace(value)
+      || string.Equals(value, "dummy_key", StringComparison.OrdinalIgnoreCase)
+      || (value.StartsWith("__", StringComparison.Ordinal) && value.EndsWith("__", StringComparison.Ordinal))
+      || value.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase);
   }
 }

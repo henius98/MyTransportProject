@@ -35,7 +35,15 @@ namespace MyTransportAppWASM.Core.Auth
       ["favoriteRoutes"] = new(
           s => s.FavoriteRoutes is not null,
           (target, source) => target with { FavoriteRoutes = CloneFavoriteRoutes(source.FavoriteRoutes) },
-          s => CloneFavoriteRoutes(s.FavoriteRoutes))
+          s => CloneFavoriteRoutes(s.FavoriteRoutes)),
+      ["favoritePlaces"] = new(
+          s => s.FavoritePlaces is not null,
+          (target, source) => target with { FavoritePlaces = CloneFavoritePlaces(source.FavoritePlaces) },
+          s => CloneFavoritePlaces(s.FavoritePlaces)),
+      ["weatherComfort"] = new(
+          s => s.WeatherComfort is not null,
+          (target, source) => target with { WeatherComfort = CloneWeatherComfort(source.WeatherComfort) },
+          s => CloneWeatherComfort(s.WeatherComfort))
     };
 
     private readonly IBrowserStorageService _localStorage;
@@ -289,6 +297,24 @@ namespace MyTransportAppWASM.Core.Auth
           "favoriteRoutes");
     }
 
+    public async Task UpdateFavoritePlacesAsync(IReadOnlyList<FavoritePlace> favoritePlaces)
+    {
+      ArgumentNullException.ThrowIfNull(favoritePlaces);
+      var normalized = FavoritePlaceHelper.NormalizeList(favoritePlaces);
+      await UpdateSettingsAsync(
+          settings => settings with { FavoritePlaces = normalized },
+          "favoritePlaces");
+    }
+
+    public async Task UpdateWeatherComfortAsync(WeatherComfortSettings weatherComfort)
+    {
+      ArgumentNullException.ThrowIfNull(weatherComfort);
+      var normalized = WeatherComfortSettings.Normalize(weatherComfort);
+      await UpdateSettingsAsync(
+          settings => settings with { WeatherComfort = normalized },
+          "weatherComfort");
+    }
+
     private static List<FavoriteRoute> NormalizeFavoriteRoutes(IReadOnlyList<FavoriteRoute> favoriteRoutes)
     {
       var result = new List<FavoriteRoute>(Math.Min(favoriteRoutes.Count, UserSettings.MaxFavoriteRoutes));
@@ -299,9 +325,9 @@ namespace MyTransportAppWASM.Core.Auth
         if (result.Count >= UserSettings.MaxFavoriteRoutes) break;
         if (route is null) continue;
 
-        var id = NormalizeText(route.Id, FavoriteRoute.MaxIdLength);
-        var origin = NormalizeText(route.Origin, FavoriteRoute.MaxPlaceLength);
-        var destination = NormalizeText(route.Destination, FavoriteRoute.MaxPlaceLength);
+        var id = UserSettings.NormalizeText(route.Id, FavoriteRoute.MaxIdLength);
+        var origin = UserSettings.NormalizeText(route.Origin, FavoriteRoute.MaxPlaceLength);
+        var destination = UserSettings.NormalizeText(route.Destination, FavoriteRoute.MaxPlaceLength);
         if (id is null || origin is null || destination is null || !seenIds.Add(id)) continue;
 
         result.Add(new FavoriteRoute
@@ -310,19 +336,12 @@ namespace MyTransportAppWASM.Core.Auth
           Origin = origin,
           Destination = destination,
           TravelMode = NormalizeTravelMode(route.TravelMode),
-          LineSummary = NormalizeText(route.LineSummary, FavoriteRoute.MaxDetailLength),
-          BoardingStop = NormalizeText(route.BoardingStop, FavoriteRoute.MaxDetailLength)
+          LineSummary = UserSettings.NormalizeText(route.LineSummary, FavoriteRoute.MaxDetailLength),
+          BoardingStop = UserSettings.NormalizeText(route.BoardingStop, FavoriteRoute.MaxDetailLength)
         });
       }
 
       return result;
-    }
-
-    private static string? NormalizeText(string? value, int maxLength)
-    {
-      if (string.IsNullOrWhiteSpace(value)) return null;
-      var trimmed = value.Trim();
-      return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 
     private static string NormalizeTravelMode(string? travelMode) =>
@@ -337,11 +356,19 @@ namespace MyTransportAppWASM.Core.Auth
     private static List<FavoriteRoute>? CloneFavoriteRoutes(List<FavoriteRoute>? routes) =>
         routes?.Select(route => route with { }).ToList();
 
+    private static List<FavoritePlace>? CloneFavoritePlaces(List<FavoritePlace>? places) =>
+        places?.Select(place => place with { }).ToList();
+
+    private static WeatherComfortSettings? CloneWeatherComfort(WeatherComfortSettings? comfort) =>
+        comfort is null ? null : WeatherComfortSettings.Normalize(comfort);
+
     private static UserSettings CloneSettings(UserSettings settings) =>
         settings with
         {
           DefaultLocation = settings.DefaultLocation is { } location ? location with { } : null,
-          FavoriteRoutes = CloneFavoriteRoutes(settings.FavoriteRoutes)
+          FavoriteRoutes = CloneFavoriteRoutes(settings.FavoriteRoutes),
+          FavoritePlaces = CloneFavoritePlaces(settings.FavoritePlaces),
+          WeatherComfort = CloneWeatherComfort(settings.WeatherComfort)
         };
 
     private async Task<UserSettings?> ResolvePendingLocalSettingsAsync(string uid, HashSet<string> pendingFields)

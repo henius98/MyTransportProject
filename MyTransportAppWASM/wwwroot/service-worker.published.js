@@ -5,7 +5,18 @@ self.importScripts('./service-worker-assets.js', './js/wasm-gzip.js', './js/stat
 self.addEventListener('install', event => event.waitUntil(onInstall(event)));
 self.addEventListener('activate', event => event.waitUntil(onActivate(event)));
 self.addEventListener('message', event => self.staticDataCache.handleMessage(event));
-self.addEventListener('fetch', event => event.respondWith(onFetch(event)));
+self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
+
+  const url = new URL(event.request.url);
+  // Let browser handle cross-origin non-GTFS requests (e.g. map & radar tiles) natively
+  // so they skip offline cache lookups and follow their native CSP directives.
+  if (url.origin !== self.origin && !self.staticDataCache.isGtfsStaticRequest(url)) {
+    return;
+  }
+
+  event.respondWith(onFetch(event));
+});
 if (self.pushWorkerHandler) {
   self.pushWorkerHandler.registerListeners();
 }
