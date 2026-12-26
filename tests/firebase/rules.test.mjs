@@ -226,7 +226,7 @@ test("weatherComfort enforces schema and bounds", async () => {
     { weatherComfort: { rainChancePercent: 30 } },
     { weatherComfort: { temperatureC: 30, rainChancePercent: 30, extra: true } },
   ]) {
-    await assertFails(setDoc(ref, invalid, { merge: true }));
+    await assertFails(setDoc(ref, invalid));
   }
 });
 
