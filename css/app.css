@@ -182,6 +182,7 @@ body {
   background-color: var(--bg-color);
   background-image: none;
   color: var(--text-color);
+  overscroll-behavior-y: contain;
   transition:
     background-color 0.15s ease,
     color 0.15s ease;
@@ -225,16 +226,7 @@ h6,
   line-height: 1.08;
 }
 
-/*
-  Remove focus outline from the h1. FocusOnNavigate component programmatically
-  focuses the h1 element on page change for screen readers. The outline is unnecessary
-  visually.
-*/
-h1:focus,
-h1:focus-visible,
-.section-title:focus {
-  outline: none !important;
-}
+/* Focus ring for h1 / .section-title is controlled below via :focus:not(:focus-visible) */
 
 .text-dim {
   color: var(--text-dim);
@@ -276,7 +268,7 @@ time {
 /* Code styling */
 code {
   font-family: var(--font-mono);
-  color: var(--text-color);
+  color: #1E1E1C;
   background: var(--accent-lavender);
   padding: 0.1rem 0.35rem;
   border-radius: 4px;
@@ -421,7 +413,8 @@ a {
 }
 
 /* Hide focus ring only for mouse/pointer users — keyboard users still get :focus-visible */
-h1:focus:not(:focus-visible) {
+h1:focus:not(:focus-visible),
+.section-title:focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -553,15 +546,6 @@ body .form-select:focus {
   letter-spacing: 0.08em;
   margin-bottom: 6px;
   color: var(--text-color);
-}
-
-/* Form validation states */
-.valid.modified:not([type="checkbox"]) {
-  outline: 2px solid var(--accent-sage);
-}
-
-.invalid {
-  outline: 2px solid var(--accent-coral);
 }
 
 .validation-message {
@@ -707,13 +691,14 @@ body .badge.bg-secondary {
 }
 
 div.modal,
-form.modal {
+form.modal,
+dialog.modal[open] {
   background: var(--card-bg);
   color: var(--text-color);
   border: var(--border-crisp);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-container);
-  width: 100%;
+  width: min(calc(100% - 2rem), 480px);
   max-width: 480px;
   height: auto; /* Override Bootstrap's height: 100% */
   max-height: 90vh;
@@ -722,6 +707,18 @@ form.modal {
   position: relative;
   text-align: center;
   display: block;
+}
+
+dialog.modal[open] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+}
+
+dialog.modal[open] > div {
+  padding: 1.5rem;
+  position: relative;
 }
 
 .modal__close {
@@ -958,11 +955,17 @@ body .menu-action-btn {
 .switch {
   cursor: pointer;
   border: var(--border-crisp) !important;
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%231E1E1C'/%3e%3c/svg%3e");
+}
+
+.theme-dark .switch {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23FAF7F2'/%3e%3c/svg%3e");
 }
 
 .switch:checked {
   background-color: var(--accent-sage) !important;
   border-color: var(--border-color) !important;
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%231E1E1C'/%3e%3c/svg%3e");
 }
 
 .switch-group {
@@ -1053,6 +1056,10 @@ body .profile .bi {
   text-align: center;
 }
 
+#blazor-error-ui a {
+  color: #1E1E1C;
+}
+
 #blazor-error-ui .dismiss {
   cursor: pointer;
   margin-left: 1rem;
@@ -1060,8 +1067,12 @@ body .profile .bi {
   border: var(--border-crisp);
   border-radius: var(--radius-pill);
   font-size: inherit;
-  color: #1E1E1C;
+  color: var(--text-color);
   padding: 0.15rem 0.5rem;
+}
+
+dialog.modal::backdrop {
+  background: var(--backdrop-overlay);
 }
 
 /* Blazor error boundary */
@@ -1084,6 +1095,11 @@ body .profile .bi {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html,
+  body,
+  .form-input,
+  body .form-control,
+  body .form-select,
   .card-animated,
   body .btn,
   .badge--action,

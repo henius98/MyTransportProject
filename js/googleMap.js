@@ -1,6 +1,50 @@
-let mapsApiPromise = null;
-let storedApiKey = null;
-let cachedGeocoder = null;
+import {
+  loadGoogleMaps,
+  formatDisplayName,
+  geocodePlaceName,
+  reverseGeocode,
+  getStoredApiKey,
+} from "./google-maps-core.js";
+import {
+  toLatLngLiteral,
+  normalizeRoutesTravelMode,
+  normalizeHexColor,
+  toValidDate,
+  formatDurationLabel,
+  distanceMeters,
+  headingDegrees,
+  resolveVehicleHeading,
+  getIconHeadingTransform,
+  isPageHidden,
+  isSameVehicleSnapshot,
+} from "./google-maps-geo.js";
+import {
+  getEndpointFlagConfig,
+  createEndpointFlagElement,
+  createCalloutPillElement,
+  createUserMarkerElement,
+  updateUserMarkerElement,
+} from "./google-maps-dom.js";
+import { createMapWeatherController } from "./google-maps-weather.js";
+import {
+  getBusynessTier,
+  indexBusynessPayload,
+  normalizeBusynessLabels,
+  buildBusynessSegmentRenderables,
+  appendStopBusynessBlock,
+  buildSegmentInfoContent,
+} from "./google-maps-busyness.js";
+
+export {
+  loadGoogleMaps,
+  formatDisplayName,
+  geocodePlaceName,
+  reverseGeocode,
+  resolveVehicleHeading,
+  getIconHeadingTransform,
+  isPageHidden,
+};
+
 let map, userMarker, infoWindow;
 let mapElementId = null;
 let lastMapCenter = null;
@@ -21,166 +65,20 @@ const selectedPlaceLocations = Object.create(null);
 const advancedMarkerEventHandlers = new WeakMap();
 let displayTimeZone = null;
 let pendingUserPosition = null;
-
-function ensureGoogleMapsBootstrap(key) {
-  if (window.google?.maps?.importLibrary) return;
-  ((g) => {
-    var h,
-      a,
-      k,
-      p = "The Google Maps JavaScript API",
-      c = "google",
-      l = "importLibrary",
-      q = "__ib__",
-      m = document,
-      b = window;
-    b = b[c] || (b[c] = {});
-    var d = b.maps || (b.maps = {}),
-      r = new Set(),
-      e = new URLSearchParams(),
-      u = () =>
-        h ||
-        (h = new Promise(async (f, n) => {
-          await (a = m.createElement("script"));
-          e.set("libraries", [...r] + "");
-          for (k in g)
-            e.set(
-              k.replace(/[A-Z]/g, (t) => "_" + t[0].toLowerCase()),
-              g[k],
-            );
-          e.set("callback", c + ".maps." + q);
-          a.src = `https://maps.${c}apis.com/maps/api/js?` + e;
-          d[q] = f;
-          a.onerror = () => (h = n(Error(p + " could not load.")));
-          a.nonce = m.querySelector("script[nonce]")?.nonce || "";
-          (m.head || m.body || m.documentElement).append(a);
-        }));
-    d[l]
-      ? console.warn(p + " only loads once. Ignoring:", g)
-      : (d[l] = (f, ...n) => r.add(f) && u().then(() => d[l](f, ...n)));
-  })({
-    key,
-    v: "weekly",
-    loading: "async",
-  });
-}
-
-export async function loadGoogleMaps(apiKey) {
-  if (apiKey) storedApiKey = apiKey;
-  if (mapsApiPromise) return mapsApiPromise;
-  if (window.google?.maps?.Map) return Promise.resolve();
-
-  const key = storedApiKey || apiKey;
-  if (!key) throw new Error("Google Maps API key not provided.");
-
-  ensureGoogleMapsBootstrap(key);
-  mapsApiPromise = google.maps.importLibrary("maps").catch((err) => {
-    mapsApiPromise = null;
-    if (!window.google?.maps?.Map) {
-      try {
-        delete window.google?.maps?.importLibrary;
-        delete window.google?.maps?.__ib__;
-      } catch (_) {}
-    }
-    throw err;
-  });
-
-  return mapsApiPromise;
-}
-
-export function formatDisplayName(displayName) {
-  if (!displayName) return "";
-  if (typeof displayName === "string") return displayName;
-  if (typeof displayName.text === "string") return displayName.text;
-  return String(displayName);
-}
-
-async function getGeocoder(apiKey) {
-  if (cachedGeocoder) return cachedGeocoder;
-  await loadGoogleMaps(apiKey);
-  const { Geocoder } = await google.maps.importLibrary("geocoding");
-  cachedGeocoder = new Geocoder();
-  return cachedGeocoder;
-}
-
-async function callGeocoder(geocoder, request) {
-  return new Promise((resolve, reject) => {
-    try {
-      const ret = geocoder.geocode(request, (results, status) => {
-        if (status === "OK" && results && results.length > 0) {
-          resolve(results);
-        } else if (
-          status === "ZERO_RESULTS" ||
-          (status === "OK" && (!results || results.length === 0))
-        ) {
-          resolve([]);
-        } else {
-          reject(new Error("Geocode failed: " + status));
-        }
-      });
-      if (ret && typeof ret.then === "function") {
-        ret.then(
-          (response) => resolve(response?.results ?? []),
-          (err) => {
-            const msg = String(err?.message || err);
-            if (msg.includes("ZERO_RESULTS")) resolve([]);
-            else reject(err);
-          },
-        );
-      }
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
-
-async function geocodeFirst(apiKey, request) {
-  try {
-    const geocoder = await getGeocoder(apiKey);
-    const results = await callGeocoder(geocoder, request);
-    return results && results.length > 0 ? results[0] : null;
-  } catch (err) {
-    const msg = String(err?.message || err);
-    if (msg.includes("ZERO_RESULTS")) return null;
-    throw err;
-  }
-}
-
-export async function geocodePlaceName(name, apiKey) {
-  if (!name || typeof name !== "string" || !name.trim()) return null;
-  const match = await geocodeFirst(apiKey, {
-    address: name.trim(),
-    region: "my",
-  });
-  if (!match) return null;
-  const loc = match.geometry?.location;
-  const lat = typeof loc?.lat === "function" ? loc.lat() : loc?.lat;
-  const lng = typeof loc?.lng === "function" ? loc.lng() : loc?.lng;
-  return {
-    lat,
-    lng,
-    formattedAddress: match.formatted_address || "",
-  };
-}
-
-export async function reverseGeocode(lat, lng, apiKey) {
-  const numLat = Number(lat);
-  const numLng = Number(lng);
-  if (
-    !Number.isFinite(numLat) ||
-    !Number.isFinite(numLng) ||
-    numLat < -90 ||
-    numLat > 90 ||
-    numLng < -180 ||
-    numLng > 180
-  ) {
-    return null;
-  }
-  const match = await geocodeFirst(apiKey, {
-    location: { lat: numLat, lng: numLng },
-  });
-  return match?.formatted_address || null;
-}
+const USER_MARKER_Z_INDEX = 1100;
+const USER_START_COINCIDENT_METERS = 35;
+const DEFAULT_USER_MARKER_LABELS = {
+  gps: "YOU",
+  pinned: "PINNED",
+  title: "My Location",
+  pinnedTitle: "Pinned location",
+};
+let userMarkerContent = null;
+let userMarkerState = {
+  pinned: false,
+  labels: { ...DEFAULT_USER_MARKER_LABELS },
+};
+let routeEndpointMarkerEntries = [];
 
 function notifyMapAuthError() {
   if (!activeDotNetHelper) return;
@@ -194,13 +92,13 @@ function notifyMapAuthError() {
 
 function hasAuthFailureForKey(apiKey) {
   if (!gmAuthFailure) return false;
-  const effectiveKey = apiKey || storedApiKey || null;
+  const effectiveKey = apiKey || getStoredApiKey() || null;
   return gmAuthFailure.key === effectiveKey;
 }
 
 // Global auth failure handler for Google Maps JS API
 window.gm_authFailure = function () {
-  gmAuthFailure = { key: storedApiKey || null };
+  gmAuthFailure = { key: getStoredApiKey() || null };
   console.warn("Google Maps authentication failed (gm_authFailure triggered).");
   for (const [elementId, config] of Object.entries(autocompleteConfigs)) {
     if (config) {
@@ -255,7 +153,17 @@ let staticRouteEndpointMarkers = [];
 let staticRouteSeq = 0;
 let hasStaticRouteOverlay = false;
 let activeStaticStopFeature = null;
+let activeStaticSegmentGroup = null;
+let activeStaticSegmentPosition = null;
+let activeStaticRouteState = null;
 let transitLayer = null;
+let cachedImageMapTypeCtor = null;
+const mapWeather = createMapWeatherController({
+  getMap: () => map,
+  getDotNetHelper: () => activeDotNetHelper,
+  getImageMapTypeCtor: () => cachedImageMapTypeCtor,
+  getEndpointEntries: () => routeEndpointMarkerEntries,
+});
 let routeArrowAnimationTimer = null;
 let routeArrowAnimationFrameId = null;
 let routeArrowLastFrameAt = 0;
@@ -618,9 +526,31 @@ function extractGeoJsonLinePaths(geometry) {
   return [];
 }
 
+function clearStaticRoutePolylinesAndSegmentPopup() {
+  if (activeStaticSegmentGroup) {
+    if (currentInfoWindowAnchor === activeStaticSegmentGroup) {
+      try {
+        infoWindow?.close();
+      } catch (_) {}
+      currentInfoWindowAnchor = null;
+    }
+    activeStaticSegmentGroup = null;
+    activeStaticSegmentPosition = null;
+  }
+  staticRoutePolylines.forEach((p) => {
+    animatedDirectionPolylines.delete(p);
+    try {
+      window.google?.maps?.event?.clearInstanceListeners?.(p);
+    } catch (_) {}
+    p.setMap(null);
+  });
+  staticRoutePolylines = [];
+}
+
 export function clearStaticRoute(preserveVehicleSelection = false) {
   staticRouteSeq++;
   hasStaticRouteOverlay = false;
+  activeStaticRouteState = null;
   if (activeStaticStopFeature) {
     if (currentInfoWindowAnchor === activeStaticStopFeature) {
       try {
@@ -630,11 +560,7 @@ export function clearStaticRoute(preserveVehicleSelection = false) {
     }
     activeStaticStopFeature = null;
   }
-  staticRoutePolylines.forEach((p) => {
-    animatedDirectionPolylines.delete(p);
-    p.setMap(null);
-  });
-  staticRoutePolylines = [];
+  clearStaticRoutePolylinesAndSegmentPopup();
   staticRouteEndpointMarkers.forEach(removeAdvancedMarker);
   staticRouteEndpointMarkers = [];
   syncRouteArrowAnimationTimer();
@@ -677,11 +603,48 @@ function toggleStaticStopInfoWindow(feature, fallbackLatLng) {
     ) {
       infoWindow.close();
     }
+    activeStaticSegmentGroup = null;
+    activeStaticSegmentPosition = null;
     infoWindow.setContent(buildStopInfoContent(feature));
     infoWindow.setPosition?.(position);
     infoWindow.open({ map });
     currentInfoWindowAnchor = feature;
     activeStaticStopFeature = feature;
+  }
+}
+
+function toggleStaticSegmentInfoWindow(segmentGroup, clickLatLng) {
+  if (!segmentGroup) return;
+  if (currentInfoWindowAnchor === segmentGroup) {
+    infoWindow?.close();
+    currentInfoWindowAnchor = null;
+    activeStaticSegmentGroup = null;
+    activeStaticSegmentPosition = null;
+    return;
+  }
+
+  const fallbackPos =
+    Array.isArray(segmentGroup.path) && segmentGroup.path.length > 0
+      ? segmentGroup.path[Math.floor(segmentGroup.path.length / 2)]
+      : null;
+  const position = toLatLngLiteral(clickLatLng) || fallbackPos;
+  if (infoWindow && position) {
+    if (
+      currentInfoWindowAnchor &&
+      currentInfoWindowAnchor !== activeStaticSegmentGroup
+    ) {
+      infoWindow.close();
+    }
+    activeStaticStopFeature = null;
+    const busynessIndex = activeStaticRouteState?.busynessIndex;
+    infoWindow.setContent(
+      buildSegmentInfoContent(segmentGroup, busynessIndex, busynessIndex?.labels),
+    );
+    infoWindow.setPosition?.(position);
+    infoWindow.open({ map });
+    currentInfoWindowAnchor = segmentGroup;
+    activeStaticSegmentGroup = segmentGroup;
+    activeStaticSegmentPosition = position;
   }
 }
 
@@ -874,7 +837,159 @@ function resolveStaticRouteEndpoints(
   }));
 }
 
-export async function showStaticRoute(geoJson) {
+function buildStaticLayerStyle(feature) {
+  if (feature.getProperty("kind") === "stop") {
+    const busynessIndex = activeStaticRouteState?.busynessIndex;
+    const stopId = formatStopPropertyValue(feature.getProperty("stop_id"));
+    const station =
+      busynessIndex?.enabled && stopId
+        ? busynessIndex.stationsByStopId.get(stopId.toUpperCase())
+        : null;
+    const tier = station ? getBusynessTier(station.busy_level) : null;
+    return {
+      clickable: true,
+      cursor: "pointer",
+      title:
+        feature.getProperty("stop_name") ||
+        feature.getProperty("stop_id") ||
+        "",
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: tier ? tier.radius : 6,
+        fillColor: tier ? tier.color : "#ffffff",
+        fillOpacity: 1,
+        strokeColor: tier ? tier.strokeColor : "#1769aa",
+        strokeWeight: 2,
+      },
+      zIndex: tier ? 12 : 10,
+    };
+  }
+  const color = feature.getProperty("route_color");
+  return {
+    strokeColor: normalizeHexColor(color, "#1769aa"),
+    strokeWeight: 4,
+    zIndex: 1,
+  };
+}
+
+function renderStaticRoutePolylines(Polyline, routeFeatureInfos, busynessIndex, bounds = null) {
+  clearStaticRoutePolylinesAndSegmentPopup();
+
+  const useBusynessSegments = Boolean(
+    busynessIndex?.enabled &&
+      Array.isArray(busynessIndex.segments) &&
+      busynessIndex.segments.length > 0,
+  );
+
+  const coveredRouteIds = new Set();
+  if (useBusynessSegments) {
+    const renderables = buildBusynessSegmentRenderables(
+      routeFeatureInfos,
+      busynessIndex.segments,
+      busynessIndex.directionId,
+    );
+    for (const renderable of renderables) {
+      const normalizedRouteId = String(renderable.routeId || "").trim().toUpperCase();
+      if (normalizedRouteId) {
+        coveredRouteIds.add(normalizedRouteId);
+      }
+      const tier = getBusynessTier(renderable.busyLevel);
+      if (bounds) {
+        renderable.path.forEach((latLng) => bounds.extend(latLng));
+      }
+      const polyline = new Polyline({
+        path: renderable.path,
+        map,
+        strokeColor: tier.color,
+        strokeWeight: 7,
+        strokeOpacity: 0.95,
+        clickable: true,
+        zIndex: 2,
+      });
+      if (typeof polyline.addListener === "function") {
+        polyline.addListener("click", (event) => {
+          toggleStaticSegmentInfoWindow(renderable, event?.latLng);
+        });
+      }
+      staticRoutePolylines.push(polyline);
+
+      if (renderable.isDirectional) {
+        const arrowPolyline = createDirectionArrowPolyline(
+          Polyline,
+          renderable.path,
+          true,
+          5,
+        );
+        staticRoutePolylines.push(arrowPolyline);
+      }
+    }
+  }
+
+  for (const info of routeFeatureInfos) {
+    const normalizedRouteId = String(info?.routeId || "").trim().toUpperCase();
+    if (normalizedRouteId && coveredRouteIds.has(normalizedRouteId)) {
+      continue;
+    }
+    for (const path of info.paths) {
+      if (bounds) {
+        path.forEach((latLng) => bounds.extend(latLng));
+      }
+      if (path.length >= 2) {
+        const polyline = new Polyline({
+          path,
+          map,
+          strokeColor: info.strokeColor,
+          strokeWeight: 6,
+          strokeOpacity: 1,
+          zIndex: 1,
+        });
+        const arrowPolyline = createDirectionArrowPolyline(
+          Polyline,
+          path,
+          true,
+          5,
+        );
+        staticRoutePolylines.push(polyline, arrowPolyline);
+      }
+    }
+  }
+
+  syncRouteArrowAnimationTimer();
+}
+
+export function setStaticBusynessView(viewOptions) {
+  if (!map || !activeStaticRouteState?.busynessIndex || !activeStaticRouteState?.Polyline) {
+    return;
+  }
+
+  const index = activeStaticRouteState.busynessIndex;
+  if (typeof viewOptions?.enabled === "boolean") {
+    index.enabled = viewOptions.enabled;
+  }
+  if (viewOptions && Object.hasOwn(viewOptions, "directionId")) {
+    index.directionId =
+      viewOptions.directionId === 0 || viewOptions.directionId === 1
+        ? viewOptions.directionId
+        : null;
+  }
+  if (viewOptions?.labels) {
+    index.labels = normalizeBusynessLabels(viewOptions.labels);
+  }
+
+  renderStaticRoutePolylines(
+    activeStaticRouteState.Polyline,
+    activeStaticRouteState.routeFeatureInfos,
+    index,
+    null,
+  );
+  staticRouteLayer?.setStyle?.(buildStaticLayerStyle);
+
+  if (infoWindow && activeStaticStopFeature && currentInfoWindowAnchor === activeStaticStopFeature) {
+    infoWindow.setContent(buildStopInfoContent(activeStaticStopFeature));
+  }
+}
+
+export async function showStaticRoute(geoJson, busynessOverlay = null) {
   if (!map) return;
   const seq = ++staticRouteSeq;
   const collection = JSON.parse(geoJson);
@@ -888,33 +1003,7 @@ export async function showStaticRoute(geoJson) {
 
   if (!staticRouteLayer && google.maps?.Data) {
     staticRouteLayer = new google.maps.Data({ map });
-    staticRouteLayer.setStyle((feature) => {
-      if (feature.getProperty("kind") === "stop") {
-        return {
-          clickable: true,
-          cursor: "pointer",
-          title:
-            feature.getProperty("stop_name") ||
-            feature.getProperty("stop_id") ||
-            "",
-          icon: {
-            path: google.maps.SymbolPath.CIRCLE,
-            scale: 6,
-            fillColor: "#ffffff",
-            fillOpacity: 1,
-            strokeColor: "#1769aa",
-            strokeWeight: 2,
-          },
-          zIndex: 10,
-        };
-      }
-      const color = feature.getProperty("route_color");
-      return {
-        strokeColor: normalizeHexColor(color, "#1769aa"),
-        strokeWeight: 4,
-        zIndex: 1,
-      };
-    });
+    staticRouteLayer.setStyle(buildStaticLayerStyle);
     staticRouteLayer.addListener("click", (event) => {
       const feature = event?.feature;
       if (feature?.getProperty("kind") !== "stop") return;
@@ -924,6 +1013,7 @@ export async function showStaticRoute(geoJson) {
 
   clearStaticRoute(true);
 
+  const busynessIndex = indexBusynessPayload(busynessOverlay);
   const rawFeatures = Array.isArray(collection?.features)
     ? collection.features
     : collection?.type === "Feature"
@@ -936,49 +1026,49 @@ export async function showStaticRoute(geoJson) {
 
   for (const feature of rawFeatures) {
     const rawRouteId = feature?.properties?.route_id;
-    if (typeof rawRouteId === "string" && rawRouteId.trim()) {
-      distinctRouteIds.add(rawRouteId.trim());
-    } else if (typeof rawRouteId === "number") {
-      distinctRouteIds.add(String(rawRouteId));
+    const normalizedRouteId =
+      typeof rawRouteId === "string" && rawRouteId.trim()
+        ? rawRouteId.trim()
+        : typeof rawRouteId === "number"
+          ? String(rawRouteId)
+          : "";
+    if (normalizedRouteId) {
+      distinctRouteIds.add(normalizedRouteId);
     }
 
     const isStop = feature?.properties?.kind === "stop";
     const linePaths = isStop ? [] : extractGeoJsonLinePaths(feature?.geometry);
     if (linePaths.length > 0) {
-      routeFeatureInfos.push({
-        geometryType: feature?.geometry?.type || "LineString",
-        paths: linePaths,
-      });
       const strokeColor = normalizeHexColor(
         feature.properties?.route_color,
         "#1769aa",
       );
+      routeFeatureInfos.push({
+        routeId: normalizedRouteId,
+        shapeId:
+          typeof feature?.properties?.shape_id === "string"
+            ? feature.properties.shape_id.trim()
+            : "",
+        strokeColor,
+        geometryType: feature?.geometry?.type || "LineString",
+        paths: linePaths,
+      });
       for (const path of linePaths) {
         path.forEach((latLng) => bounds.extend(latLng));
-        if (path.length >= 2) {
-          const polyline = new Polyline({
-            path,
-            map,
-            strokeColor,
-            strokeWeight: 6,
-            strokeOpacity: 1,
-            zIndex: 1,
-          });
-          const arrowPolyline = createDirectionArrowPolyline(
-            Polyline,
-            path,
-            true,
-            5,
-          );
-          staticRoutePolylines.push(polyline, arrowPolyline);
-        }
       }
     } else {
       remainingFeatures.push(feature);
     }
   }
 
-  syncRouteArrowAnimationTimer();
+  activeStaticRouteState = {
+    Polyline,
+    routeFeatureInfos,
+    busynessIndex,
+  };
+
+  renderStaticRoutePolylines(Polyline, routeFeatureInfos, busynessIndex, bounds);
+  staticRouteLayer?.setStyle?.(buildStaticLayerStyle);
 
   const stopEntries = [];
   if (remainingFeatures.length > 0 && staticRouteLayer) {
@@ -1091,10 +1181,20 @@ function bindMapClickListener(targetMap) {
     infoWindow?.close();
     currentInfoWindowAnchor = null;
     activeStaticStopFeature = null;
+    activeStaticSegmentGroup = null;
+    activeStaticSegmentPosition = null;
     if (!hasStaticRouteOverlay) {
       clearSelectedVehicle();
     }
   });
+}
+
+export function setViewportWeatherReporting(enabled) {
+  mapWeather.setViewportWeatherReporting(enabled);
+}
+
+export function setWeatherTileOverlay(tileUrlTemplate, opacity) {
+  mapWeather.setWeatherTileOverlay(tileUrlTemplate, opacity);
 }
 
 function setMarkerMap(marker, targetMap) {
@@ -1108,6 +1208,103 @@ function setMarkerMap(marker, targetMap) {
   } catch (_) {}
 }
 
+function normalizeUserMarkerLabels(labels) {
+  if (!labels || typeof labels !== "object") {
+    return { ...DEFAULT_USER_MARKER_LABELS };
+  }
+  const pick = (value, fallback) =>
+    typeof value === "string" && value.trim() ? value.trim() : fallback;
+  return {
+    gps: pick(labels.gps, DEFAULT_USER_MARKER_LABELS.gps),
+    pinned: pick(labels.pinned, DEFAULT_USER_MARKER_LABELS.pinned),
+    title: pick(labels.title, DEFAULT_USER_MARKER_LABELS.title),
+    pinnedTitle: pick(labels.pinnedTitle, DEFAULT_USER_MARKER_LABELS.pinnedTitle),
+  };
+}
+
+function getMarkerPositionLiteral(marker) {
+  if (!marker) return null;
+  const raw =
+    typeof marker.getPosition === "function"
+      ? marker.getPosition()
+      : marker.position;
+  return toLatLngLiteral(raw);
+}
+
+function toggleElementClass(element, className, active) {
+  if (!element || !className) return;
+  if (element.classList && typeof element.classList.toggle === "function") {
+    element.classList.toggle(className, Boolean(active));
+    return;
+  }
+  const tokens = String(element.className || "")
+    .split(/\s+/)
+    .filter(Boolean);
+  const exists = tokens.includes(className);
+  if (active && !exists) {
+    tokens.push(className);
+    element.className = tokens.join(" ");
+  } else if (!active && exists) {
+    element.className = tokens.filter((t) => t !== className).join(" ");
+  }
+}
+
+function applyUserMarkerVisualState({
+  pinned = userMarkerState.pinned,
+  pulse = false,
+} = {}) {
+  userMarkerState.pinned = Boolean(pinned);
+  const label = userMarkerState.pinned
+    ? userMarkerState.labels.pinned
+    : userMarkerState.labels.gps;
+  const title = userMarkerState.pinned
+    ? userMarkerState.labels.pinnedTitle
+    : userMarkerState.labels.title;
+
+  if (userMarkerContent) {
+    updateUserMarkerElement(userMarkerContent, {
+      label,
+      pinned: userMarkerState.pinned,
+      pulse,
+      ariaLabel: title,
+    });
+  }
+
+  if (userMarker) {
+    if (typeof userMarker.setTitle === "function") {
+      userMarker.setTitle(title);
+    } else {
+      userMarker.title = title;
+    }
+    if (typeof userMarker.setLabel === "function") {
+      userMarker.setLabel(label);
+    }
+  }
+}
+
+function syncRouteEndpointUserOverlap() {
+  const userPos = getMarkerPositionLiteral(userMarker);
+  for (const entry of routeEndpointMarkerEntries) {
+    if (entry.kind !== "start" && entry.kind !== "both") continue;
+    const flagPos = getMarkerPositionLiteral(entry.marker);
+    const isCoincident = Boolean(
+      userPos &&
+        flagPos &&
+        distanceMeters(userPos, flagPos) <= USER_START_COINCIDENT_METERS,
+    );
+    toggleElementClass(
+      entry.marker?.content,
+      "route-endpoint-flag--above-user",
+      isCoincident,
+    );
+  }
+}
+
+export function setUserMarkerLabels(labels) {
+  userMarkerState.labels = normalizeUserMarkerLabels(labels);
+  applyUserMarkerVisualState({ pinned: userMarkerState.pinned, pulse: false });
+}
+
 export async function initGoogleMaps(
   elementId,
   lat,
@@ -1117,7 +1314,11 @@ export async function initGoogleMaps(
   dotNetHelper,
   theme = "DARK",
   timeZone,
+  userMarkerLabels = null,
 ) {
+  if (map) {
+    cleanupMap();
+  }
   const currentMapInitSeq = ++mapInitSeq;
   mapThemeSeq++;
   mapElementId = elementId;
@@ -1129,6 +1330,11 @@ export async function initGoogleMaps(
   hasStaticRouteOverlay = false;
   activeStaticStopFeature = null;
   renderedSingleRoute = null;
+  userMarkerContent = null;
+  userMarkerState = {
+    pinned: false,
+    labels: normalizeUserMarkerLabels(userMarkerLabels),
+  };
   currentColorScheme = (theme || "DARK").toUpperCase();
   if (hasAuthFailureForKey(apiKey)) {
     notifyMapAuthError();
@@ -1145,11 +1351,15 @@ export async function initGoogleMaps(
   if (!el) throw new Error(`Element #${elementId} not found.`);
 
   // Using modern importLibrary pattern
-  const [{ Map, InfoWindow, TransitLayer }, { AdvancedMarkerElement }] =
-    await Promise.all([
-      google.maps.importLibrary("maps"),
-      google.maps.importLibrary("marker"),
-    ]);
+  const [
+    { Map, InfoWindow, TransitLayer, ImageMapType },
+    { AdvancedMarkerElement },
+  ] = await Promise.all([
+    google.maps.importLibrary("maps"),
+    google.maps.importLibrary("marker"),
+  ]);
+  cachedImageMapTypeCtor =
+    ImageMapType || globalThis.google?.maps?.ImageMapType || null;
 
   if (
     currentMapInitSeq !== mapInitSeq ||
@@ -1162,6 +1372,12 @@ export async function initGoogleMaps(
   if (pendingUserPosition) {
     lat = pendingUserPosition.lat;
     lng = pendingUserPosition.lng;
+    if (
+      Number.isFinite(pendingUserPosition.options?.minZoom) &&
+      zoom < pendingUserPosition.options.minZoom
+    ) {
+      zoom = pendingUserPosition.options.minZoom;
+    }
     pendingUserPosition = null;
   }
   lastMapCenter = { lat, lng };
@@ -1177,14 +1393,17 @@ export async function initGoogleMaps(
     transitLayer = new TransitLayer();
     transitLayer.setMap(map);
   }
-
   infoWindow = new InfoWindow({ disableAutoPan: true, headerDisabled: true });
 
   bindMapClickListener(map);
+  mapWeather.attachOnMapInit(map);
 
-  const pin = document.createElement("div");
-  pin.textContent = "🚶";
-  pin.style.fontSize = "33px";
+  userMarkerContent = createUserMarkerElement({
+    label: userMarkerState.labels.gps,
+    pinned: false,
+    pulse: true,
+    ariaLabel: userMarkerState.labels.title,
+  });
 
   let latestDragSeq = 0;
 
@@ -1193,6 +1412,8 @@ export async function initGoogleMaps(
     if (!coords || !map || currentMapInitSeq !== mapInitSeq) {
       return;
     }
+    applyUserMarkerVisualState({ pinned: true, pulse: false });
+    syncRouteEndpointUserOverlap();
     const dragSeq = ++latestDragSeq;
     try {
       if (dotNetHelper) {
@@ -1228,9 +1449,10 @@ export async function initGoogleMaps(
       const marker = new AdvancedMarkerElement({
         position: { lat, lng },
         map,
-        title: "Me",
+        title: userMarkerState.labels.title,
         gmpDraggable: true,
-        content: pin,
+        zIndex: USER_MARKER_Z_INDEX,
+        content: userMarkerContent,
       });
 
       // Add gmp-dragend listener to update origin in Blazor
@@ -1243,9 +1465,10 @@ export async function initGoogleMaps(
       const marker = new google.maps.Marker({
         position: { lat, lng },
         map,
-        title: "Me",
+        title: userMarkerState.labels.title,
         draggable: true,
-        label: "🚶",
+        zIndex: USER_MARKER_Z_INDEX,
+        label: userMarkerState.labels.gps,
       });
       marker.addListener("dragend", (e) => handleUserMarkerDragEnd(e?.latLng));
       return marker;
@@ -1308,6 +1531,13 @@ export async function setMapTheme(theme) {
     ? toLatLngLiteral(infoWindow?.getPosition?.()) ||
       getStaticStopPosition(openStopFeature, null)
     : null;
+  const openSegmentGroup =
+    activeStaticSegmentGroup && openAnchor === activeStaticSegmentGroup
+      ? activeStaticSegmentGroup
+      : null;
+  const openSegmentPosition = openSegmentGroup
+    ? toLatLngLiteral(infoWindow?.getPosition?.()) || activeStaticSegmentPosition
+    : null;
 
   try {
     infoWindow?.close?.();
@@ -1319,6 +1549,7 @@ export async function setMapTheme(theme) {
     transitLayer.setMap(null);
     transitLayer = null;
   }
+  mapWeather.detachWeatherTileLayer(oldMap);
   setMarkerMap(userMarker, null);
   for (const key in activeMarkers) {
     setMarkerMap(activeMarkers[key], null);
@@ -1355,12 +1586,14 @@ export async function setMapTheme(theme) {
     }),
   );
   bindMapClickListener(map);
+  mapWeather.bindViewportIdleListener(map);
 
   // TransitLayer caches its initial tile style (TransitFocused vs TransitFocusedDark); recreate it for the new map.
   if (hadTransitLayer && TransitLayer) {
     transitLayer = new TransitLayer();
     transitLayer.setMap(map);
   }
+  mapWeather.syncWeatherTileLayer(map);
   setMarkerMap(userMarker, map);
   for (const key in activeMarkers) {
     setMarkerMap(activeMarkers[key], map);
@@ -1401,6 +1634,12 @@ export async function setMapTheme(theme) {
       infoWindow.open?.({ map });
       currentInfoWindowAnchor = openStopFeature;
       activeStaticStopFeature = openStopFeature;
+    } else if (openSegmentGroup && openSegmentPosition) {
+      infoWindow.setPosition?.(openSegmentPosition);
+      infoWindow.open?.({ map });
+      currentInfoWindowAnchor = openSegmentGroup;
+      activeStaticSegmentGroup = openSegmentGroup;
+      activeStaticSegmentPosition = openSegmentPosition;
     } else if (Object.values(activeMarkers).includes(openAnchor)) {
       infoWindow.open?.({ anchor: openAnchor, map });
       currentInfoWindowAnchor = openAnchor;
@@ -1429,12 +1668,20 @@ function createMarkerWithFallback(
 
 function attachAutocompleteWidget(container, elementId, methodName, widget) {
   const placeholderText =
-    methodName === "UpdateOrigin" ? "Enter origin..." : "Enter destination...";
+    methodName === "UpdateOrigin"
+      ? "Enter origin..."
+      : methodName === "UpdateDestination"
+        ? "Enter destination..."
+        : "Search address or place...";
   widget.id = `${elementId}-field`;
   widget.name = `${elementId}-field`;
   widget.setAttribute(
     "aria-label",
-    methodName === "UpdateOrigin" ? "Origin" : "Destination",
+    methodName === "UpdateOrigin"
+      ? "Origin"
+      : methodName === "UpdateDestination"
+        ? "Destination"
+        : "Address or place",
   );
   widget.setAttribute("aria-labelledby", `${elementId}-label`);
   if ("placeholder" in widget) {
@@ -1617,7 +1864,10 @@ export async function initAutocomplete(
               ?.catch?.(() => {});
 
             if (methodName === "UpdateOrigin" && selectedLoc) {
-              updateUserMarker(selectedLoc.lat, selectedLoc.lng);
+              updateUserMarker(selectedLoc.lat, selectedLoc.lng, {
+                pinned: true,
+                pulse: false,
+              });
               dotNetHelper
                 .invokeMethodAsync(
                   "UpdateUserPosition",
@@ -1692,6 +1942,14 @@ function getAutocompleteValueAndLocation(elementId) {
   return { text, location };
 }
 
+export function getAutocompleteLocation(elementId, expectedText = null) {
+  const cached = selectedPlaceLocations[elementId];
+  if (typeof expectedText === "string" && expectedText) {
+    return cached && cached.text === expectedText ? cached.location : null;
+  }
+  return getAutocompleteValueAndLocation(elementId).location;
+}
+
 export function swapAutocompleteLocations(firstId, secondId) {
   const first = getAutocompleteValueAndLocation(firstId);
   const second = getAutocompleteValueAndLocation(secondId);
@@ -1699,8 +1957,8 @@ export function swapAutocompleteLocations(firstId, secondId) {
   setAutocompleteValue(secondId, first.text, first.location);
 }
 
-export async function updateUserMarker(lat, lng) {
-  pendingUserPosition = { lat, lng };
+export async function updateUserMarker(lat, lng, options = null) {
+  pendingUserPosition = { lat, lng, options };
   try {
     await loadGoogleMaps();
     if (hasAuthFailureForKey() || !map || !userMarker) return;
@@ -1714,23 +1972,39 @@ export async function updateUserMarker(lat, lng) {
     } catch (posErr) {
       console.debug("Could not update user marker position:", posErr);
     }
+    applyUserMarkerVisualState({
+      pinned: Boolean(options?.pinned),
+      pulse: options?.pulse !== false,
+    });
+    syncRouteEndpointUserOverlap();
     try {
       map.panTo?.({ lat, lng });
+      if (Number.isFinite(options?.minZoom)) {
+        const currentZoom =
+          typeof map.getZoom === "function" ? map.getZoom() : null;
+        if (!Number.isFinite(currentZoom) || currentZoom < options.minZoom) {
+          map.setZoom?.(options.minZoom);
+        }
+      }
     } catch (_) {}
   } catch (err) {
     console.error("updateUserMarker err: " + err);
   }
 }
 
+let routeRenderSeq = 0;
+
 function clearRenderedRouteOverlays() {
   routePolylines.forEach((p) => {
     animatedDirectionPolylines.delete(p);
+    window.google?.maps?.event?.clearInstanceListeners?.(p);
     p.setMap(null);
   });
   routePolylines = [];
   syncRouteArrowAnimationTimer();
   routeMarkers.forEach(removeAdvancedMarker);
   routeMarkers = [];
+  routeEndpointMarkerEntries = [];
   routeCalloutMarkers.forEach((entry) => removeAdvancedMarker(entry.marker));
   routeCalloutMarkers = [];
   routeOptionsMap.clear();
@@ -1740,6 +2014,7 @@ function clearRenderedRouteOverlays() {
  * Clears any previously rendered route polylines, markers, and cached route state.
  */
 export function clearRoute() {
+  routeRenderSeq++;
   clearRenderedRouteOverlays();
   cachedTransitRoutes.clear();
   renderedRoutesData = [];
@@ -1747,43 +2022,7 @@ export function clearRoute() {
   activeRouteDotNetRef = null;
   currentActiveRouteId = -1;
   isRouteSelectionAnimated = false;
-}
-
-function toLatLngLiteral(pos) {
-  if (!pos) return null;
-  const lat = typeof pos.lat === "function" ? pos.lat() : pos.lat;
-  const lng = typeof pos.lng === "function" ? pos.lng() : pos.lng;
-  const numLat = Number(lat);
-  const numLng = Number(lng);
-  return Number.isFinite(numLat) && Number.isFinite(numLng)
-    ? { lat: numLat, lng: numLng }
-    : null;
-}
-
-function normalizeRoutesTravelMode(mode) {
-  const m = (mode || "").toUpperCase();
-  if (m === "DRIVING" || m === "DRIVE") return "DRIVING";
-  if (m === "WALKING" || m === "WALK") return "WALKING";
-  if (m === "BICYCLING" || m === "BICYCLE") return "BICYCLING";
-  if (m === "TRANSIT") return "TRANSIT";
-  return m || "TRANSIT";
-}
-
-function normalizeHexColor(color, fallback = "#1a73e8") {
-  if (typeof color !== "string") return fallback;
-  const trimmed = color.trim();
-  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed;
-  if (/^[0-9a-fA-F]{6}$/.test(trimmed)) return `#${trimmed}`;
-  return fallback;
-}
-
-function toValidDate(value) {
-  if (!value) return null;
-  const ms =
-    typeof value.getTime === "function"
-      ? value.getTime()
-      : new Date(value).getTime();
-  return Number.isFinite(ms) ? new Date(ms) : null;
+  mapWeather.clearRouteEndpointWeather();
 }
 
 function formatRouteTime(value) {
@@ -1801,129 +2040,6 @@ function formatRouteTime(value) {
       minute: "2-digit",
     }).format(date);
   }
-}
-
-function formatDurationLabel(durationSeconds) {
-  const totalMins = Math.max(1, Math.round((durationSeconds || 0) / 60));
-  if (totalMins < 60) return `${totalMins} min`;
-  const hours = Math.floor(totalMins / 60);
-  const mins = totalMins % 60;
-  return mins > 0 ? `${hours} hr ${mins} min` : `${hours} hr`;
-}
-
-const ENDPOINT_FLAG_CONFIG = {
-  start: {
-    label: "START",
-    titlePrefix: "Start",
-    legacyLabel: "S",
-    className: "route-endpoint-flag--start",
-    svgPaths: [
-      // Solid start pennant flag
-      { fill: "currentColor", d: "M4 2l9.5 3.4L4 8.8V2z" },
-    ],
-  },
-  end: {
-    label: "END",
-    titlePrefix: "End",
-    legacyLabel: "E",
-    className: "route-endpoint-flag--end",
-    svgPaths: [
-      // Checkered finish flag
-      {
-        fill: "none",
-        stroke: "currentColor",
-        strokeWidth: "1.2",
-        d: "M4 2.2h9.5v6.6H4z",
-      },
-      {
-        fill: "currentColor",
-        d: "M4.5 2.7h3v2.8h-3zM10.5 2.7h2.5v2.8h-2.5zM7.5 5.5h3v2.8h-3z",
-      },
-    ],
-  },
-  both: {
-    label: "START / END",
-    titlePrefix: "Start / End",
-    legacyLabel: "S/E",
-    className: "route-endpoint-flag--both",
-    svgPaths: [
-      // Split pennant + checkered terminus flag
-      {
-        fill: "currentColor",
-        d: "M4 2h9.5l-2 3.4 2 3.4H4V2zm1.5 1.4v4h3v-2h2.2l-.9-2H5.5z",
-      },
-    ],
-  },
-};
-
-function getEndpointFlagConfig(kind) {
-  return ENDPOINT_FLAG_CONFIG[kind] || ENDPOINT_FLAG_CONFIG.start;
-}
-
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-function createEndpointFlagSvg(kind) {
-  const cfg = getEndpointFlagConfig(kind);
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("width", "12");
-  svg.setAttribute("height", "12");
-  svg.setAttribute("aria-hidden", "true");
-
-  // Flagpole shared by start, end, and combined flags
-  const pole = document.createElementNS(SVG_NS, "path");
-  pole.setAttribute("fill", "currentColor");
-  pole.setAttribute("d", "M2.5 1.5h1.5v13H2.5z");
-  svg.appendChild(pole);
-
-  for (const spec of cfg.svgPaths) {
-    const path = document.createElementNS(SVG_NS, "path");
-    if (spec.fill) path.setAttribute("fill", spec.fill);
-    if (spec.stroke) path.setAttribute("stroke", spec.stroke);
-    if (spec.strokeWidth) path.setAttribute("stroke-width", spec.strokeWidth);
-    path.setAttribute("d", spec.d);
-    svg.appendChild(path);
-  }
-
-  return svg;
-}
-
-function createEndpointFlagElement(kind, { clickable = false, ariaLabel = "" } = {}) {
-  const cfg = getEndpointFlagConfig(kind);
-  const root = document.createElement(clickable ? "button" : "div");
-  if (clickable) {
-    root.type = "button";
-  }
-  root.className = clickable
-    ? `route-endpoint-flag ${cfg.className} route-endpoint-flag--clickable`
-    : `route-endpoint-flag ${cfg.className}`;
-  root.setAttribute("data-endpoint-kind", kind);
-  if (ariaLabel) {
-    root.setAttribute("aria-label", ariaLabel);
-  }
-
-  const badge = document.createElement("span");
-  badge.className = "route-endpoint-flag__badge";
-
-  const iconWrap = document.createElement("span");
-  iconWrap.className = "route-endpoint-flag__icon";
-  iconWrap.setAttribute("aria-hidden", "true");
-  iconWrap.appendChild(createEndpointFlagSvg(kind));
-
-  const label = document.createElement("span");
-  label.className = "route-endpoint-flag__label";
-  label.textContent = cfg.label;
-
-  badge.appendChild(iconWrap);
-  badge.appendChild(label);
-
-  const stem = document.createElement("span");
-  stem.className = "route-endpoint-flag__stem";
-  stem.setAttribute("aria-hidden", "true");
-
-  root.appendChild(badge);
-  root.appendChild(stem);
-  return root;
 }
 
 function createEndpointFlagMarker(
@@ -1976,58 +2092,8 @@ function createEndpointFlagMarker(
   );
 }
 
-function createTransitCalloutSvg() {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "14");
-  svg.setAttribute("height", "14");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("fill", "currentColor");
-  path.setAttribute(
-    "d",
-    "M12 2c-4 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h2l2-2h4l2 2h2v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-4-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-7H6V6h5v4zm5.5 7c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-7h-5V6h5v4z",
-  );
-  svg.appendChild(path);
-  return svg;
-}
-
-function createCalloutPillElement(
-  durationLabel,
-  headwayMinutes,
-  isActive,
-  showTransitIcon = true,
-) {
-  const pill = document.createElement("button");
-  pill.type = "button";
-  pill.className = isActive
-    ? "route-callout-pill route-callout-pill--active"
-    : "route-callout-pill";
-
-  if (showTransitIcon) {
-    const iconWrap = document.createElement("span");
-    iconWrap.className = "route-callout-icon";
-    iconWrap.appendChild(createTransitCalloutSvg());
-    pill.appendChild(iconWrap);
-  }
-
-  const textWrap = document.createElement("span");
-  textWrap.className = "route-callout-text";
-
-  const durationEl = document.createElement("span");
-  durationEl.className = "route-callout-duration";
-  durationEl.textContent = durationLabel;
-  textWrap.appendChild(durationEl);
-
-  if (Number.isFinite(headwayMinutes) && headwayMinutes > 0) {
-    const subEl = document.createElement("span");
-    subEl.className = "route-callout-sub";
-    subEl.textContent = `every ${headwayMinutes} min`;
-    textWrap.appendChild(subEl);
-  }
-
-  pill.appendChild(textWrap);
-  return pill;
+export function setRouteEndpointWeather(startBadge, endBadge) {
+  mapWeather.setRouteEndpointWeather(startBadge, endBadge);
 }
 
 async function createRouteEndpointMarkers(startPos, endPos) {
@@ -2044,7 +2110,12 @@ async function createRouteEndpointMarkers(startPos, endPos) {
       position: start,
       kind: "both",
     });
-    if (marker) routeMarkers.push(marker);
+    if (marker) {
+      routeMarkers.push(marker);
+      routeEndpointMarkerEntries.push({ kind: "both", marker });
+    }
+    mapWeather.syncRouteEndpointWeatherBadges();
+    syncRouteEndpointUserOverlap();
     return;
   }
 
@@ -2056,8 +2127,16 @@ async function createRouteEndpointMarkers(startPos, endPos) {
     position: end,
     kind: "end",
   });
-  if (startMarker) routeMarkers.push(startMarker);
-  if (endMarker) routeMarkers.push(endMarker);
+  if (startMarker) {
+    routeMarkers.push(startMarker);
+    routeEndpointMarkerEntries.push({ kind: "start", marker: startMarker });
+  }
+  if (endMarker) {
+    routeMarkers.push(endMarker);
+    routeEndpointMarkerEntries.push({ kind: "end", marker: endMarker });
+  }
+  mapWeather.syncRouteEndpointWeatherBadges();
+  syncRouteEndpointUserOverlap();
 }
 
 async function addRouteCalloutMarker(
@@ -2220,7 +2299,12 @@ async function renderSingleRoute(
   routesTravelMode,
   fitViewport = true,
 ) {
+  const currentMapSeq = mapInitSeq;
+  const currentRouteSeq = routeRenderSeq;
   const { Polyline } = await google.maps.importLibrary("maps");
+  if (!map || currentMapSeq !== mapInitSeq || currentRouteSeq !== routeRenderSeq) {
+    return;
+  }
   clearRenderedRouteOverlays();
   renderedSingleRoute = {
     route,
@@ -2264,6 +2348,10 @@ async function renderSingleRoute(
     destinationLoc,
   );
   await createRouteEndpointMarkers(startPos, endPos);
+  if (!map || currentMapSeq !== mapInitSeq || currentRouteSeq !== routeRenderSeq) {
+    clearRenderedRouteOverlays();
+    return;
+  }
 
   const durationSec = route.durationMillis
     ? Math.round(route.durationMillis / 1000)
@@ -2282,6 +2370,10 @@ async function renderSingleRoute(
       null,
       routesTravelMode === "TRANSIT",
     );
+    if (!map || currentMapSeq !== mapInitSeq || currentRouteSeq !== routeRenderSeq) {
+      clearRenderedRouteOverlays();
+      return;
+    }
   }
 
   if (fitViewport && route.viewport) map.fitBounds(route.viewport);
@@ -2292,12 +2384,15 @@ async function renderSingleRoute(
  * Replaces legacy DirectionsService.route() + DirectionsRenderer.setDirections().
  */
 async function showRoute(origin, destination, travelMode = "TRANSIT") {
+  const currentMapSeq = mapInitSeq;
   await loadGoogleMaps();
-  if (!map) throw new Error("Map not initialized.");
+  if (!map || currentMapSeq !== mapInitSeq) throw new Error("Map not initialized.");
 
   const { Route } = await google.maps.importLibrary("routes");
+  if (!map || currentMapSeq !== mapInitSeq) return false;
 
   clearRoute();
+  const currentRouteSeq = ++routeRenderSeq;
 
   const originLoc = toLatLngLiteral(origin) || origin;
   const destinationLoc = toLatLngLiteral(destination) || destination;
@@ -2318,6 +2413,9 @@ async function showRoute(origin, destination, travelMode = "TRANSIT") {
   };
 
   const { routes } = await Route.computeRoutes(request);
+  if (!map || currentMapSeq !== mapInitSeq || currentRouteSeq !== routeRenderSeq) {
+    return false;
+  }
 
   if (!routes || routes.length === 0) {
     return false;
@@ -2330,7 +2428,24 @@ async function showRoute(origin, destination, travelMode = "TRANSIT") {
     routesTravelMode,
     true,
   );
-  return true;
+  const { startPos, endPos } = getRouteEndpoints(
+    routes[0],
+    originLoc,
+    destinationLoc,
+  );
+  const resolvedStart = toLatLngLiteral(startPos) || toLatLngLiteral(originLoc);
+  const resolvedEnd = toLatLngLiteral(endPos) || toLatLngLiteral(destinationLoc);
+  const durationSeconds = routes[0].durationMillis
+    ? Math.round(routes[0].durationMillis / 1000)
+    : 0;
+  return {
+    found: true,
+    originLat: resolvedStart?.lat ?? null,
+    originLng: resolvedStart?.lng ?? null,
+    destinationLat: resolvedEnd?.lat ?? null,
+    destinationLng: resolvedEnd?.lng ?? null,
+    durationSeconds,
+  };
 }
 
 async function resolveEndpoint(elementId, placeName) {
@@ -2354,7 +2469,7 @@ async function resolveRouteEndpoints(originName, destinationName) {
   return { originLoc, destinationLoc };
 }
 
-export async function showRouteByName(
+export async function showRouteWithEndpointsByName(
   originName,
   destinationName,
   travelMode = "TRANSIT",
@@ -2365,11 +2480,35 @@ export async function showRouteByName(
       originName,
       destinationName,
     );
-    return await showRoute(originLoc, destinationLoc, travelMode);
+    const result = await showRoute(originLoc, destinationLoc, travelMode);
+    if (!result) {
+      return {
+        found: false,
+        originLat: null,
+        originLng: null,
+        destinationLat: null,
+        destinationLng: null,
+        durationSeconds: 0,
+      };
+    }
+    return result;
   } catch (err) {
-    console.error("showRouteByName failed:", err);
+    console.error("showRouteWithEndpointsByName failed:", err);
     throw err;
   }
+}
+
+export async function showRouteByName(
+  originName,
+  destinationName,
+  travelMode = "TRANSIT",
+) {
+  const outcome = await showRouteWithEndpointsByName(
+    originName,
+    destinationName,
+    travelMode,
+  );
+  return Boolean(outcome?.found);
 }
 
 function extractRouteMetadata(route, fallbackDepartureDate) {
@@ -2517,6 +2656,8 @@ function extractRouteMetadata(route, fallbackDepartureDate) {
     localizedDistance: route.localizedValues?.distance || "",
     departureTimeText: formatRouteTime(departureDate),
     arrivalTimeText: formatRouteTime(arrivalDate),
+    departureTimeIso: departureDate ? departureDate.toISOString() : "",
+    arrivalTimeIso: arrivalDate ? arrivalDate.toISOString() : "",
     headwayMinutes: firstTransit?.headwayMinutes ?? null,
     transitSteps,
     segments: segments.map(
@@ -2584,9 +2725,20 @@ export async function getTransitRoutes(
       }
 
       const meta = extractRouteMetadata(r, fallbackDeparture);
+      const { startPos, endPos } = getRouteEndpoints(
+        r,
+        originLoc,
+        destinationLoc,
+      );
+      const resolvedStart = toLatLngLiteral(startPos) || originLoc;
+      const resolvedEnd = toLatLngLiteral(endPos) || destinationLoc;
       const summary = {
         routeId: index,
         encodedPolyline,
+        originLat: resolvedStart?.lat ?? null,
+        originLng: resolvedStart?.lng ?? null,
+        destinationLat: resolvedEnd?.lat ?? null,
+        destinationLng: resolvedEnd?.lng ?? null,
         ...meta,
       };
       cachedTransitRoutes.set(index, { route: r, summary });
@@ -2838,6 +2990,23 @@ export async function drawMultipleRoutes(routesData, activeRouteId, dotNetRef) {
   await renderMultipleRoutes(routesData, activeRouteId, dotNetRef, true, false);
 }
 
+function updateRouteEndpointPositions(startPos, endPos) {
+  const start = toLatLngLiteral(startPos);
+  const end = toLatLngLiteral(endPos);
+  if (!start || !end) return;
+  for (const entry of routeEndpointMarkerEntries) {
+    const targetPos = entry.kind === "end" ? end : start;
+    try {
+      if (typeof entry.marker?.setPosition === "function") {
+        entry.marker.setPosition(targetPos);
+      } else if (entry.marker) {
+        entry.marker.position = targetPos;
+      }
+    } catch (_) {}
+  }
+  syncRouteEndpointUserOverlap();
+}
+
 export function setActiveRoute(routeId) {
   currentActiveRouteId = routeId;
   isRouteSelectionAnimated = true;
@@ -2887,6 +3056,12 @@ export function setActiveRoute(routeId) {
     }
   }
 
+  const activeCached = cachedTransitRoutes.get(routeId)?.route;
+  if (activeCached) {
+    const { startPos, endPos } = getRouteEndpoints(activeCached, null, null);
+    updateRouteEndpointPositions(startPos, endPos);
+  }
+
   const activeRoute = routeOptionsMap.get(routeId);
   if (map && activeRoute?.bounds) {
     map.fitBounds(activeRoute.bounds);
@@ -2901,66 +3076,6 @@ function getTransportMarker(location) {
   return Object.hasOwn(transportMarkerTypes, type)
     ? transportMarkerTypes[type]
     : unknownTransportMarker;
-}
-
-const MIN_HEADING_MOVEMENT_METERS = 15;
-const EARTH_RADIUS_METERS = 6371000;
-const DEG_TO_RAD = Math.PI / 180;
-
-function distanceMeters(from, to) {
-  // Equirectangular approximation is accurate enough for poll-to-poll distances.
-  const x =
-    (to.lng - from.lng) *
-    DEG_TO_RAD *
-    Math.cos(((from.lat + to.lat) / 2) * DEG_TO_RAD);
-  const y = (to.lat - from.lat) * DEG_TO_RAD;
-  return Math.hypot(x, y) * EARTH_RADIUS_METERS;
-}
-
-function headingDegrees(from, to) {
-  const lat1 = from.lat * DEG_TO_RAD;
-  const lat2 = to.lat * DEG_TO_RAD;
-  const dLng = (to.lng - from.lng) * DEG_TO_RAD;
-  const y = Math.sin(dLng) * Math.cos(lat2);
-  const x =
-    Math.cos(lat1) * Math.sin(lat2) -
-    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
-  return (Math.atan2(y, x) / DEG_TO_RAD + 360) % 360;
-}
-
-// Feed bearing 0 is treated as absent: the parser cannot distinguish an unset field,
-// and some feeds (KTMB) send 0 for every vehicle. The anchor only moves when a heading
-// is fixed, so slow vehicles still accumulate enough movement across polls.
-export function resolveVehicleHeading(state, location) {
-  const current = { lat: location.lat, lng: location.lng };
-  const bearing = location.bearing;
-  if (Number.isFinite(bearing) && bearing > 0 && bearing <= 360) {
-    return { heading: bearing % 360, anchor: current };
-  }
-  const anchor = state?.anchor;
-  if (
-    anchor &&
-    distanceMeters(anchor, current) >= MIN_HEADING_MOVEMENT_METERS
-  ) {
-    return { heading: headingDegrees(anchor, current), anchor: current };
-  }
-  return { heading: state?.heading ?? null, anchor: anchor ?? current };
-}
-
-// Side-view vehicle emojis face left (270deg). Flip horizontally on eastbound
-// headings (0..180deg) so the wheels remain at the bottom while tilting along the route.
-export function getIconHeadingTransform(heading) {
-  const normalized = ((Math.round(heading) % 360) + 360) % 360;
-  const isEast = normalized <= 180;
-  return {
-    heading: normalized,
-    tilt: isEast ? normalized - 90 : normalized - 270,
-    scaleX: isEast ? -1 : 1,
-  };
-}
-
-export function isPageHidden() {
-  return typeof document !== "undefined" && document.hidden === true;
 }
 
 const SELECTED_VEHICLE_Z_INDEX = 1000;
@@ -3099,22 +3214,7 @@ function updateTransportMarkerElement(
   };
 }
 
-function isSameVehicleSnapshot(previous, current) {
-  return (
-    !!previous &&
-    previous.lat === current.lat &&
-    previous.lng === current.lng &&
-    previous.bearing === current.bearing &&
-    previous.icon === current.icon &&
-    previous.transportType === current.transportType &&
-    previous.routeShortName === current.routeShortName &&
-    previous.routeId === current.routeId &&
-    previous.speed === current.speed &&
-    previous.timestamp === current.timestamp &&
-    Boolean(previous.isEstimated) === Boolean(current.isEstimated)
-  );
-}
-
+let markerSyncSeq = 0;
 export async function syncMarkers(locations) {
   if (!map || !infoWindow || hasAuthFailureForKey()) return;
 
@@ -3124,9 +3224,12 @@ export async function syncMarkers(locations) {
     return;
   }
 
+  const currentMapSeq = mapInitSeq;
+  const currentMarkerSeq = ++markerSyncSeq;
   try {
     await loadGoogleMaps();
     const { AdvancedMarkerElement } = await google.maps.importLibrary("marker");
+    if (!map || !infoWindow || currentMapSeq !== mapInitSeq || currentMarkerSeq !== markerSyncSeq) return;
     const currentIds = new Set();
 
     for (const loc of locations) {
@@ -3411,11 +3514,24 @@ const STOP_TIME_NEXT_LIMIT = 4;
 const MAX_FREQUENCY_EXPANSION_STEPS = 2000;
 let stopTabGroupSeq = 0;
 
-function recordStopTimeEntry(unique, hours, minutes, seconds) {
+function recordStopTimeEntry(unique, seconds, departureSeconds = seconds) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
   const display = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+  const validDeparture =
+    Number.isFinite(departureSeconds) && departureSeconds > seconds
+      ? departureSeconds
+      : seconds;
   const existing = unique.get(display);
-  if (!existing || seconds < existing.seconds) {
-    unique.set(display, { seconds, display });
+  if (!existing) {
+    unique.set(display, { seconds, departureSeconds: validDeparture, display });
+    return;
+  }
+  if (seconds < existing.seconds) {
+    existing.seconds = seconds;
+  }
+  if (validDeparture > existing.departureSeconds) {
+    existing.departureSeconds = validDeparture;
   }
 }
 
@@ -3442,13 +3558,12 @@ function expandFrequencyWindows(windows) {
     ) {
       continue;
     }
+    const dwell =
+      Number.isFinite(Number(w?.dwell)) && Number(w.dwell) > 0
+        ? Number(w.dwell)
+        : 0;
     for (let secs = start; secs <= end; secs += headway) {
-      recordStopTimeEntry(
-        unique,
-        Math.floor(secs / 3600),
-        Math.floor((secs % 3600) / 60),
-        secs,
-      );
+      recordStopTimeEntry(unique, secs, secs + dwell);
     }
   }
   return sortStopTimeEntries(unique);
@@ -3513,27 +3628,61 @@ function formatDirectionGroupLabels(group) {
     : { prefix: "Direction", name: dirNumber };
 }
 
-function parseStopTimeList(rawValue) {
-  const rawTokens = Array.isArray(rawValue)
-    ? rawValue.flatMap((item) =>
-        typeof item === "string" ? item.split(",") : [formatStopPropertyValue(item)],
-      )
-    : typeof rawValue === "string"
-      ? rawValue.split(",")
-      : [];
+function splitStopTimeTokens(rawValue) {
+  return (
+    Array.isArray(rawValue)
+      ? rawValue.flatMap((item) =>
+          typeof item === "string"
+            ? item.split(",")
+            : [formatStopPropertyValue(item)],
+        )
+      : typeof rawValue === "string"
+        ? rawValue.split(",")
+        : []
+  )
+    .map((raw) => String(raw ?? "").trim())
+    .filter(Boolean);
+}
+
+function parseStopTimeToken(token) {
+  const match = token.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const secs = match[3] ? Number(match[3]) : 0;
+  if (minutes >= 60 || secs >= 60) return null;
+  return hours * 3600 + minutes * 60 + secs;
+}
+
+function parseStopTimeList(rawValue, rawDeparturesValue = null) {
+  const arrivalTokens = splitStopTimeTokens(rawValue);
+  const departureTokens = splitStopTimeTokens(rawDeparturesValue);
+  const primaryTokens =
+    arrivalTokens.length > 0 ? arrivalTokens : departureTokens;
+  const alignedDepartures =
+    arrivalTokens.length > 0 && departureTokens.length === arrivalTokens.length
+      ? departureTokens
+      : null;
 
   const unique = new Map();
-  for (const raw of rawTokens) {
-    const token = String(raw ?? "").trim();
-    if (!token) continue;
-    const match = token.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-    if (match) {
-      const hours = Number(match[1]);
-      const minutes = Number(match[2]);
-      const secs = match[3] ? Number(match[3]) : 0;
-      recordStopTimeEntry(unique, hours, minutes, hours * 3600 + minutes * 60 + secs);
+  for (let i = 0; i < primaryTokens.length; i++) {
+    const token = primaryTokens[i];
+    const parsedSeconds = parseStopTimeToken(token);
+    if (parsedSeconds !== null) {
+      const parsedDepSeconds = alignedDepartures
+        ? parseStopTimeToken(alignedDepartures[i])
+        : null;
+      recordStopTimeEntry(
+        unique,
+        parsedSeconds,
+        parsedDepSeconds ?? parsedSeconds,
+      );
     } else if (!unique.has(token)) {
-      unique.set(token, { seconds: Number.POSITIVE_INFINITY, display: token });
+      unique.set(token, {
+        seconds: Number.POSITIVE_INFINITY,
+        departureSeconds: Number.POSITIVE_INFINITY,
+        display: token,
+      });
     }
   }
 
@@ -3576,9 +3725,12 @@ function createStopTimeGrid(entries, nextDisplay, scrollable = false) {
 }
 
 function appendStopScheduleEntries(container, entries, nowSeconds) {
-  const upcoming = entries.filter(
-    (entry) => Number.isFinite(entry.seconds) && entry.seconds >= nowSeconds,
-  );
+  const upcoming = entries.filter((entry) => {
+    const cutoff = Number.isFinite(entry.departureSeconds)
+      ? entry.departureSeconds
+      : entry.seconds;
+    return Number.isFinite(cutoff) && cutoff >= nowSeconds;
+  });
   const nextDisplay = upcoming[0]?.display ?? null;
 
   if (entries.length <= STOP_TIME_INLINE_LIMIT) {
@@ -3739,7 +3891,10 @@ function buildStopInfoContent(feature) {
   const expandedGroups = expandFrequencyGroups(props.frequency_arrivals);
   let arrivalGroups = expandedGroups;
   if (arrivalGroups.length === 0) {
-    const fallbackEntries = parseStopTimeList(props.arrival_times);
+    const fallbackEntries = parseStopTimeList(
+      props.arrival_times,
+      props.departure_times,
+    );
     if (fallbackEntries.length > 0) {
       arrivalGroups = [
         { direction: null, endpoint: "", isTerminus: false, entries: fallbackEntries },
@@ -3767,10 +3922,27 @@ function buildStopInfoContent(feature) {
     ),
   ];
 
+  const appendBusynessIfAvailable = () => {
+    if (!stopId) return;
+    const busynessIndex = activeStaticRouteState?.busynessIndex;
+    if (!busynessIndex?.enabled) return;
+    const stationBusyness = busynessIndex.stationsByStopId?.get(stopId.toUpperCase());
+    if (stationBusyness) {
+      appendStopBusynessBlock(
+        content,
+        stationBusyness,
+        busynessIndex.segmentsByStopId?.get(stopId.toUpperCase()) || [],
+        busynessIndex,
+        busynessIndex.labels,
+      );
+    }
+  };
+
   for (const key of orderedKeys) {
     if (seen.has(key)) continue;
     seen.add(key);
     if (key === "arrival_times") {
+      appendBusynessIfAvailable();
       if (arrivalGroups.length > 0) {
         appendStopScheduleBlock(
           content,
@@ -3797,6 +3969,10 @@ function buildStopInfoContent(feature) {
     appendBusInfoRow(content, label, formattedValue);
   }
 
+  if (!orderedKeys.includes("arrival_times")) {
+    appendBusynessIfAvailable();
+  }
+
   return content;
 }
 
@@ -3817,6 +3993,7 @@ export function cleanupMap() {
   mapThemeSeq++;
   mapElementId = null;
   lastMapCenter = null;
+  mapWeather.cleanup(map);
   clearStaticRoute();
   clearRoute();
   activeDotNetHelper = null;
@@ -3840,12 +4017,19 @@ export function cleanupMap() {
     infoWindow.close();
     infoWindow = null;
   }
+  markerSyncSeq++;
+  routeRenderSeq++;
   currentInfoWindowAnchor = null;
   activeStaticStopFeature = null;
   if (userMarker) {
     removeAdvancedMarker(userMarker);
     userMarker = null;
   }
+  userMarkerContent = null;
+  userMarkerState = {
+    pinned: false,
+    labels: { ...DEFAULT_USER_MARKER_LABELS },
+  };
   pendingUserPosition = null;
   if (map) {
     try {

@@ -1,4 +1,4 @@
-@import '_content/MyTransportAppWASM.Features/MyTransportAppWASM.Features.sbw2b4buap.bundle.scp.css';
+@import '_content/MyTransportAppWASM.Features/MyTransportAppWASM.Features.xb025nsbr8.bundle.scp.css';
 
 /* /Core/Layout/LoginModal.razor.rz.scp.css */
 .login-modal[b-pytsqrumxm] {
@@ -526,55 +526,6 @@ main[b-tm9hwlql35] {
   .nav-item[b-9q5lnyuqb3]  .nav-link:active {
     transform: none;
   }
-}
-/* /Core/Pages/Privacy.razor.rz.scp.css */
-.privacy-container[b-dxly0k442r] {
-    max-width: 860px;
-    margin: 0 auto;
-    padding-bottom: 3rem;
-}
-
-.privacy-title[b-dxly0k442r] {
-    font-size: clamp(2rem, 5vw, 3rem);
-}
-
-.privacy-subtitle[b-dxly0k442r] {
-    margin: 0 0 1rem;
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-dim);
-}
-
-.privacy-card[b-dxly0k442r] {
-    display: flex;
-    flex-direction: column;
-    gap: 1.5rem;
-    line-height: 1.7;
-}
-
-.privacy-card > p[b-dxly0k442r],
-.privacy-card > section:not(:last-of-type)[b-dxly0k442r] {
-    padding-bottom: 1rem;
-    border-bottom: var(--hairline-dashed);
-}
-
-.privacy-card p[b-dxly0k442r],
-.privacy-card ul[b-dxly0k442r] {
-    margin-bottom: 0;
-}
-
-.privacy-card ul[b-dxly0k442r] {
-    padding-left: 1.5rem;
-}
-
-.privacy-footer[b-dxly0k442r] {
-    border-top: var(--hairline-dashed);
-}
-
-.privacy-cta[b-dxly0k442r] {
-    text-decoration: none;
 }
 /* /Features/Home/Home.razor.rz.scp.css */
 .hero[b-hzu77v88bl] {

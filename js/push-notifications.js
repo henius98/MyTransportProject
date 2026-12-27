@@ -52,36 +52,49 @@ async function updateRegistration(uid, action, token) {
   await callable({ action, token });
 }
 
-async function workerRegistration(app) {
-  const { apiKey, appId, authDomain, messagingSenderId, projectId } =
-    app.options;
-  const config = { apiKey, appId, authDomain, messagingSenderId, projectId };
-  const url = new URL("../firebase-messaging-sw.js", import.meta.url);
-  url.searchParams.set("config", JSON.stringify(config));
-  url.searchParams.set("sdkBase", firebaseSdkBase);
-  return navigator.serviceWorker.register(url.href, {
-    scope: new URL("../", import.meta.url).pathname,
-  });
+async function workerRegistration() {
+  const scopeUrl = new URL("../", import.meta.url);
+  const existing = await navigator.serviceWorker.getRegistration(scopeUrl.href);
+  if (existing) return existing;
+  return navigator.serviceWorker.register(
+    new URL("../service-worker.js", import.meta.url).href,
+    {
+      scope: scopeUrl.pathname,
+      updateViaCache: "none",
+    },
+  );
+}
+
+function detachForegroundListener() {
+  if (foregroundListener) {
+    foregroundListener();
+    foregroundListener = null;
+  }
 }
 
 async function listenInForeground(registration) {
-  if (foregroundListener) return;
+  detachForegroundListener();
   const { sdk, messaging } = await getContext();
-  foregroundListener = sdk.onMessage(messaging, (payload) => {
+  const unsubscribe = sdk.onMessage(messaging, (payload) => {
     const data = payload.data || payload.notification;
     if (!data?.title || !localStorage.getItem("push-token")) return;
     const scope = registration.scope;
-    const requested = new URL(data.url || scope, scope);
-    const url =
-      requested.origin === location.origin && requested.href.startsWith(scope)
-        ? requested.href
-        : scope;
+    let url = scope;
+    try {
+      const requested = new URL(data.url || scope, scope);
+      if (requested.origin === location.origin && requested.href.startsWith(scope)) {
+        url = requested.href;
+      }
+    } catch {
+      url = scope;
+    }
     void registration.showNotification(data.title, {
       body: data.body || "",
       icon: new URL("myTransport.svg", scope).href,
       data: { url },
     });
   });
+  foregroundListener = typeof unsubscribe === "function" ? unsubscribe : () => {};
 }
 
 export async function status(uid) {
@@ -94,8 +107,8 @@ export async function status(uid) {
       return "disabled";
     if (uid) {
       try {
-        const { app, sdk, messaging, vapidKey } = await getContext();
-        const current = await workerRegistration(app);
+        const { sdk, messaging, vapidKey } = await getContext();
+        const current = await workerRegistration();
         const token = await sdk.getToken(messaging, {
           vapidKey,
           serviceWorkerRegistration: current,
@@ -143,8 +156,8 @@ export async function enable(uid) {
       throw new Error(
         "Allow notifications in your browser settings, then try again.",
       );
-    const { app, sdk, messaging, vapidKey } = await getContext();
-    const registration = await workerRegistration(app);
+    const { sdk, messaging, vapidKey } = await getContext();
+    const registration = await workerRegistration();
     const token = await sdk.getToken(messaging, {
       vapidKey,
       serviceWorkerRegistration: registration,
@@ -178,6 +191,7 @@ async function rollbackSubscription(sdk, messaging, registration) {
 }
 
 export async function disable(uid) {
+    detachForegroundListener();
     const token = localStorage.getItem("push-token");
     const registration = supported()
       ? await navigator.serviceWorker.getRegistration(
