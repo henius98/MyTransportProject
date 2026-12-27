@@ -1,6 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace MyTransportAppWASM.Core.Services
 {
-  public record Location(double Latitude, double Longitude, double? Accuracy = null);
+  public record Location(double Latitude, double Longitude, double? Accuracy = null)
+  {
+    [JsonConstructor]
+    public Location() : this(default, default, default) { }
+  }
 
   public interface ILocationService
   {

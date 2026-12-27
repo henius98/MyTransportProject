@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Microsoft.JSInterop;
 using Moq;
@@ -43,7 +44,17 @@ public class LocationServiceTests
     Assert.NotNull(loc);
     Assert.Equal(3.150, loc.Latitude);
     Assert.Equal(101.700, loc.Longitude);
-    geoModule.Verify(m => m.InvokeAsync<Location?>("getUserLocation", It.IsAny<object[]>()), Times.Once);
+    var expectedOptions = new GeolocationRequestOptions
+    {
+      CacheMaxAge = 60_000,
+      UseCache = true,
+      EnableHighAccuracy = false
+    };
+    geoModule.Verify(
+      m => m.InvokeAsync<Location?>(
+        "getUserLocation",
+        It.Is<object[]>(args => args.Length == 1 && expectedOptions.Equals(args[0]))),
+      Times.Once);
   }
 
   [Fact]
@@ -57,7 +68,17 @@ public class LocationServiceTests
     Assert.NotNull(loc);
     Assert.Equal(3.200, loc.Latitude);
     Assert.Equal(101.750, loc.Longitude);
-    geoModule.Verify(m => m.InvokeAsync<Location?>("getUserLocation", It.IsAny<object[]>()), Times.Once);
+    var expectedOptions = new GeolocationRequestOptions
+    {
+      CacheMaxAge = 0,
+      UseCache = false,
+      EnableHighAccuracy = true
+    };
+    geoModule.Verify(
+      m => m.InvokeAsync<Location?>(
+        "getUserLocation",
+        It.Is<object[]>(args => args.Length == 1 && expectedOptions.Equals(args[0]))),
+      Times.Once);
   }
 
   [Fact]
@@ -85,6 +106,35 @@ public class LocationServiceTests
   [Fact]
   public void LocationService_Throws_WhenGeolocationSecondsIsZeroOrNegative() =>
       Assert.Throws<InvalidOperationException>(() => CreateService(geolocationSeconds: 0));
+
+  [Theory]
+  [InlineData(typeof(GeolocationRequestOptions))]
+  [InlineData(typeof(LatLngCoordinates))]
+  [InlineData(typeof(Location))]
+  public void JsInteropDto_HasPublicParameterlessConstructor_ForTrimmedJsonSerialization(Type dtoType)
+  {
+    Assert.NotNull(dtoType.GetConstructor(Type.EmptyTypes));
+  }
+
+  [Fact]
+  public void GeolocationDtos_RoundTrip_WithWebJsonOptions()
+  {
+    var webOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+    var request = new GeolocationRequestOptions
+    {
+      CacheMaxAge = 60_000,
+      UseCache = true,
+      EnableHighAccuracy = false
+    };
+
+    var requestJson = JsonSerializer.Serialize<object>(request, webOptions);
+    Assert.Equal("""{"cacheMaxAge":60000,"useCache":true,"enableHighAccuracy":false}""", requestJson);
+
+    var location = JsonSerializer.Deserialize<Location>(
+      """{"latitude":3.139,"longitude":101.6869,"accuracy":12.5}""",
+      webOptions);
+    Assert.Equal(new Location(3.139, 101.6869, 12.5), location);
+  }
 
   private static (LocationService Service, Mock<IJSRuntime> Js, Mock<IJSObjectReference> Module) CreateService(
       int geolocationSeconds = 60,

@@ -54,7 +54,7 @@ public partial class FavoritePlaceEditor
     {
       if (lat.HasValue && lng.HasValue && GeoMath.IsValidCoordinates(lat.Value, lng.Value))
       {
-        await _mapAdapter.SetAutocompleteValueAsync(SearchInputId, value, new LatLngCoordinates(lat.Value, lng.Value));
+        await _mapAdapter.SetAutocompleteValueAsync(SearchInputId, value, new LatLngCoordinates { Lat = lat.Value, Lng = lng.Value });
       }
       else
       {

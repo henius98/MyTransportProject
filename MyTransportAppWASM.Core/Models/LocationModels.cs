@@ -29,14 +29,26 @@ namespace MyTransportAppWASM.Core.Models
     public string FormattedAddress { get; set; } = string.Empty;
   }
 
-  public sealed record GeolocationRequestOptions(
-    [property: JsonPropertyName("cacheMaxAge")] long CacheMaxAge,
-    [property: JsonPropertyName("useCache")] bool UseCache,
-    [property: JsonPropertyName("enableHighAccuracy")] bool EnableHighAccuracy);
+  public sealed record GeolocationRequestOptions
+  {
+    [JsonPropertyName("cacheMaxAge")]
+    public long CacheMaxAge { get; init; }
 
-  public sealed record LatLngCoordinates(
-    [property: JsonPropertyName("lat")] double Lat,
-    [property: JsonPropertyName("lng")] double Lng);
+    [JsonPropertyName("useCache")]
+    public bool UseCache { get; init; }
+
+    [JsonPropertyName("enableHighAccuracy")]
+    public bool EnableHighAccuracy { get; init; }
+  }
+
+  public sealed record LatLngCoordinates
+  {
+    [JsonPropertyName("lat")]
+    public double Lat { get; init; }
+
+    [JsonPropertyName("lng")]
+    public double Lng { get; init; }
+  }
 }
 
 
