@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PLACEHOLDER = "'sha256-IMPORTMAP_HASH'";
@@ -38,10 +39,11 @@ export function patchImportMapCsp(html) {
 
 function isMainModule(entryPath, moduleUrl) {
   if (!entryPath) return false;
+  const modulePath = fileURLToPath(moduleUrl);
   try {
-    return realpathSync.native(entryPath) === realpathSync.native(fileURLToPath(moduleUrl));
+    return realpathSync.native(entryPath) === realpathSync.native(modulePath);
   } catch {
-    return false;
+    return path.resolve(entryPath) === modulePath;
   }
 }
 
