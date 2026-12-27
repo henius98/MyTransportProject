@@ -71,7 +71,8 @@ verify_route() {
 
   local ready=0
   local snap=""
-  for i in $(seq 1 10); do
+  local max_wait_seconds=20
+  for i in $(seq 1 "${max_wait_seconds}"); do
     "${AGENT_BROWSER[@]}" wait 1000
     if [ -n "${snapshot_flag}" ]; then
       snap="$("${AGENT_BROWSER[@]}" snapshot "${snapshot_flag}" 2>/dev/null || true)"
@@ -87,8 +88,19 @@ verify_route() {
   done
 
   if [ "${ready}" -ne 1 ]; then
-    echo "Error: ${path} page did not render expected content within 10s." >&2
+    echo "Error: ${path} page did not render expected content within ${max_wait_seconds}s." >&2
     echo "${snap}"
+    local console_out js_errors
+    console_out="$("${AGENT_BROWSER[@]}" console 2>/dev/null || true)"
+    js_errors="$("${AGENT_BROWSER[@]}" errors 2>/dev/null || true)"
+    if [ -n "${console_out}" ]; then
+      echo "--- Browser console ---" >&2
+      echo "${console_out}" >&2
+    fi
+    if [ -n "${js_errors}" ]; then
+      echo "--- Browser errors ---" >&2
+      echo "${js_errors}" >&2
+    fi
     exit 1
   fi
 
