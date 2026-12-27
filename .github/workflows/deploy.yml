@@ -112,6 +112,38 @@ jobs:
       - name: Build and Publish
         run: dotnet publish MyTransportAppWASM/MyTransportAppWASM.csproj -c Release -o release --no-restore --nologo
 
+      - name: Allow the generated .NET import map in CSP
+        run: |
+          node <<'NODE'
+          const { createHash } = require('node:crypto');
+          const { readFileSync, writeFileSync } = require('node:fs');
+          const file = 'release/wwwroot/index.html';
+          const html = readFileSync(file, 'utf8');
+          const importMap = html.match(/<script type="importmap">([\s\S]*?)<\/script>/);
+          if (!importMap) throw new Error('Generated .NET import map was not found');
+          const hash = createHash('sha256')
+            .update(importMap[1].replace(/\r\n/g, '\n'), 'utf8')
+            .digest('base64');
+          const updated = html.replace(
+            "'sha256-IMPORTMAP_HASH'",
+            `'sha256-${hash}'`
+          );
+          if (updated === html) throw new Error('CSP import map hash placeholder was not found');
+          writeFileSync(file, updated);
+
+          const manifestFile = 'release/wwwroot/service-worker-assets.js';
+          const manifest = readFileSync(manifestFile, 'utf8');
+          const indexAsset = manifest.match(/\{[^{}]*"url"\s*:\s*"index\.html"[^{}]*\}/);
+          if (indexAsset) {
+            const indexHash = createHash('sha256').update(updated).digest('base64');
+            const updatedAsset = indexAsset[0].replace(
+              /"hash"\s*:\s*"[^"]+"/,
+              `"hash":"sha256-${indexHash}"`
+            );
+            writeFileSync(manifestFile, manifest.replace(indexAsset[0], updatedAsset));
+          }
+          NODE
+
       - name: Prepare for GitHub Pages
         run: |
           which rsync || ((command -v sudo >/dev/null 2>&1 && sudo apt-get update -qq && sudo apt-get install -y -qq rsync) || (apt-get update -qq && apt-get install -y -qq rsync))
