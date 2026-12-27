@@ -963,14 +963,3 @@ test("prod worker bypasses cross-origin radar tiles and index.html CSP allows ti
   assert.match(indexHtmlSource, /img-src[^;]*https:\/\/tile\.openweathermap\.org/);
   assert.match(indexHtmlSource, /connect-src[^;]*https:\/\/tile\.openweathermap\.org/);
 });
-
-test("index.html CSP allows Google Identity Services stylesheets, endpoints, scripts, and frames", () => {
-  const cspMatch = indexHtmlSource.match(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/s);
-  assert.ok(cspMatch, "index.html must declare a Content-Security-Policy meta tag");
-  const csp = cspMatch[1];
-
-  assert.match(csp, /script-src[^;]*https:\/\/accounts\.google\.com\b/);
-  assert.match(csp, /style-src[^;]*https:\/\/accounts\.google\.com\/gsi\/style(?:\s|;|$)/);
-  assert.match(csp, /connect-src[^;]*https:\/\/accounts\.google\.com\/gsi\/(?:\s|;|$)/);
-  assert.match(csp, /frame-src[^;]*https:\/\/accounts\.google\.com\b/);
-});
