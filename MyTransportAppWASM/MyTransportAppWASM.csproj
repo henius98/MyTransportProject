@@ -67,6 +67,10 @@
     <None Include="wwwroot\appsettings.Development.example.json" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <_PatchImportMapCspScript>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '..', 'scripts', 'patch-csp-importmap.mjs'))</_PatchImportMapCspScript>
+  </PropertyGroup>
+
   <Target Name="PatchBuildImportMapCsp"
           AfterTargets="GenerateHtmlAssetPlaceholdersBuildStaticWebAssets"
           BeforeTargets="ResolveHtmlAssetPlaceholdersBuildStaticWebAssets">
@@ -74,10 +78,9 @@
       <_BuildImportMapHtml Include="@(_HtmlCandidates)"
                            Condition="'%(_HtmlCandidates.RelativePath)' == 'index#[.{fingerprint}]?.html' or '%(_HtmlCandidates.RelativePath)' == 'index.html'" />
     </ItemGroup>
-    <Error Condition="'@(_HtmlCandidates)' != '' and '@(_BuildImportMapHtml)' == ''"
+    <Error Condition="'@(_BuildImportMapHtml)' == ''"
            Text="Could not match index.html in generated build HTML asset placeholders." />
-    <Exec Condition="'@(_BuildImportMapHtml)' != ''"
-          Command="node &quot;$(MSBuildProjectDirectory)/../scripts/patch-csp-importmap.mjs&quot; @(_BuildImportMapHtml->'&quot;%(Identity)&quot;', ' ')" />
+    <Exec Command="node &quot;$(_PatchImportMapCspScript)&quot; @(_BuildImportMapHtml->'&quot;%(Identity)&quot;', ' ')" />
   </Target>
 
   <Target Name="PatchPublishImportMapCsp"
@@ -87,10 +90,10 @@
       <_PublishImportMapHtml Include="@(_HtmlPublishCandidates)"
                              Condition="'%(_HtmlPublishCandidates.RelativePath)' == 'index#[.{fingerprint}]?.html' or '%(_HtmlPublishCandidates.RelativePath)' == 'index.html'" />
     </ItemGroup>
-    <Error Condition="'@(_HtmlPublishCandidates)' != '' and '@(_PublishImportMapHtml)' == ''"
+    <Error Condition="'@(_HtmlStaticWebAssets)' != '' and '@(_PublishImportMapHtml)' == ''"
            Text="Could not match index.html in generated publish HTML asset placeholders." />
     <Exec Condition="'@(_PublishImportMapHtml)' != ''"
-          Command="node &quot;$(MSBuildProjectDirectory)/../scripts/patch-csp-importmap.mjs&quot; @(_PublishImportMapHtml->'&quot;%(Identity)&quot;', ' ')" />
+          Command="node &quot;$(_PatchImportMapCspScript)&quot; @(_PublishImportMapHtml->'&quot;%(Identity)&quot;', ' ')" />
   </Target>
 
 </Project>

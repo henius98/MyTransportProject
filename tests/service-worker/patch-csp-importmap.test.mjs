@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -24,7 +24,7 @@ const withImportMap = (content = sampleImportMap, html = indexHtml) =>
   html.replace('<script type="importmap"></script>', `<script type="importmap">${content}</script>`);
 
 test("index.html CSP allows Google Identity Services stylesheets, endpoints, scripts, and frames", () => {
-  const cspMatch = indexHtml.match(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/s);
+  const cspMatch = indexHtml.match(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/);
   assert.ok(cspMatch, "index.html must declare a Content-Security-Policy meta tag");
   const csp = cspMatch[1];
 
@@ -62,17 +62,21 @@ test("throws when the import map is missing or empty or the CSP placeholder is a
   assert.throws(() => patchImportMapCsp(withoutPlaceholder), /placeholder/i);
 });
 
-test("CLI patches the given HTML file in place", async () => {
+test("CLI patches the given HTML file in place, including via a symlinked script path", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "patch-csp-importmap-"));
   try {
     const htmlPath = path.join(dir, "index.html");
-    await writeFile(htmlPath, withImportMap(), "utf8");
+    const symlinkScriptPath = path.join(dir, "patch-csp-importmap-link.mjs");
+    await symlink(scriptPath, symlinkScriptPath);
 
-    await execFileAsync(process.execPath, [scriptPath, htmlPath]);
-    const written = await readFile(htmlPath, "utf8");
+    for (const entryPath of [scriptPath, symlinkScriptPath]) {
+      await writeFile(htmlPath, withImportMap(), "utf8");
+      await execFileAsync(process.execPath, [entryPath, htmlPath]);
+      const written = await readFile(htmlPath, "utf8");
 
-    assert.ok(written.includes(`'${expectedHash}'`));
-    assert.ok(!written.includes("'sha256-IMPORTMAP_HASH'"));
+      assert.ok(written.includes(`'${expectedHash}'`), `Expected patched hash via ${entryPath}`);
+      assert.ok(!written.includes("'sha256-IMPORTMAP_HASH'"));
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

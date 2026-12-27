@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PLACEHOLDER = "'sha256-IMPORTMAP_HASH'";
-const IMPORT_MAP_PATTERN = /<script type="importmap">([\s\S]*?)<\/script>/;
-const CSP_META_PATTERN = /(<meta\s+http-equiv="Content-Security-Policy"\s+content=")([^"]+)(")/s;
+const IMPORT_MAP_PATTERN = /<script\s+type="importmap">([\s\S]*?)<\/script>/;
+const CSP_META_PATTERN = /(<meta\s+http-equiv="Content-Security-Policy"\s+content=")([^"]+)(")/;
 
 export function patchImportMapCsp(html) {
   const importMap = html.match(IMPORT_MAP_PATTERN);
@@ -36,7 +36,16 @@ export function patchImportMapCsp(html) {
   throw new Error("CSP import map hash placeholder was not found.");
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isMainModule(entryPath, moduleUrl) {
+  if (!entryPath) return false;
+  try {
+    return realpathSync.native(entryPath) === realpathSync.native(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule(process.argv[1], import.meta.url)) {
   const files = process.argv.slice(2);
   if (files.length === 0) {
     throw new Error("Usage: node scripts/patch-csp-importmap.mjs <html-file>...");
