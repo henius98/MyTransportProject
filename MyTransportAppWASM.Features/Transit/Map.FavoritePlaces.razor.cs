@@ -100,7 +100,7 @@ public partial class Map
         await _mapAdapter.SetAutocompleteValueAsync(
           inputId,
           place.Address,
-          new LatLngCoordinates { Lat = place.Latitude, Lng = place.Longitude });
+          new LatLngCoordinates(place.Latitude, place.Longitude));
         if (_isDisposed || !_mapAdapter.IsLoaded) return;
         if (asOrigin)
         {

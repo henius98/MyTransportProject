@@ -41,13 +41,12 @@ namespace MyTransportAppWASM.Core.Models
     public bool EnableHighAccuracy { get; init; }
   }
 
-  public sealed record LatLngCoordinates
+  public sealed record LatLngCoordinates(
+    [property: JsonPropertyName("lat")] double Lat,
+    [property: JsonPropertyName("lng")] double Lng)
   {
-    [JsonPropertyName("lat")]
-    public double Lat { get; init; }
-
-    [JsonPropertyName("lng")]
-    public double Lng { get; init; }
+    [JsonConstructor]
+    public LatLngCoordinates() : this(default, default) { }
   }
 }
 

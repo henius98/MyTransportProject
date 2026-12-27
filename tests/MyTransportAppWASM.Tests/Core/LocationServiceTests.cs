@@ -44,17 +44,12 @@ public class LocationServiceTests
     Assert.NotNull(loc);
     Assert.Equal(3.150, loc.Latitude);
     Assert.Equal(101.700, loc.Longitude);
-    var expectedOptions = new GeolocationRequestOptions
+    VerifyGetUserLocationCalledWith(geoModule, new GeolocationRequestOptions
     {
       CacheMaxAge = 60_000,
       UseCache = true,
       EnableHighAccuracy = false
-    };
-    geoModule.Verify(
-      m => m.InvokeAsync<Location?>(
-        "getUserLocation",
-        It.Is<object[]>(args => args.Length == 1 && expectedOptions.Equals(args[0]))),
-      Times.Once);
+    });
   }
 
   [Fact]
@@ -68,17 +63,12 @@ public class LocationServiceTests
     Assert.NotNull(loc);
     Assert.Equal(3.200, loc.Latitude);
     Assert.Equal(101.750, loc.Longitude);
-    var expectedOptions = new GeolocationRequestOptions
+    VerifyGetUserLocationCalledWith(geoModule, new GeolocationRequestOptions
     {
       CacheMaxAge = 0,
       UseCache = false,
       EnableHighAccuracy = true
-    };
-    geoModule.Verify(
-      m => m.InvokeAsync<Location?>(
-        "getUserLocation",
-        It.Is<object[]>(args => args.Length == 1 && expectedOptions.Equals(args[0]))),
-      Times.Once);
+    });
   }
 
   [Fact]
@@ -134,7 +124,21 @@ public class LocationServiceTests
       """{"latitude":3.139,"longitude":101.6869,"accuracy":12.5}""",
       webOptions);
     Assert.Equal(new Location(3.139, 101.6869, 12.5), location);
+
+    var coordsJson = JsonSerializer.Serialize<object>(new LatLngCoordinates(3.139, 101.6869), webOptions);
+    Assert.Equal("""{"lat":3.139,"lng":101.6869}""", coordsJson);
+    var coords = JsonSerializer.Deserialize<LatLngCoordinates>(coordsJson, webOptions);
+    Assert.Equal(new LatLngCoordinates(3.139, 101.6869), coords);
   }
+
+  private static void VerifyGetUserLocationCalledWith(
+      Mock<IJSObjectReference> geoModule,
+      GeolocationRequestOptions expectedOptions) =>
+      geoModule.Verify(
+        m => m.InvokeAsync<Location?>(
+          "getUserLocation",
+          It.Is<object[]>(args => args.Length == 1 && expectedOptions.Equals(args[0]))),
+        Times.Once);
 
   private static (LocationService Service, Mock<IJSRuntime> Js, Mock<IJSObjectReference> Module) CreateService(
       int geolocationSeconds = 60,

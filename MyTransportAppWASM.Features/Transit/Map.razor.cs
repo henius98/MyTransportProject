@@ -532,7 +532,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       origin = resolved;
       if (_mapAdapter.IsLoaded)
       {
-        await _mapAdapter.SetAutocompleteValueAsync("origin-input", origin, new LatLngCoordinates { Lat = lat, Lng = lng });
+        await _mapAdapter.SetAutocompleteValueAsync("origin-input", origin, new LatLngCoordinates(lat, lng));
       }
     }
     catch (Exception ex)
@@ -592,7 +592,7 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
           : FormattableString.Invariant($"{position.Latitude:F5}, {position.Longitude:F5}");
 
         await _mapAdapter.SetAutocompleteValueAsync("origin-input", origin,
-          new LatLngCoordinates { Lat = position.Latitude, Lng = position.Longitude });
+          new LatLngCoordinates(position.Latitude, position.Longitude));
       }
 
       await RefreshBusesAsync();
