@@ -67,4 +67,30 @@
     <None Include="wwwroot\appsettings.Development.example.json" />
   </ItemGroup>
 
+  <Target Name="PatchBuildImportMapCsp"
+          AfterTargets="GenerateHtmlAssetPlaceholdersBuildStaticWebAssets"
+          BeforeTargets="ResolveHtmlAssetPlaceholdersBuildStaticWebAssets">
+    <ItemGroup>
+      <_BuildImportMapHtml Include="@(_HtmlCandidates)"
+                           Condition="'%(_HtmlCandidates.RelativePath)' == 'index#[.{fingerprint}]?.html' or '%(_HtmlCandidates.RelativePath)' == 'index.html'" />
+    </ItemGroup>
+    <Error Condition="'@(_HtmlCandidates)' != '' and '@(_BuildImportMapHtml)' == ''"
+           Text="Could not match index.html in generated build HTML asset placeholders." />
+    <Exec Condition="'@(_BuildImportMapHtml)' != ''"
+          Command="node &quot;$(MSBuildProjectDirectory)/../scripts/patch-csp-importmap.mjs&quot; @(_BuildImportMapHtml->'&quot;%(Identity)&quot;', ' ')" />
+  </Target>
+
+  <Target Name="PatchPublishImportMapCsp"
+          AfterTargets="GenerateHtmlAssetPlaceholdersPublishStaticWebAssets"
+          BeforeTargets="ResolveHtmlAssetPlaceholdersPublishStaticWebAssets">
+    <ItemGroup>
+      <_PublishImportMapHtml Include="@(_HtmlPublishCandidates)"
+                             Condition="'%(_HtmlPublishCandidates.RelativePath)' == 'index#[.{fingerprint}]?.html' or '%(_HtmlPublishCandidates.RelativePath)' == 'index.html'" />
+    </ItemGroup>
+    <Error Condition="'@(_HtmlPublishCandidates)' != '' and '@(_PublishImportMapHtml)' == ''"
+           Text="Could not match index.html in generated publish HTML asset placeholders." />
+    <Exec Condition="'@(_PublishImportMapHtml)' != ''"
+          Command="node &quot;$(MSBuildProjectDirectory)/../scripts/patch-csp-importmap.mjs&quot; @(_PublishImportMapHtml->'&quot;%(Identity)&quot;', ' ')" />
+  </Target>
+
 </Project>
