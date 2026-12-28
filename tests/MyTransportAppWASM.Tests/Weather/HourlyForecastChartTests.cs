@@ -505,4 +505,44 @@ public class HourlyForecastChartTests : BunitContext
     Assert.Equal("Sunrise 07:10", cut.Find("text.hourly-chart-sun-label--sunrise").TextContent);
     Assert.Equal("Sunset 19:20", cut.Find("text.hourly-chart-sun-label--sunset").TextContent);
   }
+
+  [Fact]
+  public void OpenMeteoDialogUsesHourlySunriseAndSunsetWhenOpenedFromRealtimeForecast()
+  {
+    var sunrise = MalaysiaTime.At(TargetDate.AddHours(7).AddMinutes(8));
+    var sunset = MalaysiaTime.At(TargetDate.AddHours(19).AddMinutes(16));
+    var realtimeSlice = Hour(14, 31.0, 0.5) with
+    {
+      Label = "Realtime",
+      Sunrise = null,
+      Sunset = null
+    };
+    var hourly = Enumerable.Range(0, 24)
+      .Select(h => Hour(h, 25.0 + h % 6, 0.3) with { Sunrise = sunrise, Sunset = sunset })
+      .ToList();
+
+    var planner = new Mock<IWeatherPlannerService>();
+    planner.Setup(s => s.GetHourlyForecastAsync(
+        It.IsAny<WeatherQuery>(),
+        It.IsAny<DateTime>(),
+        It.IsAny<bool>(),
+        It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new WeatherProviderResult { Periods = hourly });
+
+    Services.AddSingleton(planner.Object);
+    Services.AddCascadingValue(_ => new LanguageService(new HttpClient()));
+    JSInterop.Mode = JSRuntimeMode.Loose;
+
+    var cut = Render<OpenMeteoWeatherCard>(parameters => parameters
+      .Add(p => p.Query, new WeatherQuery { Latitude = 3.139, Longitude = 101.6869, PlaceName = "Kuala Lumpur" })
+      .Add(p => p.Result, new WeatherProviderResult { Periods = [realtimeSlice] })
+      .Add(p => p.FetchOutlook, false));
+
+    cut.Find(".forecast-realtime-button").Click();
+
+    Assert.Contains("Sunrise 07:08", cut.Find(".hourly-forecast-meta").TextContent);
+    Assert.Contains("Sunset 19:16", cut.Find(".hourly-forecast-meta").TextContent);
+    Assert.Equal("Sunrise 07:08", cut.Find("text.hourly-chart-sun-label--sunrise").TextContent);
+    Assert.Equal("Sunset 19:16", cut.Find("text.hourly-chart-sun-label--sunset").TextContent);
+  }
 }

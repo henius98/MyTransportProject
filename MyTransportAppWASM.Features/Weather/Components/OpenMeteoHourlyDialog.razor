@@ -41,16 +41,13 @@
       </div>
     </div>
     <div class="hourly-forecast-meta border-bottom small text-dim">
-      @if (selectedDay is { } day)
+      @if (EffectiveSunrise.HasValue)
       {
-        @if (day.Sunrise.HasValue)
-        {
-          <span><i class="bi bi-sunrise me-1" aria-hidden="true"></i>Sunrise @MalaysiaTime.Convert(day.Sunrise.Value).ToString("HH:mm")</span>
-        }
-        @if (day.Sunset.HasValue)
-        {
-          <span><i class="bi bi-sunset me-1" aria-hidden="true"></i>Sunset @MalaysiaTime.Convert(day.Sunset.Value).ToString("HH:mm")</span>
-        }
+        <span><i class="bi bi-sunrise me-1" aria-hidden="true"></i>Sunrise @MalaysiaTime.Convert(EffectiveSunrise.Value).ToString("HH:mm")</span>
+      }
+      @if (EffectiveSunset.HasValue)
+      {
+        <span><i class="bi bi-sunset me-1" aria-hidden="true"></i>Sunset @MalaysiaTime.Convert(EffectiveSunset.Value).ToString("HH:mm")</span>
       }
       <span>@MalaysiaTime.DisplayName</span>
       @if (!isHourlyLoading && hourlyPeriods.Count > 0)
@@ -91,8 +88,8 @@
       else if (hourlyView == HourlyForecastView.Chart)
       {
         <HourlyForecastChart Periods="hourlyPeriods"
-                             Sunrise="selectedDay?.Sunrise"
-                             Sunset="selectedDay?.Sunset"
+                             Sunrise="EffectiveSunrise"
+                             Sunset="EffectiveSunset"
                              ChartLabelId="@(DialogId + "-chart-label")" />
       }
       else
@@ -153,6 +150,12 @@
   private bool isLocationExpanded;
   private HourlyForecastView hourlyView = HourlyForecastView.Chart;
   private int hourlyRequestId;
+
+  private DateTimeOffset? EffectiveSunrise =>
+    hourlyPeriods.FirstOrDefault(p => p.Sunrise.HasValue)?.Sunrise ?? selectedDay?.Sunrise;
+
+  private DateTimeOffset? EffectiveSunset =>
+    hourlyPeriods.FirstOrDefault(p => p.Sunset.HasValue)?.Sunset ?? selectedDay?.Sunset;
 
   private enum HourlyForecastView
   {

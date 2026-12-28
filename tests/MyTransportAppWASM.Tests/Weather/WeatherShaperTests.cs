@@ -95,6 +95,43 @@ public class WeatherShaperTests
   }
 
   [Fact]
+  public void ShapeSlices_AttachesDailySunriseAndSunsetToMatchingHourlySlices()
+  {
+    using var document = JsonDocument.Parse("""
+            {
+              "utc_offset_seconds": 28800,
+              "hourly_units": { "wind_speed_10m": "km/h" },
+              "hourly": {
+                "time": ["2026-10-13T23:00", "2026-10-14T00:00", "2026-10-14T12:00"],
+                "temperature_2m": [26.0, 25.0, 32.0],
+                "precipitation_probability": [10, 20, 60],
+                "precipitation": [0.0, 0.2, 1.5],
+                "wind_speed_10m": [5.0, 6.0, 11.0],
+                "weather_code": [0, 1, 61]
+              },
+              "daily": {
+                "time": ["2026-10-14"],
+                "sunrise": ["2026-10-14T07:04"],
+                "sunset": ["2026-10-14T19:11"]
+              }
+            }
+            """);
+
+    var result = WeatherShaper.ShapeSlices(document, [], "Outlook");
+
+    Assert.Equal(3, result.Count);
+    Assert.Null(result[0].Sunrise);
+    Assert.Null(result[0].Sunset);
+
+    var expectedSunrise = new DateTimeOffset(2026, 10, 14, 7, 4, 0, TimeSpan.FromHours(8));
+    var expectedSunset = new DateTimeOffset(2026, 10, 14, 19, 11, 0, TimeSpan.FromHours(8));
+    Assert.Equal(expectedSunrise, result[1].Sunrise);
+    Assert.Equal(expectedSunset, result[1].Sunset);
+    Assert.Equal(expectedSunrise, result[2].Sunrise);
+    Assert.Equal(expectedSunset, result[2].Sunset);
+  }
+
+  [Fact]
   public void ShapeSlices_KeepsHourlyRainChancePrecipitationAndWindSeparate()
   {
     using var document = JsonDocument.Parse("""

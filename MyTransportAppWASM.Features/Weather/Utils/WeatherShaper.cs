@@ -39,17 +39,16 @@ namespace MyTransportAppWASM.Features.Weather.Utils
         return null;
       }
 
-      JsonElement? parallelNode = null;
-      bool isDaily = root.TryGetProperty("daily", out var daily);
-      if (isDaily) parallelNode = daily;
-      else if (root.TryGetProperty("hourly", out var hourly)) parallelNode = hourly;
+      bool hasHourly = root.TryGetProperty("hourly", out var hourly) && hourly.ValueKind == JsonValueKind.Object;
+      bool hasDaily = root.TryGetProperty("daily", out var daily) && daily.ValueKind == JsonValueKind.Object;
 
-      if (!parallelNode.HasValue || parallelNode.Value.ValueKind != JsonValueKind.Object)
+      if (!hasHourly && !hasDaily)
       {
         return null;
       }
 
-      var node = parallelNode.Value;
+      bool isDaily = !hasHourly;
+      var node = isDaily ? daily : hourly;
       if (!node.TryGetProperty("time", out var timeArray) || timeArray.ValueKind != JsonValueKind.Array)
       {
         return null;
@@ -65,6 +64,8 @@ namespace MyTransportAppWASM.Features.Weather.Utils
       JsonElement? uvArray = isDaily && node.TryGetProperty("uv_index_max", out var uvValues) ? uvValues : null;
       JsonElement? sunriseArray = isDaily && node.TryGetProperty("sunrise", out var sunriseValues) ? sunriseValues : null;
       JsonElement? sunsetArray = isDaily && node.TryGetProperty("sunset", out var sunsetValues) ? sunsetValues : null;
+      Dictionary<DateTime, (DateTimeOffset? Sunrise, DateTimeOffset? Sunset)>? dailySunTimes =
+        !isDaily && hasDaily ? BuildDailySunTimes(daily, utcOffset) : null;
       JsonElement? weatherCodeArray = GetPropertyAnyName(node, WeatherCodeNames);
       string windUnit = root.TryGetProperty(isDaily ? "daily_units" : "hourly_units", out var units) && units.ValueKind == JsonValueKind.Object
         && units.TryGetProperty(isDaily ? "wind_speed_10m_max" : "wind_speed_10m", out var unit) && unit.ValueKind == JsonValueKind.String
@@ -90,6 +91,15 @@ namespace MyTransportAppWASM.Features.Weather.Utils
           (summary, icon) = MapWmoCode(weatherCodeDouble.Value, IsNight(time));
         }
 
+        DateTimeOffset? sunrise = isDaily ? GetArrayDate(sunriseArray, i, utcOffset) : null;
+        DateTimeOffset? sunset = isDaily ? GetArrayDate(sunsetArray, i, utcOffset) : null;
+        if (!isDaily && dailySunTimes is not null
+            && dailySunTimes.TryGetValue(MalaysiaTime.Convert(time).Date, out var sunTimes))
+        {
+          sunrise = sunTimes.Sunrise;
+          sunset = sunTimes.Sunset;
+        }
+
         results.Add(new WeatherTimeSlice
         {
           Label = label,
@@ -101,14 +111,48 @@ namespace MyTransportAppWASM.Features.Weather.Utils
           PrecipitationMm = precip,
           Wind = wind.HasValue ? $"{wind:0.#} {windUnit}" : null,
           UvIndex = GetArrayNumber(uvArray, i),
-          Sunrise = GetArrayDate(sunriseArray, i, utcOffset),
-          Sunset = GetArrayDate(sunsetArray, i, utcOffset),
+          Sunrise = sunrise,
+          Sunset = sunset,
           Summary = summary,
           Icon = icon
         });
       }
 
       return results.Count > 0 ? results : null;
+    }
+
+    private static Dictionary<DateTime, (DateTimeOffset? Sunrise, DateTimeOffset? Sunset)>? BuildDailySunTimes(
+      JsonElement daily,
+      TimeSpan? utcOffset)
+    {
+      JsonElement? sunriseArray = daily.TryGetProperty("sunrise", out var sunriseValues) ? sunriseValues : null;
+      JsonElement? sunsetArray = daily.TryGetProperty("sunset", out var sunsetValues) ? sunsetValues : null;
+      int sunCount = Math.Max(GetArrayLength(sunriseArray), GetArrayLength(sunsetArray));
+      if (sunCount == 0)
+      {
+        return null;
+      }
+
+      JsonElement? timeArray = daily.TryGetProperty("time", out var timeValues) ? timeValues : null;
+      var lookup = new Dictionary<DateTime, (DateTimeOffset? Sunrise, DateTimeOffset? Sunset)>(sunCount);
+
+      for (int i = 0; i < sunCount; i++)
+      {
+        DateTimeOffset? sunrise = GetArrayDate(sunriseArray, i, utcOffset);
+        DateTimeOffset? sunset = GetArrayDate(sunsetArray, i, utcOffset);
+        if (!sunrise.HasValue && !sunset.HasValue)
+        {
+          continue;
+        }
+
+        DateTimeOffset? dayAnchor = GetArrayDate(timeArray, i, utcOffset) ?? sunrise ?? sunset;
+        if (dayAnchor.HasValue)
+        {
+          lookup[MalaysiaTime.Convert(dayAnchor.Value).Date] = (sunrise, sunset);
+        }
+      }
+
+      return lookup.Count > 0 ? lookup : null;
     }
 
     internal static IReadOnlyList<WeatherTimeSlice>? ShapeForecastArray(JsonElement root, string label)
