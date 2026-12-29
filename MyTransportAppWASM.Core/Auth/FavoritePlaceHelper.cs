@@ -76,16 +76,17 @@ public static class FavoritePlaceHelper
     };
   }
 
-  public static List<FavoritePlace> NormalizeList(IReadOnlyList<FavoritePlace> places)
+  public static List<FavoritePlace> NormalizeList(IReadOnlyList<FavoritePlace> places, int? maxFavoritePlaces = null)
   {
     ArgumentNullException.ThrowIfNull(places);
+    var limit = maxFavoritePlaces ?? UserSettingsOptions.Default.MaxFavoritePlaces;
 
-    var normalized = new List<FavoritePlace>(Math.Min(places.Count, UserSettings.MaxFavoritePlaces));
+    var normalized = new List<FavoritePlace>(Math.Min(places.Count, limit));
     var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     foreach (var place in places)
     {
-      if (normalized.Count >= UserSettings.MaxFavoritePlaces) break;
+      if (normalized.Count >= limit) break;
       var item = NormalizePlace(place);
       if (item is null || !seenIds.Add(item.Id)) continue;
       normalized.Add(item);
@@ -99,13 +100,15 @@ public static class FavoritePlaceHelper
     FavoritePlace draft,
     out List<FavoritePlace> updated,
     out bool limitReached,
-    string? replaceId = null)
+    string? replaceId = null,
+    int? maxFavoritePlaces = null)
   {
     ArgumentNullException.ThrowIfNull(current);
     ArgumentNullException.ThrowIfNull(draft);
+    var limit = maxFavoritePlaces ?? UserSettingsOptions.Default.MaxFavoritePlaces;
 
     limitReached = false;
-    var existing = NormalizeList(current);
+    var existing = NormalizeList(current, limit);
     var kind = NormalizeKind(draft.Kind);
     var candidateId = kind switch
     {
@@ -138,10 +141,10 @@ public static class FavoritePlaceHelper
       return true;
     }
 
-    if (existing.Count >= UserSettings.MaxFavoritePlaces)
+    if (existing.Count >= limit)
     {
       limitReached = true;
-      updated = NormalizeList(current);
+      updated = NormalizeList(current, limit);
       return false;
     }
 

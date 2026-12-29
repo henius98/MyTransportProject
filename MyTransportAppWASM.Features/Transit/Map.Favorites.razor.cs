@@ -131,7 +131,8 @@ public partial class Map
       return;
     }
 
-    if (favoriteRoutes.Count >= MyTransportAppWASM.Core.Auth.UserSettings.MaxFavoriteRoutes)
+    var maxFavoriteRoutes = UserSettingsConfig.MaxFavoriteRoutes;
+    if (favoriteRoutes.Count >= maxFavoriteRoutes)
     {
       var format = Language["FavoriteRoutesLimitReachedFormat"];
       if (string.Equals(format, "FavoriteRoutesLimitReachedFormat", StringComparison.Ordinal))
@@ -142,7 +143,7 @@ public partial class Map
       favoriteStatusMessage = string.Format(
         CultureInfo.CurrentCulture,
         format,
-        MyTransportAppWASM.Core.Auth.UserSettings.MaxFavoriteRoutes);
+        maxFavoriteRoutes);
       isFavoriteErrorStatus = true;
       StateHasChanged();
       return;

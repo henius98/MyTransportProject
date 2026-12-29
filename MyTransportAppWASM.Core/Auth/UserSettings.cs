@@ -79,9 +79,6 @@ namespace MyTransportAppWASM.Core.Auth
 
   public record UserSettings
   {
-    public const int MaxFavoriteRoutes = 10;
-    public const int MaxFavoritePlaces = 10;
-
     public string? Theme { get; set; }
     public string? Language { get; set; }
     public bool? HasSeenWelcome { get; set; }

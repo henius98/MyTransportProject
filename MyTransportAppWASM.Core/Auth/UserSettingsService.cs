@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.JSInterop;
 using System.Text.Json;
 
@@ -50,6 +51,7 @@ namespace MyTransportAppWASM.Core.Auth
     private readonly IAuthSessionService _authSession;
     private readonly FirebaseClientService _firebase;
     private readonly JsModuleLoader _connectivityModule;
+    private readonly UserSettingsOptions _userSettingsOptions;
     private readonly ILogger<UserSettingsService> _logger;
 
     private UserSettings? _cachedSettings;
@@ -69,12 +71,14 @@ namespace MyTransportAppWASM.Core.Auth
         IAuthSessionService authSession,
         FirebaseClientService firebase,
         IJSRuntime jsRuntime,
+        IOptions<UserSettingsOptions>? userSettingsOptions = null,
         ILogger<UserSettingsService>? logger = null)
     {
       _localStorage = localStorage;
       _authSession = authSession;
       _firebase = firebase;
       _connectivityModule = new JsModuleLoader(jsRuntime, ConnectivityModulePath);
+      _userSettingsOptions = userSettingsOptions?.Value ?? UserSettingsOptions.Default;
       _logger = logger ?? NullLogger<UserSettingsService>.Instance;
       _authSession.StateChanged += HandleAuthStateChanged;
     }
@@ -300,7 +304,7 @@ namespace MyTransportAppWASM.Core.Auth
     public async Task UpdateFavoritePlacesAsync(IReadOnlyList<FavoritePlace> favoritePlaces)
     {
       ArgumentNullException.ThrowIfNull(favoritePlaces);
-      var normalized = FavoritePlaceHelper.NormalizeList(favoritePlaces);
+      var normalized = FavoritePlaceHelper.NormalizeList(favoritePlaces, _userSettingsOptions.MaxFavoritePlaces);
       await UpdateSettingsAsync(
           settings => settings with { FavoritePlaces = normalized },
           "favoritePlaces");
@@ -315,14 +319,15 @@ namespace MyTransportAppWASM.Core.Auth
           "weatherComfort");
     }
 
-    private static List<FavoriteRoute> NormalizeFavoriteRoutes(IReadOnlyList<FavoriteRoute> favoriteRoutes)
+    private List<FavoriteRoute> NormalizeFavoriteRoutes(IReadOnlyList<FavoriteRoute> favoriteRoutes)
     {
-      var result = new List<FavoriteRoute>(Math.Min(favoriteRoutes.Count, UserSettings.MaxFavoriteRoutes));
+      var limit = _userSettingsOptions.MaxFavoriteRoutes;
+      var result = new List<FavoriteRoute>(Math.Min(favoriteRoutes.Count, limit));
       var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
       foreach (var route in favoriteRoutes)
       {
-        if (result.Count >= UserSettings.MaxFavoriteRoutes) break;
+        if (result.Count >= limit) break;
         if (route is null) continue;
 
         var id = UserSettings.NormalizeText(route.Id, FavoriteRoute.MaxIdLength);

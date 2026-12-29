@@ -45,7 +45,7 @@ public class FavoritePlaceHelperTests
   [Fact]
   public void TryUpsert_EnforcesMaxFavoritePlacesLimitForNewEntries()
   {
-    var full = Enumerable.Range(0, UserSettings.MaxFavoritePlaces)
+    var full = Enumerable.Range(0, UserSettingsOptions.Default.MaxFavoritePlaces)
       .Select(i => new FavoritePlace
       {
         Id = $"place-{i}",
@@ -65,13 +65,13 @@ public class FavoritePlaceHelperTests
 
     Assert.False(ok);
     Assert.True(limitReached);
-    Assert.Equal(UserSettings.MaxFavoritePlaces, updated.Count);
+    Assert.Equal(UserSettingsOptions.Default.MaxFavoritePlaces, updated.Count);
   }
 
   [Fact]
   public void TryUpsert_WithReplaceId_SwitchesKindWithoutDuplicatingEvenAtLimit()
   {
-    var full = Enumerable.Range(0, UserSettings.MaxFavoritePlaces)
+    var full = Enumerable.Range(0, UserSettingsOptions.Default.MaxFavoritePlaces)
       .Select(i => new FavoritePlace
       {
         Id = $"place-{i}",
@@ -92,7 +92,7 @@ public class FavoritePlaceHelperTests
 
     Assert.True(promotedOk);
     Assert.False(limitReached);
-    Assert.Equal(UserSettings.MaxFavoritePlaces, promoted.Count);
+    Assert.Equal(UserSettingsOptions.Default.MaxFavoritePlaces, promoted.Count);
     Assert.Equal(FavoritePlace.KindHome, promoted[0].Id);
     Assert.DoesNotContain(promoted, p => p.Id == "place-0");
 
@@ -105,7 +105,7 @@ public class FavoritePlaceHelperTests
 
     Assert.True(demotedOk);
     Assert.False(limitReached);
-    Assert.Equal(UserSettings.MaxFavoritePlaces, demoted.Count);
+    Assert.Equal(UserSettingsOptions.Default.MaxFavoritePlaces, demoted.Count);
     Assert.DoesNotContain(demoted, p => p.Id == FavoritePlace.KindHome);
     Assert.Contains(demoted, p => p.Kind == FavoritePlace.KindCustom && p.Label == "Old Home");
   }

@@ -1266,7 +1266,7 @@ public class MapComponentRenderingTests
   [Fact]
   public async Task Map_ToggleFavoriteRoute_EnforcesLimitWithoutDuplicateAlert_AndTogglesExistingOff()
   {
-    var existingRoutes = Enumerable.Range(1, UserSettings.MaxFavoriteRoutes)
+    var existingRoutes = Enumerable.Range(1, UserSettingsOptions.Default.MaxFavoriteRoutes)
       .Select(i =>
       {
         var route = new EnrichedRoute
@@ -1350,7 +1350,7 @@ public class MapComponentRenderingTests
 
       Assert.Null(persistedFavorites);
       var html = root.ToHtmlString();
-      var limitText = $"You can save up to {UserSettings.MaxFavoriteRoutes} favorite routes. Remove one to add another.";
+      var limitText = $"You can save up to {UserSettingsOptions.Default.MaxFavoriteRoutes} favorite routes. Remove one to add another.";
       Assert.Equal(1, html.Split(limitText, StringSplitOptions.None).Length - 1);
       Assert.Equal(1, html.Split("role=\"alert\"", StringSplitOptions.None).Length - 1);
 
@@ -1360,7 +1360,7 @@ public class MapComponentRenderingTests
       await (Task)toggleFavorite.Invoke(mapComponent, [firstRoute])!;
 
       Assert.NotNull(persistedFavorites);
-      Assert.Equal(UserSettings.MaxFavoriteRoutes - 1, persistedFavorites!.Count);
+      Assert.Equal(UserSettingsOptions.Default.MaxFavoriteRoutes - 1, persistedFavorites!.Count);
       Assert.DoesNotContain(persistedFavorites, r => r.Id == existingRoutes[0].Id);
       Assert.DoesNotContain(limitText, root.ToHtmlString());
     });

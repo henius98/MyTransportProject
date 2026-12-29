@@ -20,6 +20,7 @@ namespace MyTransportAppWASM
       var cacheExpiration = AppOptionsBinder.BindCacheExpirationOptions(builder.Configuration.GetSection(CacheExpirationOptions.SectionName));
       builder.Services.AddSingleton(Options.Create(cacheExpiration));
       builder.Services.AddSingleton(Options.Create(AppOptionsBinder.BindDefaultLocationOptions(builder.Configuration.GetSection(DefaultLocationOptions.SectionName))));
+      builder.Services.AddSingleton(Options.Create(AppOptionsBinder.BindUserSettingsOptions(builder.Configuration.GetSection(UserSettingsOptions.SectionName))));
 
       // Browser requests already share the browser's connection pool. Keep failures
       // bounded without pulling a server-oriented retry/circuit-breaker stack into WASM.

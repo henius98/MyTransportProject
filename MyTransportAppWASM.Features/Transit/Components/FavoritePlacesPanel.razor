@@ -1,7 +1,11 @@
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Options
+@inject IServiceProvider Services
+
 <section class="favorite-places mb-3" aria-labelledby="saved-places-heading">
   <div class="favorites-section-header mb-2">
     <h2 id="saved-places-heading" class="favorites-section-heading m-0">@T("SavedPlacesHeading", "Saved Places")</h2>
-    @if (!_isEditorOpen && FavoritePlaces.Count < UserSettings.MaxFavoritePlaces)
+    @if (!_isEditorOpen && FavoritePlaces.Count < MaxFavoritePlaces)
     {
       <button type="button"
               class="btn btn--secondary btn--sm favorites-section-add"
@@ -27,7 +31,7 @@
   else if (!_hasHome || !_hasWork)
   {
     <div class="favorite-places__presets mb-2">
-      @if (!_hasHome && FavoritePlaces.Count < UserSettings.MaxFavoritePlaces)
+      @if (!_hasHome && FavoritePlaces.Count < MaxFavoritePlaces)
       {
         <button type="button"
                 class="btn btn--secondary btn--sm"
@@ -35,7 +39,7 @@
           <span aria-hidden="true">🏠</span> @T("SetHomeBtn", "Set Home")
         </button>
       }
-      @if (!_hasWork && FavoritePlaces.Count < UserSettings.MaxFavoritePlaces)
+      @if (!_hasWork && FavoritePlaces.Count < MaxFavoritePlaces)
       {
         <button type="button"
                 class="btn btn--secondary btn--sm"
@@ -93,6 +97,10 @@
 </section>
 
 @code {
+  private int MaxFavoritePlaces =>
+    Services.GetService<IOptions<UserSettingsOptions>>()?.Value.MaxFavoritePlaces
+    ?? UserSettingsOptions.Default.MaxFavoritePlaces;
+
   [CascadingParameter]
   private LanguageService? Language { get; set; }
 

@@ -1,3 +1,7 @@
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Options
+@inject IServiceProvider Services
+
 <div class="favorite-place-chips" role="group" aria-label="@T("SavedPlacesHeading", "Saved Places")">
   @if (ShowTargetToggle && FavoritePlaces.Count > 0)
   {
@@ -25,7 +29,7 @@
 
   @if (OnQuickSetup.HasDelegate)
   {
-    @if (!_hasHome && FavoritePlaces.Count < UserSettings.MaxFavoritePlaces)
+    @if (!_hasHome && FavoritePlaces.Count < MaxFavoritePlaces)
     {
       <button type="button"
               class="favorite-place-chip favorite-place-chip--setup"
@@ -34,7 +38,7 @@
         <span>+ @T("PlaceHome", "Home")</span>
       </button>
     }
-    @if (!_hasWork && FavoritePlaces.Count < UserSettings.MaxFavoritePlaces)
+    @if (!_hasWork && FavoritePlaces.Count < MaxFavoritePlaces)
     {
       <button type="button"
               class="favorite-place-chip favorite-place-chip--setup"
@@ -47,6 +51,10 @@
 </div>
 
 @code {
+  private int MaxFavoritePlaces =>
+    Services.GetService<IOptions<UserSettingsOptions>>()?.Value.MaxFavoritePlaces
+    ?? UserSettingsOptions.Default.MaxFavoritePlaces;
+
   [CascadingParameter]
   private LanguageService? Language { get; set; }
 

@@ -244,7 +244,7 @@ public class UserSettingsServiceTests
 
     var saved = await h.Settings.GetSettingsAsync();
     Assert.NotNull(saved.FavoriteRoutes);
-    Assert.Equal(UserSettings.MaxFavoriteRoutes, saved.FavoriteRoutes!.Count);
+    Assert.Equal(UserSettingsOptions.Default.MaxFavoriteRoutes, saved.FavoriteRoutes!.Count);
     Assert.Equal("fav-1", saved.FavoriteRoutes[0].Id);
     Assert.Equal("KL Sentral", saved.FavoriteRoutes[0].Origin);
     Assert.Equal("KLCC", saved.FavoriteRoutes[0].Destination);
@@ -257,7 +257,7 @@ public class UserSettingsServiceTests
     saved.FavoriteRoutes.Clear();
 
     var reloaded = await h.Settings.GetSettingsAsync();
-    Assert.Equal(UserSettings.MaxFavoriteRoutes, reloaded.FavoriteRoutes!.Count);
+    Assert.Equal(UserSettingsOptions.Default.MaxFavoriteRoutes, reloaded.FavoriteRoutes!.Count);
     Assert.Equal("KL Sentral", reloaded.FavoriteRoutes[0].Origin);
   }
 

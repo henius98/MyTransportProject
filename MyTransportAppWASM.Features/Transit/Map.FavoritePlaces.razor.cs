@@ -1,15 +1,25 @@
 using System.Globalization;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace MyTransportAppWASM.Features.Transit;
 
 public partial class Map
 {
+  [Inject]
+  private IServiceProvider Services { get; set; } = default!;
+
+  private UserSettingsOptions UserSettingsConfig =>
+    Services.GetService<IOptions<UserSettingsOptions>>()?.Value ?? UserSettingsOptions.Default;
+
   private async Task<bool> SaveFavoritePlaceAsync(FavoritePlace draft, string? replacingId)
   {
     if (draft is null || !await EnsureFavoritesLoadedAsync()) return false;
 
-    if (!FavoritePlaceHelper.TryUpsert(favoritePlaces, draft, out var updated, out var limitReached, replacingId))
+    var maxFavoritePlaces = UserSettingsConfig.MaxFavoritePlaces;
+    if (!FavoritePlaceHelper.TryUpsert(favoritePlaces, draft, out var updated, out var limitReached, replacingId, maxFavoritePlaces))
     {
       if (limitReached)
       {
@@ -19,7 +29,7 @@ public partial class Map
         favoriteStatusMessage = string.Format(
           CultureInfo.CurrentCulture,
           format,
-          MyTransportAppWASM.Core.Auth.UserSettings.MaxFavoritePlaces);
+          maxFavoritePlaces);
         isFavoriteErrorStatus = true;
         StateHasChanged();
       }

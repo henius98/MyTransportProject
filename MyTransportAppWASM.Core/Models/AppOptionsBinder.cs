@@ -33,6 +33,16 @@ namespace MyTransportAppWASM.Core.Models
       Longitude = ParseNullableDouble(section["Longitude"])
     };
 
+    public static UserSettingsOptions BindUserSettingsOptions(IConfigurationSection section)
+    {
+      var defaults = UserSettingsOptions.Default;
+      return new UserSettingsOptions
+      {
+        MaxFavoriteRoutes = ParsePositiveInt(section["MaxFavoriteRoutes"], defaults.MaxFavoriteRoutes),
+        MaxFavoritePlaces = ParsePositiveInt(section["MaxFavoritePlaces"], defaults.MaxFavoritePlaces)
+      };
+    }
+
     public static FirebaseOptions BindFirebaseOptions(IConfigurationSection section) => new()
     {
       ApiKey = section["apiKey"],
