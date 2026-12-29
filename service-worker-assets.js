@@ -1,5 +1,5 @@
 self.assetsManifest = {
-  "version": "AsHfczCX",
+  "version": "9cAp/HWq",
   "assets": [
     {
       "hash": "sha256-vrHj8Ns3qtrPDZHbdvz8KtQTrmwylIpRmuVlSzdlfUw=",
@@ -66,20 +66,20 @@ self.assetsManifest = {
       "url": "_framework/Microsoft.JSInterop.mmjslvxjps.wasm"
     },
     {
-      "hash": "sha256-RoM78SXVLteQ1LgVYdZjL0XCu7rGdU8aDNU19uyLAc8=",
-      "url": "_framework/MyTransportAppWASM.65cd6eg97p.wasm"
+      "hash": "sha256-8uoGUz4cIHxYm9di7mqgIzD0YdFnhgqF46cX3AEY9sw=",
+      "url": "_framework/MyTransportAppWASM.2gvzhgbrhm.wasm"
     },
     {
-      "hash": "sha256-oEmuRKZniKRs8ijGb26vnCaRiNPoBFL8AXtA0zoGmLk=",
-      "url": "_framework/MyTransportAppWASM.Core.0k9hjr8pfs.wasm"
+      "hash": "sha256-Wb0CkGaWv4eGNMXDuRVqm4x3s+Mp+Z3eGjjJrXHPOKk=",
+      "url": "_framework/MyTransportAppWASM.Core.brd87lvix4.wasm"
     },
     {
-      "hash": "sha256-32gmnGQCrdkTG/L1WQj9kL58BmNhFeeu0DjNvvZGdBA=",
-      "url": "_framework/MyTransportAppWASM.Features.3fo9p36e9h.wasm"
+      "hash": "sha256-Q6N7jpCDHH0itutx4dWWxs1rQorcqndCnjDg1E82u7g=",
+      "url": "_framework/MyTransportAppWASM.Features.30syx4hmh0.wasm"
     },
     {
-      "hash": "sha256-0kdHJF7qvzt6ZgLHuCrbHa9xRS8zNcJEEzl8XPo81tk=",
-      "url": "_framework/MyTransportAppWASM.Gtfs.2obrsegpc4.wasm"
+      "hash": "sha256-Zuo+1wamXf2kggsvkKuGs4bX5UdQ+QNWTWXXC8zo1hQ=",
+      "url": "_framework/MyTransportAppWASM.Gtfs.evjk0xlskd.wasm"
     },
     {
       "hash": "sha256-pDRDLFDX1tqu7j2glYoTE/80CNEqEcpJJWWYD+wzlVs=",
@@ -170,8 +170,8 @@ self.assetsManifest = {
       "url": "_framework/blazor.webassembly.sqtsbfbg9z.js"
     },
     {
-      "hash": "sha256-fMu8qXAzc1CSlizNFVXBLoQfXFYhDfL4EQ2HfZpN3LE=",
-      "url": "_framework/dotnet.g19vprna8b.js"
+      "hash": "sha256-1hHgqCcJTU5OmRylK18eyv5TgzmuArG/GBg9aS8CdN0=",
+      "url": "_framework/dotnet.m8m5m39rcl.js"
     },
     {
       "hash": "sha256-65zLeS6Z6cNIOn0Zyx32zvCOU4tr5/cezneGYgFJ/mM=",
@@ -186,7 +186,7 @@ self.assetsManifest = {
       "url": "_framework/dotnet.runtime.l54crp4aof.js"
     },
     {
-      "hash": "sha256-O9L4uGJ0903Ny4m73liMdz0lXDkb6dF0jkL+b+PqDdo=",
+      "hash": "sha256-NR3fo9SCj/el/+DY10bVwDuAk07DJNvn8/4mWzza8X0=",
       "url": "appsettings.json"
     },
     {
@@ -238,7 +238,7 @@ self.assetsManifest = {
       "url": "icon-512.png"
     },
     {
-      "hash": "sha256-UE3GHEJjOb5StKb8FnjMWCq0bDqT6A8ZqtpNj0k5HHI=",
+      "hash": "sha256-+NrxvaMMTFTGK41kZGd8dA8xE1lZtuEKgJhO8KLT4LA=",
       "url": "index.html"
     },
     {
