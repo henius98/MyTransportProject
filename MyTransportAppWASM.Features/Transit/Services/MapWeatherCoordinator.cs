@@ -20,6 +20,10 @@ public sealed class MapWeatherCoordinator : IDisposable
   private readonly IBrowserStorageService _storage;
   private readonly ILogger<MapWeatherCoordinator> _logger;
   private readonly Func<DateTimeOffset> _utcNow;
+  private readonly IApiKeyRotationService? _apiKeyRotation;
+  private readonly HttpClient? _probeClient;
+  private readonly string? _openWeatherLayer;
+  private string? _rainRadarTileUrlTemplate;
 
   private readonly BoundedCache<MapPointWeatherSnapshot> _lastCenterSnapshots = new(MaxFallbackEntries);
   private readonly BoundedCache<RouteEndpointWeatherBadge> _lastEndpointBadges = new(MaxFallbackEntries);
@@ -31,8 +35,8 @@ public sealed class MapWeatherCoordinator : IDisposable
   public MapWeatherViewPreferences Preferences { get; private set; } = new();
   public MapPointWeatherSnapshot? CenterSnapshot { get; private set; }
   public RouteWeatherSummary? ActiveRouteWeather { get; private set; }
-  public string? RainRadarTileUrlTemplate { get; }
-  public bool HasRainRadarTileSource => !string.IsNullOrEmpty(RainRadarTileUrlTemplate);
+  public string? RainRadarTileUrlTemplate => _rainRadarTileUrlTemplate;
+  public bool HasRainRadarTileSource => !string.IsNullOrEmpty(_rainRadarTileUrlTemplate);
   public bool IsRainRadarActiveOnMap => Preferences.ShowRainRadar && HasRainRadarTileSource;
   public bool IsRainRadarMissingApiKey => Preferences.ShowRainRadar && !HasRainRadarTileSource;
   public bool IsCenterUnavailable { get; private set; }
@@ -47,8 +51,10 @@ public sealed class MapWeatherCoordinator : IDisposable
     IWeatherPlannerService weatherPlanner,
     IBrowserStorageService storage,
     ILogger<MapWeatherCoordinator> logger,
-    IConfiguration? configuration = null)
-    : this(weatherPlanner, storage, logger, () => DateTimeOffset.UtcNow, configuration)
+    IConfiguration? configuration = null,
+    IApiKeyRotationService? apiKeyRotation = null,
+    IAppHttpClientFactory? httpClients = null)
+    : this(weatherPlanner, storage, logger, () => DateTimeOffset.UtcNow, configuration, apiKeyRotation, httpClients?.ExternalApi)
   {
   }
 
@@ -57,19 +63,100 @@ public sealed class MapWeatherCoordinator : IDisposable
     IBrowserStorageService storage,
     ILogger<MapWeatherCoordinator> logger,
     Func<DateTimeOffset> utcNow,
-    IConfiguration? configuration = null)
+    IConfiguration? configuration = null,
+    IApiKeyRotationService? apiKeyRotation = null,
+    HttpClient? probeClient = null)
   {
     _weatherPlanner = weatherPlanner;
     _storage = storage;
     _logger = logger;
     _utcNow = utcNow;
-    RainRadarTileUrlTemplate = BuildOpenWeatherTileUrlTemplate(
+    _apiKeyRotation = apiKeyRotation;
+    _probeClient = probeClient;
+    _openWeatherLayer = configuration?["OpenWeatherMap:Layer"];
+    _rainRadarTileUrlTemplate = BuildOpenWeatherTileUrlTemplate(
       configuration?["OpenWeatherMap:ApiKey"],
-      configuration?["OpenWeatherMap:Layer"]);
+      _openWeatherLayer);
   }
 
   public string? GetActiveRainRadarTileUrlTemplate() =>
-    IsRainRadarActiveOnMap ? RainRadarTileUrlTemplate : null;
+    IsRainRadarActiveOnMap ? _rainRadarTileUrlTemplate : null;
+
+  public async Task<string?> ResolveRainRadarTileUrlTemplateAsync(
+    bool probeTile = true,
+    CancellationToken cancellationToken = default)
+  {
+    if (_apiKeyRotation is null)
+    {
+      return _rainRadarTileUrlTemplate;
+    }
+
+    var candidates = await _apiKeyRotation.GetOrderedCandidatesAsync(ApiKeyProvider.OpenWeatherMap, cancellationToken);
+    foreach (var candidate in candidates)
+    {
+      var template = BuildOpenWeatherTileUrlTemplate(candidate, _openWeatherLayer);
+      if (string.IsNullOrEmpty(template)) continue;
+
+      if (probeTile && _probeClient is not null)
+      {
+        var failureKind = await ProbeOpenWeatherTileAsync(template, cancellationToken);
+        if (failureKind is { } kind)
+        {
+          await _apiKeyRotation.ReportFailureAsync(ApiKeyProvider.OpenWeatherMap, candidate, kind, CancellationToken.None);
+          continue;
+        }
+      }
+
+      _rainRadarTileUrlTemplate = template;
+      return template;
+    }
+
+    _rainRadarTileUrlTemplate = null;
+    return null;
+  }
+
+  private async Task<ApiKeyFailureKind?> ProbeOpenWeatherTileAsync(string template, CancellationToken cancellationToken)
+  {
+    var probeUrl = template
+      .Replace("{z}", "6", StringComparison.Ordinal)
+      .Replace("{x}", "50", StringComparison.Ordinal)
+      .Replace("{y}", "31", StringComparison.Ordinal);
+
+    try
+    {
+      using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+      timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+      using var request = new HttpRequestMessage(HttpMethod.Get, probeUrl);
+      using var response = await _probeClient!.SendAsync(
+        request,
+        HttpCompletionOption.ResponseHeadersRead,
+        timeoutCts.Token);
+
+      if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+      {
+        return ApiKeyFailureKind.AuthQuarantine;
+      }
+
+      if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+      {
+        return ApiKeyFailureKind.QuotaCooldown;
+      }
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+      throw;
+    }
+    catch (Exception ex)
+    {
+      // Offline or transient network failures must not penalize the active key.
+      if (_logger.IsEnabled(LogLevel.Debug))
+      {
+        _logger.LogDebug("OpenWeatherMap tile probe skipped due to network error: {Message}", ex.Message);
+      }
+    }
+
+    return null;
+  }
 
   public static string? BuildOpenWeatherTileUrlTemplate(string? apiKey, string? layer = null)
   {

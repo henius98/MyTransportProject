@@ -13,6 +13,9 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   [Inject] private IUserSettingsService UserSettings { get; set; } = default!;
   [Inject] private ILogger<Map> Logger { get; set; } = default!;
 
+  private NavigationManager? Navigation => GetOptionalService<NavigationManager>();
+  private IApiKeyRotationService? ApiKeyRotation => GetOptionalService<IApiKeyRotationService>();
+  private AppStateService? AppState => GetOptionalService<AppStateService>();
   private TransitMapSession Session => GetFeatureService<TransitMapSession>();
   private MapWeatherCoordinator MapWeather => GetFeatureService<MapWeatherCoordinator>();
   private IPlaceResolutionService PlaceResolution => GetFeatureService<IPlaceResolutionService>();
@@ -35,6 +38,9 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   private bool isSearchPanelCollapsed;
   private bool isUserMarkerPinned;
   private bool isLocatingUser;
+  private bool showGoogleMapsKeyReloadBanner;
+  private bool hasUserInteractedWithRoute;
+  private string _bootstrappedGoogleMapsKey = string.Empty;
   private const int MinLocateZoom = 15;
   private Task _autocompleteTask = Task.CompletedTask;
   private Task _pollingTask = Task.CompletedTask;
@@ -365,6 +371,20 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     try
     {
       objRef = DotNetObjectReference.Create(this);
+      if (ApiKeyRotation is not null)
+      {
+        ApiKeyRotation.KeysChanged += HandleApiKeysChanged;
+      }
+
+      // Restore route planner inputs if we just reloaded to switch Google Maps keys mid-session.
+      var stashedRoute = ApiKeyRotation is not null
+        ? await ApiKeyRotation.ConsumeMapRouteInputsAsync(_cts.Token)
+        : null;
+      if (!_isDisposed && stashedRoute is not null)
+      {
+        ApplyStashedRouteInputs(stashedRoute);
+      }
+
       // Start GPS/cache lookup concurrently with module loading so initial center is ready sooner
       var locationTask = LocationService.GetCurrentLocationAsync();
       var weatherPrefsTask = MapWeather.LoadPreferencesAsync();
@@ -382,6 +402,22 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
 
       if (_isDisposed) return;
 
+      if (stashedRoute is not null)
+      {
+        await _autocompleteTask;
+        if (!_isDisposed && _mapAdapter.IsLoaded)
+        {
+          if (!string.IsNullOrEmpty(origin))
+          {
+            await _mapAdapter.SetAutocompleteValueAsync("origin-input", origin);
+          }
+          if (!string.IsNullOrEmpty(destination))
+          {
+            await _mapAdapter.SetAutocompleteValueAsync("destination-input", destination);
+          }
+        }
+      }
+
       await weatherPrefsTask;
       if (!_isDisposed && _mapAdapter.IsLoaded && !Session.MapAuthFailed)
       {
@@ -392,11 +428,15 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
             "Enable viewport weather reporting failed");
         }
 
-        if (MapWeather.IsRainRadarActiveOnMap)
+        if (MapWeather.Preferences.ShowRainRadar)
         {
-          await TryInvokeMapCleanupAsync(
-            () => _mapAdapter.SetWeatherTileOverlayAsync(MapWeather.GetActiveRainRadarTileUrlTemplate()),
-            "Enable weather radar overlay failed");
+          var radarTemplate = await MapWeather.ResolveRainRadarTileUrlTemplateAsync(cancellationToken: _cts.Token);
+          if (!_isDisposed && !string.IsNullOrEmpty(radarTemplate))
+          {
+            await TryInvokeMapCleanupAsync(
+              () => _mapAdapter.SetWeatherTileOverlayAsync(radarTemplate),
+              "Enable weather radar overlay failed");
+          }
         }
 
         if (!_isDisposed && MapWeather.Preferences.AnyEnabled)
@@ -459,7 +499,10 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     try
     {
       Session.ResetAuthFailure();
-      var apiKey = Config["GoogleMaps:ApiKey"] ?? string.Empty;
+      var apiKey = await ResolveGoogleMapsApiKeyAsync();
+      if (_isDisposed) return;
+      _bootstrappedGoogleMapsKey = apiKey;
+      ApiKeyRotation?.RecordGoogleMapsBootstrapped(apiKey);
 
       if (!locationTask.IsCompleted && LocationService.LastKnownLocation is null)
       {
@@ -548,7 +591,8 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
   private async Task InitializeAutocompleteAsync()
   {
     if (!_mapAdapter.IsLoaded || _isDisposed || objRef is null) return;
-    var apiKey = Config["GoogleMaps:ApiKey"] ?? string.Empty;
+    var apiKey = await ResolveGoogleMapsApiKeyAsync();
+    if (_isDisposed) return;
 
     try
     {
@@ -770,7 +814,23 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
       isSearchPanelCollapsed = false;
       Session.ReportRouteFailure();
       Logger.LogWarning("Route display failed: {Message}", ex.Message);
-      StateHasChanged();
+
+      if (ex is JSException jsEx
+          && ApiKeyRotation is not null
+          && PlaceResolutionService.TryClassifyGoogleMapsFailure(jsEx.Message, out var failureKind))
+      {
+        var hasNext = await ApiKeyRotation.ReportFailureAsync(
+          ApiKeyProvider.GoogleMaps,
+          _bootstrappedGoogleMapsKey,
+          failureKind,
+          CancellationToken.None);
+        if (!_isDisposed && hasNext)
+        {
+          showGoogleMapsKeyReloadBanner = true;
+        }
+      }
+
+      if (!_isDisposed) StateHasChanged();
     }
   }
 
@@ -876,6 +936,11 @@ public partial class Map : FeatureComponentBase, IAsyncDisposable
     if (UserSettings != null)
     {
       UserSettings.SyncStatusChanged -= OnSettingsSyncStatusChanged;
+    }
+
+    if (ApiKeyRotation is not null)
+    {
+      ApiKeyRotation.KeysChanged -= HandleApiKeysChanged;
     }
     _favoritesSubscription?.Dispose();
 

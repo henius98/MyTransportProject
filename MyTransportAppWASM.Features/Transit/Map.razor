@@ -11,7 +11,8 @@
                        CenterSnapshot="MapWeather.CenterSnapshot"
                        IsUnavailable="MapWeather.IsAnyActiveViewUnavailable"
                        IsRadarKeyMissing="MapWeather.IsRainRadarMissingApiKey"
-                       OnPreferencesChanged="OnMapWeatherPreferencesChangedAsync" />
+                       OnPreferencesChanged="OnMapWeatherPreferencesChangedAsync"
+                       OnManageRadarKey="OpenOpenWeatherApiKeysModal" />
 
         <button type="button"
                 class="map-locate-btn @(isUserMarkerPinned ? "map-locate-btn--pinned" : "") @(isLocatingUser ? "map-locate-btn--busy" : "")"
@@ -305,6 +306,21 @@
                     <span class="pulse-dot @(Session.IsErrorStatus ? "pulse-dot--error" : "")" aria-hidden="true"></span>
                     <span>@(string.IsNullOrEmpty(Session.LocationStatus) ? Language["MapStatusReady"] : Language[Session.LocationStatus])</span>
                 </div>
+
+                @if (showGoogleMapsKeyReloadBanner || Session.MapAuthFailed)
+                {
+                    <div class="d-flex flex-wrap gap-2 mt-2" role="status" aria-live="polite">
+                        @if (showGoogleMapsKeyReloadBanner)
+                        {
+                            <button type="button" class="btn btn--primary btn--sm" @onclick="SwitchGoogleMapsKeyAndReloadAsync">
+                                🔄 @Language.GetOrDefault("SwitchKeyAndReload", "Switch key & reload")
+                            </button>
+                        }
+                        <button type="button" class="btn btn--secondary btn--sm" @onclick="OpenGoogleMapsApiKeysModal">
+                            🔑 @Language.GetOrDefault("ManageApiKeys", "Manage API Keys")
+                        </button>
+                    </div>
+                }
 
                 @if (!string.IsNullOrEmpty(favoriteStatusMessage))
                 {

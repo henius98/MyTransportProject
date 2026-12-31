@@ -59,9 +59,13 @@
                     </div>
                   </div>
 
-                  <div class="switch-group d-flex align-items-center justify-content-between p-2 rounded">
+                  <div class="switch-group d-flex align-items-center justify-content-between p-2 rounded mb-2">
                     <LanguageSwitcher @key="Language.CurrentLanguageName" />
                   </div>
+
+                  <button type="button" class="nav-link btn btn--secondary menu-action-btn w-100" @onclick="OpenApiKeySettings">
+                    <span class="me-2" aria-hidden="true">🔑</span> @Language.GetOrDefault("ApiKeysMenuLabel", "API Keys")
+                  </button>
                 </div>
 
                 <hr class="my-2 border-secondary" />
@@ -264,6 +268,12 @@
   {
     showUserMenu = false;
     AppState.RequestShowLogin(Navigation.Uri);
+  }
+
+  private void OpenApiKeySettings()
+  {
+    showUserMenu = false;
+    AppState.RequestShowApiKeys();
   }
 
   private async Task BeginLogOut()

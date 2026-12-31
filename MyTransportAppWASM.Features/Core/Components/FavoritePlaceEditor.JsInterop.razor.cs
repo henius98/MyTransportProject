@@ -10,7 +10,12 @@ public partial class FavoritePlaceEditor
     if (_isDisposed || !firstRender) return;
 
     _dotNetRef = DotNetObjectReference.Create(this);
-    var apiKey = FeatureOptionsBinder.NormalizeConfiguredApiKey(Config["GoogleMaps:ApiKey"]);
+    var apiKeyRotation = GetOptionalService<IApiKeyRotationService>();
+    var apiKey = apiKeyRotation is not null
+      ? await apiKeyRotation.GetActiveKeyAsync(ApiKeyProvider.GoogleMaps, _cts.Token)
+      : FeatureOptionsBinder.NormalizeConfiguredApiKey(Config["GoogleMaps:ApiKey"]);
+    if (_isDisposed) return;
+    apiKeyRotation?.RecordGoogleMapsBootstrapped(apiKey);
     try
     {
       await _mapAdapter.LoadAsync(JS, _cts.Token);

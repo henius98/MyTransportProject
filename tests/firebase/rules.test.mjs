@@ -347,3 +347,72 @@ test("taskExtensions enforces strict owner isolation against other users and gue
   await assertFails(getDoc(doc(anonDb, alicePath)));
   await assertFails(deleteDoc(doc(anonDb, alicePath)));
 });
+
+test("apiKeys enforces provider schema, max 5 entries, and rejects control characters", async () => {
+  const ref = settings(environment.authenticatedContext("alice").firestore());
+  const validEntry = (i) => ({
+    id: `k-${i}`,
+    label: `Key ${i}`,
+    key: `secret-value-${i}`,
+    enabled: true,
+    authFailed: false,
+    cooldownUntil: null,
+  });
+
+  await assertSucceeds(
+    setDoc(
+      ref,
+      {
+        apiKeys: {
+          googleMaps: {
+            activeKeyId: "k-0",
+            entries: Array.from({ length: 5 }, (_, i) => validEntry(i)),
+          },
+          openWeatherMap: { activeKeyId: "default", entries: [] },
+          metMalaysia: null,
+          singaporeNea: {
+            activeKeyId: "nea-1",
+            entries: [
+              {
+                id: "nea-1",
+                label: null,
+                key: "nea-valid-key",
+                enabled: true,
+                authFailed: false,
+                cooldownUntil: 1767000000,
+              },
+            ],
+          },
+        },
+      },
+      { merge: true },
+    ),
+  );
+
+  // Unknown provider rejected.
+  await assertFails(setDoc(ref, { apiKeys: { unknownProvider: { entries: [] } } }));
+
+  // More than 5 entries rejected.
+  await assertFails(
+    setDoc(ref, {
+      apiKeys: {
+        googleMaps: {
+          activeKeyId: "k-0",
+          entries: Array.from({ length: 6 }, (_, i) => validEntry(i)),
+        },
+      },
+    }),
+  );
+
+  // Newline in key rejected.
+  await assertFails(
+    setDoc(ref, {
+      apiKeys: {
+        openWeatherMap: {
+          activeKeyId: "bad",
+          entries: [{ id: "bad", key: "abc\ndef", enabled: true }],
+        },
+      },
+    }),
+  );
+});

@@ -6007,3 +6007,30 @@ test("setWeatherTileOverlay attaches ImageMapType, wraps tile coordinates, survi
   api.cleanupMap();
   assert.equal(maps[1].overlayMapTypes.getLength(), 0);
 });
+
+test("loadGoogleMaps locks storedApiKey to bootstrapped key across subsequent calls", async () => {
+  const { loadGoogleMaps, getStoredApiKey } = await import(
+    new URL("../../MyTransportAppWASM/wwwroot/js/google-maps-core.js?locktest=1", import.meta.url)
+  );
+  const prevWindow = globalThis.window;
+  const prevGoogle = globalThis.google;
+  try {
+    const fakeGoogle = {
+      maps: {
+        Map: function () {},
+        importLibrary: async () => ({}),
+      },
+    };
+    globalThis.window = { google: fakeGoogle };
+    globalThis.google = fakeGoogle;
+
+    await loadGoogleMaps("boot-key-1");
+    assert.equal(getStoredApiKey(), "boot-key-1");
+
+    await loadGoogleMaps("other-key-2");
+    assert.equal(getStoredApiKey(), "boot-key-1");
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.google = prevGoogle;
+  }
+});

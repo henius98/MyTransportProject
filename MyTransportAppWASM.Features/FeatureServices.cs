@@ -66,6 +66,10 @@ internal static class FeatureServices
     services.AddSingleton(root.GetRequiredService<ILocationService>());
     services.AddSingleton(root.GetRequiredService<IBrowserStorageService>());
     services.AddSingleton(root.GetRequiredService<FirebaseClientService>());
+    if (root.GetService<IApiKeyRotationService>() is { } apiKeyRotation)
+    {
+      services.AddSingleton(apiKeyRotation);
+    }
     services.AddSingleton(root.GetRequiredService<IOptions<DefaultLocationOptions>>());
     services.AddSingleton(root.GetRequiredService<IOptions<CacheExpirationOptions>>());
     services.AddSingleton(Options.Create(transitOptions));
@@ -73,6 +77,7 @@ internal static class FeatureServices
     services.AddSingleton(Options.Create(weatherOptions));
 
     var httpClients = root.GetRequiredService<IAppHttpClientFactory>();
+    services.AddSingleton(httpClients);
 
     services.AddKeyedSingleton<HttpClient>(WeatherPlannerClientKey, (_, _) => CreateExternalClient(
       new WeatherRateLimitingHandler { InnerHandler = httpClients.CreateExternalHandler() }));
@@ -100,7 +105,8 @@ internal static class FeatureServices
       sp.GetRequiredService<IOptions<CacheExpirationOptions>>(),
       sp.GetRequiredService<IOptions<WeatherOptions>>(),
       sp.GetRequiredService<IPlaceResolutionService>(),
-      sp.GetRequiredService<IWeatherStationCatalogService>()));
+      sp.GetRequiredService<IWeatherStationCatalogService>(),
+      apiKeyRotation: sp.GetService<IApiKeyRotationService>()));
     services.AddSingleton<IBaziFlowService>(sp => new BaziFlowService(
       sp.GetRequiredKeyedService<HttpClient>(BaziFlowClientKey),
       sp.GetRequiredService<IBrowserStorageService>(),

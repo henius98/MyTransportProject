@@ -8,6 +8,25 @@ namespace MyTransportAppWASM.Core.Services
 
     public event Action? OnShowLoginRequested;
 
+    public bool IsApiKeysModalRequested { get; private set; }
+
+    public ApiKeyProvider? RequestedApiKeyProvider { get; private set; }
+
+    public event Action? OnShowApiKeysRequested;
+
+    public void RequestShowApiKeys(ApiKeyProvider? provider = null)
+    {
+      RequestedApiKeyProvider = provider;
+      IsApiKeysModalRequested = true;
+      OnShowApiKeysRequested?.Invoke();
+    }
+
+    public void DismissApiKeysRequest()
+    {
+      IsApiKeysModalRequested = false;
+      RequestedApiKeyProvider = null;
+    }
+
     public void RequestShowLogin()
     {
       IsLoginRequested = true;

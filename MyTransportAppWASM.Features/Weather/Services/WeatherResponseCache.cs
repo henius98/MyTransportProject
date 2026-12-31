@@ -89,6 +89,14 @@ internal sealed class WeatherResponseCache(
     }
   }
 
+  public void Clear()
+  {
+    lock (_gate)
+    {
+      _entries.Clear();
+    }
+  }
+
   private void EvictExpiredLocked(DateTimeOffset now)
   {
     List<string>? expired = null;

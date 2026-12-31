@@ -677,6 +677,59 @@ public class UserSettingsServiceTests
     }
   }
 
+  [Fact]
+  public async Task UpdateApiKeysAsync_SyncsToFirestoreAndImportGuestKeysMergesAndClearsGuest()
+  {
+    await using var h = new SettingsHarness(uid: null);
+
+    await h.Settings.UpdateApiKeysAsync(new ApiKeyRotationSettings
+    {
+      OpenWeatherMap = new ApiKeyProviderSettings
+      {
+        ActiveKeyId = "g1",
+        Entries =
+        [
+          new UserApiKeyEntry { Id = "g1", Label = "Guest OWM", Key = "guest-owm-key-1", Enabled = true },
+          new UserApiKeyEntry { Id = "g2", Label = "Guest OWM 2", Key = "guest-owm-key-2", Enabled = true }
+        ]
+      }
+    });
+
+    h.SetUser("alice");
+    await h.Settings.UpdateApiKeysAsync(new ApiKeyRotationSettings
+    {
+      OpenWeatherMap = new ApiKeyProviderSettings
+      {
+        ActiveKeyId = "a1",
+        Entries =
+        [
+          new UserApiKeyEntry { Id = "a1", Label = "Alice OWM", Key = "guest-owm-key-1", Enabled = true }
+        ]
+      }
+    });
+
+    Assert.True(await h.Settings.HasGuestApiKeysAsync());
+    Assert.True(await h.Settings.ImportGuestApiKeysAsync());
+    Assert.False(await h.Settings.HasGuestApiKeysAsync());
+
+    var aliceKeys = h.Js.Cloud["alice"].ApiKeys!.OpenWeatherMap!.Entries!;
+    Assert.Equal(2, aliceKeys.Count);
+    Assert.Equal("guest-owm-key-1", aliceKeys[0].Key);
+    Assert.Equal("guest-owm-key-2", aliceKeys[1].Key);
+
+    // Verify JSON wire payload matches firestore.rules allowed keys (no stray computed properties like hasAnyEntries).
+    var wireJson = System.Text.Json.JsonSerializer.Serialize(
+      h.Js.WritePatches[^1],
+      System.Text.Json.JsonSerializerOptions.Web);
+    using var doc = System.Text.Json.JsonDocument.Parse(wireJson);
+    var apiKeysElement = doc.RootElement.GetProperty("apiKeys");
+    var allowedProviders = new HashSet<string>(StringComparer.Ordinal) { "googleMaps", "openWeatherMap", "metMalaysia", "singaporeNea" };
+    foreach (var prop in apiKeysElement.EnumerateObject())
+    {
+      Assert.Contains(prop.Name, allowedProviders);
+    }
+  }
+
   private sealed class SettingsHarness : IAsyncDisposable
   {
     private readonly FirebaseClientService _firebase;
@@ -824,7 +877,8 @@ public class UserSettingsServiceTests
                 DefaultLocation = settings.DefaultLocation is { } loc ? loc with { } : null,
                 FavoriteRoutes = settings.FavoriteRoutes?.Select(r => r with { }).ToList(),
                 FavoritePlaces = settings.FavoritePlaces?.Select(p => p with { }).ToList(),
-                WeatherComfort = settings.WeatherComfort is { } comfort ? comfort with { } : null
+                WeatherComfort = settings.WeatherComfort is { } comfort ? comfort with { } : null,
+                ApiKeys = ApiKeyRotationSettings.DeepCopy(settings.ApiKeys)
               };
             }
             break;
@@ -838,7 +892,8 @@ public class UserSettingsServiceTests
                 DefaultLocation = fullSettings.DefaultLocation is { } loc ? loc with { } : null,
                 FavoriteRoutes = fullSettings.FavoriteRoutes?.Select(r => r with { }).ToList(),
                 FavoritePlaces = fullSettings.FavoritePlaces?.Select(p => p with { }).ToList(),
-                WeatherComfort = fullSettings.WeatherComfort is { } comfort ? comfort with { } : null
+                WeatherComfort = fullSettings.WeatherComfort is { } comfort ? comfort with { } : null,
+                ApiKeys = ApiKeyRotationSettings.DeepCopy(fullSettings.ApiKeys)
               };
             }
             else
@@ -857,6 +912,7 @@ public class UserSettingsServiceTests
                   "favoriteRoutes" => saved with { FavoriteRoutes = ((IReadOnlyList<FavoriteRoute>?)fieldValue)?.Select(r => r with { }).ToList() },
                   "favoritePlaces" => saved with { FavoritePlaces = ((IReadOnlyList<FavoritePlace>?)fieldValue)?.Select(p => p with { }).ToList() },
                   "weatherComfort" => saved with { WeatherComfort = fieldValue is WeatherComfortSettings c ? c with { } : null },
+                  "apiKeys" => saved with { ApiKeys = ApiKeyRotationSettings.DeepCopy(fieldValue as ApiKeyRotationSettings) },
                   _ => throw new InvalidOperationException(field)
                 };
               }

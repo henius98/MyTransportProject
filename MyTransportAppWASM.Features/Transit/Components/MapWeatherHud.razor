@@ -139,7 +139,13 @@
           @if (IsRadarKeyMissing)
           {
             <div class="map-weather-menu__status" role="status" aria-live="polite">
-              @T("MapWeatherRadarKeyMissing", "Set OpenWeatherMap API key to show rain radar")
+              <span>@T("MapWeatherRadarKeyMissing", "Set OpenWeatherMap API key to show rain radar")</span>
+              @if (OnManageRadarKey.HasDelegate)
+              {
+                <button type="button" class="btn btn--secondary btn--sm mt-1 w-100" @onclick="HandleManageRadarKeyAsync">
+                  🔑 @T("ConfigureApiKey", "Configure API Key")
+                </button>
+              }
             </div>
           }
 
@@ -174,11 +180,20 @@
   [Parameter]
   public EventCallback<MapWeatherViewPreferences> OnPreferencesChanged { get; set; }
 
+  [Parameter]
+  public EventCallback OnManageRadarKey { get; set; }
+
   private bool isMenuOpen;
   private bool isChipExpanded;
 
   private void ToggleMenu() => isMenuOpen = !isMenuOpen;
   private void ToggleChipExpanded() => isChipExpanded = !isChipExpanded;
+
+  private Task HandleManageRadarKeyAsync()
+  {
+    isMenuOpen = false;
+    return OnManageRadarKey.InvokeAsync();
+  }
 
   private void HandleKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
   {

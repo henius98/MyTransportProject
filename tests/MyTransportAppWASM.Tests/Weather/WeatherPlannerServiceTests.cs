@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Options;
+using Moq;
 
 namespace MyTransportAppWASM.Tests;
 
@@ -590,6 +591,99 @@ public class WeatherPlannerServiceTests
         {
           Content = new StreamContent(new HangingReadStream())
         });
+  }
+
+  [Fact]
+  public async Task GetPlanAsync_WeatherProviders_RotateApiKeysOnAuthOrQuotaErrorAndFallbackToPublic()
+  {
+    var seenNeaHeaders = new List<string?>();
+    var seenMetHeaders = new List<string?>();
+    var handler = new DelegateHttpHandler(request =>
+    {
+      var uri = request.RequestUri!.AbsoluteUri;
+      if (uri.Contains("nea.example.test"))
+      {
+        var key = request.Headers.TryGetValues("x-api-key", out var vals) ? vals.FirstOrDefault() : null;
+        seenNeaHeaders.Add(key);
+        if (key == "nea-bad-401") return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        if (key == "nea-quota-429") return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+          Content = new StringContent("""{"data":{"area_metadata":[{"name":"Woodlands","label_location":{"latitude":1.43,"longitude":103.78}}],"items":[{"update_timestamp":"2026-12-29T10:00:00+08:00","forecasts":[{"area":"Woodlands","forecast":"Fair"}]}]}}""")
+        };
+      }
+
+      if (uri.Contains("met.example.test"))
+      {
+        var auth = request.Headers.TryGetValues("Authorization", out var vals) ? vals.FirstOrDefault() : null;
+        seenMetHeaders.Add(auth);
+        if (auth == "Token met-bad-403") return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+          Content = new StringContent("""[{"date":"2026-12-29","morning_forecast":"Cerah","afternoon_forecast":"Cerah","night_forecast":"Cerah","min_temp":25,"max_temp":33}]""")
+        };
+      }
+
+      return new HttpResponseMessage(HttpStatusCode.NotFound);
+    });
+
+    var userSettings = new Mock<IUserSettingsService>();
+    var stored = new UserSettings();
+    userSettings.Setup(s => s.GetSettingsAsync()).ReturnsAsync(() => stored);
+    userSettings.Setup(s => s.UpdateApiKeysAsync(It.IsAny<ApiKeyRotationSettings>()))
+      .Callback<ApiKeyRotationSettings>(keys => stored = stored with { ApiKeys = ApiKeyRotationSettings.DeepCopy(keys) })
+      .Returns(Task.CompletedTask);
+
+    var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
+    using var rotation = new ApiKeyRotationService(config, userSettings.Object);
+    await rotation.AddKeyAsync(ApiKeyProvider.SingaporeNea, "NEA Bad", "nea-bad-401");
+    await rotation.AddKeyAsync(ApiKeyProvider.SingaporeNea, "NEA Quota", "nea-quota-429");
+    await rotation.AddKeyAsync(ApiKeyProvider.MetMalaysia, "Met Bad", "met-bad-403");
+
+    var options = new WeatherOptions
+    {
+      MetMalaysia = new()
+      {
+        Enabled = true,
+        Name = "MetMalaysia",
+        Source = "data.gov.my",
+        BaseUrl = "https://met.example.test/forecast",
+        Endpoints = "?loc={location_id}"
+      },
+      SingaporeNEA = new()
+      {
+        Enabled = true,
+        Name = "Singapore NEA",
+        Source = "data.gov.sg",
+        BaseUrl = "https://nea.example.test",
+        Endpoints = new() { ["Realtime"] = "/two-hr" }
+      }
+    };
+
+    using var client = new HttpClient(handler);
+    var cache = Options.Create(new CacheExpirationOptions
+    {
+      Weather = new WeatherCacheExpirationOptions
+      {
+        LiveSeconds = 600,
+        OutlookSeconds = 10800,
+        FallbackSeconds = 30
+      }
+    });
+    var service = new WeatherPlannerService(client, cache, Options.Create(options), apiKeyRotation: rotation);
+
+    var plan = await service.GetPlanAsync(new WeatherQuery { Latitude = 1.43, Longitude = 103.78, LocationId = "Ds058" });
+
+    Assert.Equal(["nea-bad-401", "nea-quota-429", null], seenNeaHeaders);
+    Assert.Equal(["Token met-bad-403", null], seenMetHeaders);
+    Assert.Equal(WeatherBadgeTone.Live, plan.GetRealtime("Singapore NEA")!.Tone);
+    Assert.Equal(WeatherBadgeTone.Live, plan.GetRealtime("MetMalaysia")!.Tone);
+  }
+
+  private sealed class DelegateHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+  {
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+      Task.FromResult(responder(request));
   }
 
   private sealed class HangingReadStream : Stream

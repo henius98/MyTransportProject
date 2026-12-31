@@ -25,11 +25,40 @@ public partial class Map
   }
 
   [JSInvokable]
-  public Task OnMapAuthError(string message)
+  public async Task OnMapAuthError(string message)
   {
-    if (_isDisposed) return Task.CompletedTask;
+    if (_isDisposed) return;
+
+    if (ApiKeyRotation is not null)
+    {
+      var hasNext = await ApiKeyRotation.ReportFailureAsync(
+        ApiKeyProvider.GoogleMaps,
+        _bootstrappedGoogleMapsKey,
+        ApiKeyFailureKind.AuthQuarantine,
+        CancellationToken.None);
+      if (_isDisposed) return;
+
+      if (hasNext)
+      {
+        var nextKey = await ApiKeyRotation.GetActiveKeyAsync(ApiKeyProvider.GoogleMaps, CancellationToken.None);
+        if (_isDisposed) return;
+
+        // Auto-reload once on initial boot auth failure; otherwise show non-disruptive switch banner.
+        if (!hasUserInteractedWithRoute
+            && Navigation is not null
+            && !string.Equals(nextKey, _bootstrappedGoogleMapsKey, StringComparison.Ordinal)
+            && await ApiKeyRotation.TryConsumeBootAutoReloadSlotAsync(_bootstrappedGoogleMapsKey, nextKey, CancellationToken.None))
+        {
+          Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+          return;
+        }
+
+        showGoogleMapsKeyReloadBanner = true;
+      }
+    }
+
     Session.SetAuthError(message);
-    return InvokeAsync(StateHasChanged);
+    await InvokeAsync(StateHasChanged);
   }
 
   [JSInvokable]
@@ -37,6 +66,7 @@ public partial class Map
   {
     if (_isDisposed) return Task.CompletedTask;
     origin = value;
+    hasUserInteractedWithRoute = true;
     return InvokeAsync(StateHasChanged);
   }
 
@@ -67,6 +97,7 @@ public partial class Map
   {
     if (_isDisposed) return Task.CompletedTask;
     destination = value;
+    hasUserInteractedWithRoute = true;
     return InvokeAsync(StateHasChanged);
   }
 

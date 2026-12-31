@@ -16,19 +16,27 @@ namespace MyTransportAppWASM.Core.Services
     private readonly IWeatherStationCatalogService _stationCatalog;
     private readonly JsModuleLoader? _mapModule;
     private readonly ILogger<PlaceResolutionService> _logger;
-    private readonly string _apiKey;
+    private readonly IApiKeyRotationService? _apiKeyRotation;
+    private readonly string _configuredApiKey;
 
     public PlaceResolutionService(
       IConfiguration configuration,
       IWeatherStationCatalogService stationCatalog,
       IJSRuntime? jsRuntime = null,
-      ILogger<PlaceResolutionService>? logger = null)
+      ILogger<PlaceResolutionService>? logger = null,
+      IApiKeyRotationService? apiKeyRotation = null)
     {
       _stationCatalog = stationCatalog;
-      _apiKey = FeatureOptionsBinder.NormalizeConfiguredApiKey(configuration["GoogleMaps:ApiKey"]);
+      _configuredApiKey = FeatureOptionsBinder.NormalizeConfiguredApiKey(configuration["GoogleMaps:ApiKey"]);
       _mapModule = jsRuntime is null ? null : new JsModuleLoader(jsRuntime, "./js/google-maps-core.js", passCancellationToken: true);
       _logger = logger ?? NullLogger<PlaceResolutionService>.Instance;
+      _apiKeyRotation = apiKeyRotation;
     }
+
+    private ValueTask<string> ResolveApiKeyAsync(CancellationToken cancellationToken) =>
+      _apiKeyRotation is not null
+        ? _apiKeyRotation.GetActiveKeyAsync(ApiKeyProvider.GoogleMaps, cancellationToken)
+        : ValueTask.FromResult(_configuredApiKey);
 
     public async Task<(double Lat, double Lng, string FormattedAddress)?> GeocodeAsync(string address, CancellationToken cancellationToken = default)
     {
@@ -37,13 +45,14 @@ namespace MyTransportAppWASM.Core.Services
       if (string.IsNullOrWhiteSpace(address))
         return null;
 
+      var apiKey = await ResolveApiKeyAsync(cancellationToken);
       var trimmed = address.Trim();
       if (TryParseCoordinatePair(trimmed, out var lat, out var lng))
       {
         if (!GeoMath.IsValidCoordinates(lat, lng))
           return null;
 
-        var formatted = !string.IsNullOrWhiteSpace(_apiKey)
+        var formatted = !string.IsNullOrWhiteSpace(apiKey)
           ? await ReverseGeocodeAsync(lat, lng, cancellationToken)
           : null;
         return (lat, lng, !string.IsNullOrWhiteSpace(formatted)
@@ -51,11 +60,13 @@ namespace MyTransportAppWASM.Core.Services
           : FormattableString.Invariant($"{lat:F5}, {lng:F5}"));
       }
 
-      if (string.IsNullOrWhiteSpace(_apiKey))
+      if (string.IsNullOrWhiteSpace(apiKey))
         return null;
 
       // Geocode address via Google Maps JavaScript Geocoder to avoid browser CORS restrictions
-      var place = await InvokeMapModuleAsync<GeocodeResult>("geocodePlaceName", "Geocoding", cancellationToken, trimmed, _apiKey);
+      _apiKeyRotation?.RecordGoogleMapsBootstrapped(apiKey);
+      var runningKey = _apiKeyRotation?.LoadedGoogleMapsKey ?? apiKey;
+      var place = await InvokeMapModuleAsync<GeocodeResult>("geocodePlaceName", "Geocoding", runningKey, cancellationToken, trimmed, apiKey);
       if (place != null && GeoMath.IsValidCoordinates(place.Lat, place.Lng))
       {
         return (place.Lat, place.Lng, place.FormattedAddress ?? string.Empty);
@@ -106,7 +117,8 @@ namespace MyTransportAppWASM.Core.Services
       }
 
       // If no static station matched and API key is present, resolve real place via Google Geocoding
-      if (!string.IsNullOrWhiteSpace(_apiKey))
+      var apiKey = await ResolveApiKeyAsync(cancellationToken);
+      if (!string.IsNullOrWhiteSpace(apiKey))
       {
         var place = await GeocodeAsync(address, cancellationToken);
         if (place != null)
@@ -122,12 +134,15 @@ namespace MyTransportAppWASM.Core.Services
     {
       cancellationToken.ThrowIfCancellationRequested();
 
-      if (string.IsNullOrWhiteSpace(_apiKey) || !GeoMath.IsValidCoordinates(lat, lng))
+      var apiKey = await ResolveApiKeyAsync(cancellationToken);
+      if (string.IsNullOrWhiteSpace(apiKey) || !GeoMath.IsValidCoordinates(lat, lng))
       {
         return null;
       }
 
-      return await InvokeMapModuleAsync<string>("reverseGeocode", "Reverse Geocoding", cancellationToken, lat, lng, _apiKey);
+      _apiKeyRotation?.RecordGoogleMapsBootstrapped(apiKey);
+      var runningKey = _apiKeyRotation?.LoadedGoogleMapsKey ?? apiKey;
+      return await InvokeMapModuleAsync<string>("reverseGeocode", "Reverse Geocoding", runningKey, cancellationToken, lat, lng, apiKey);
     }
 
     private async Task<T?> InvokeMapModuleAsync<
@@ -135,6 +150,7 @@ namespace MyTransportAppWASM.Core.Services
         DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)] T>(
       string identifier,
       string failureAction,
+      string apiKey,
       CancellationToken cancellationToken,
       params object?[] args)
     {
@@ -154,6 +170,13 @@ namespace MyTransportAppWASM.Core.Services
       }
       catch (Exception ex)
       {
+        if (ex is JSException jsEx && _apiKeyRotation is not null)
+        {
+          if (TryClassifyGoogleMapsFailure(jsEx.Message, out var failureKind))
+          {
+            await _apiKeyRotation.ReportFailureAsync(ApiKeyProvider.GoogleMaps, apiKey, failureKind, CancellationToken.None);
+          }
+        }
         if (_logger.IsEnabled(LogLevel.Debug))
         {
           _logger.LogDebug("{Action} via JS failed: {Message}", failureAction, ex.Message);
@@ -161,6 +184,33 @@ namespace MyTransportAppWASM.Core.Services
       }
 
       return default;
+    }
+
+    internal static bool TryClassifyGoogleMapsFailure(string? message, out ApiKeyFailureKind failureKind)
+    {
+      if (string.IsNullOrWhiteSpace(message))
+      {
+        failureKind = default;
+        return false;
+      }
+
+      if (message.Contains("OVER_QUERY_LIMIT", StringComparison.OrdinalIgnoreCase)
+          || message.Contains("RESOURCE_EXHAUSTED", StringComparison.OrdinalIgnoreCase))
+      {
+        failureKind = ApiKeyFailureKind.QuotaCooldown;
+        return true;
+      }
+
+      if (message.Contains("REQUEST_DENIED", StringComparison.OrdinalIgnoreCase)
+          || message.Contains("PERMISSION_DENIED", StringComparison.OrdinalIgnoreCase)
+          || message.Contains("API_KEY", StringComparison.OrdinalIgnoreCase))
+      {
+        failureKind = ApiKeyFailureKind.AuthQuarantine;
+        return true;
+      }
+
+      failureKind = default;
+      return false;
     }
 
     private static bool TryParseCoordinatePair(ReadOnlySpan<char> input, out double latitude, out double longitude)

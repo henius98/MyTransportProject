@@ -8,4 +8,5 @@ public sealed class UserSettingsOptions
 
   public int MaxFavoriteRoutes { get; set; } = 10;
   public int MaxFavoritePlaces { get; set; } = 10;
+  public int MaxApiKeysPerProvider { get; set; } = 5;
 }

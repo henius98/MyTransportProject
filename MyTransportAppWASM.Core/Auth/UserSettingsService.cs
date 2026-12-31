@@ -44,7 +44,11 @@ namespace MyTransportAppWASM.Core.Auth
       ["weatherComfort"] = new(
           s => s.WeatherComfort is not null,
           (target, source) => target with { WeatherComfort = CloneWeatherComfort(source.WeatherComfort) },
-          s => CloneWeatherComfort(s.WeatherComfort))
+          s => CloneWeatherComfort(s.WeatherComfort)),
+      ["apiKeys"] = new(
+          s => s.ApiKeys is not null,
+          (target, source) => target with { ApiKeys = ApiKeyRotationSettings.DeepCopy(source.ApiKeys) },
+          s => ApiKeyRotationSettings.DeepCopy(s.ApiKeys))
     };
 
     private readonly IBrowserStorageService _localStorage;
@@ -319,6 +323,114 @@ namespace MyTransportAppWASM.Core.Auth
           "weatherComfort");
     }
 
+    public async Task UpdateApiKeysAsync(ApiKeyRotationSettings apiKeys)
+    {
+      ArgumentNullException.ThrowIfNull(apiKeys);
+      var normalized = ApiKeyRotationSettings.Normalize(apiKeys, _userSettingsOptions.MaxApiKeysPerProvider);
+      await UpdateSettingsAsync(
+          settings => settings with { ApiKeys = normalized },
+          "apiKeys");
+    }
+
+    public async Task<bool> HasGuestApiKeysAsync()
+    {
+      ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+      var uid = await GetUserIdAsync();
+      if (string.IsNullOrEmpty(uid)) return false;
+
+      var guestSettings = await TryReadStoredLocalSettingsAsync(null);
+      if (guestSettings?.ApiKeys is null) return false;
+
+      var normalized = ApiKeyRotationSettings.Normalize(guestSettings.ApiKeys, _userSettingsOptions.MaxApiKeysPerProvider);
+      return normalized.HasAnyEntries();
+    }
+
+    public async Task<bool> ImportGuestApiKeysAsync()
+    {
+      ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+      var requestedUid = await GetUserIdAsync();
+      if (string.IsNullOrEmpty(requestedUid)) return false;
+
+      await _settingsLock.WaitAsync(_disposeCts.Token);
+      try
+      {
+        var (uid, settings) = await LoadCurrentSettingsAsync();
+        if (string.IsNullOrEmpty(uid) || uid != requestedUid) return false;
+
+        var guestSettings = await TryReadStoredLocalSettingsAsync(null);
+        if (guestSettings?.ApiKeys is null) return false;
+
+        var limit = _userSettingsOptions.MaxApiKeysPerProvider;
+        var normalizedGuest = ApiKeyRotationSettings.Normalize(guestSettings.ApiKeys, limit);
+        if (!normalizedGuest.HasAnyEntries()) return false;
+
+        var merged = MergeApiKeys(settings.ApiKeys, normalizedGuest, limit);
+        await SaveSettingsForUserAsync(uid, settings with { ApiKeys = merged }, "apiKeys");
+
+        // Clear guest API keys on this device after successful import.
+        await SyncToLocalStorage(null, guestSettings with { ApiKeys = null });
+        return true;
+      }
+      finally
+      {
+        ReleaseLockSafely();
+      }
+    }
+
+    private static ApiKeyRotationSettings MergeApiKeys(
+        ApiKeyRotationSettings? target,
+        ApiKeyRotationSettings source,
+        int maxKeysPerProvider)
+    {
+      var merged = ApiKeyRotationSettings.Normalize(target, maxKeysPerProvider);
+      foreach (var provider in new[]
+               {
+                 ApiKeyProvider.GoogleMaps,
+                 ApiKeyProvider.OpenWeatherMap,
+                 ApiKeyProvider.MetMalaysia,
+                 ApiKeyProvider.SingaporeNea
+               })
+      {
+        var sourceProvider = source.GetProvider(provider);
+        if (sourceProvider?.Entries is not { Count: > 0 }) continue;
+
+        var targetProvider = merged.GetProvider(provider);
+        var combined = targetProvider?.Entries is { Count: > 0 }
+          ? targetProvider.Entries.Select(e => e with { }).ToList()
+          : new List<UserApiKeyEntry>();
+        var existingKeys = new HashSet<string>(combined.Select(e => e.Key), StringComparer.Ordinal);
+        var existingIds = new HashSet<string>(combined.Select(e => e.Id), StringComparer.Ordinal);
+
+        foreach (var entry in sourceProvider.Entries)
+        {
+          if (combined.Count >= maxKeysPerProvider) break;
+          if (!existingKeys.Add(entry.Key)) continue;
+
+          var id = entry.Id;
+          if (string.IsNullOrEmpty(id) || !existingIds.Add(id))
+          {
+            id = UserApiKeyEntry.CreateUniqueId(existingIds);
+          }
+
+          combined.Add(entry with { Id = id });
+        }
+
+        var activeId = targetProvider?.ActiveKeyId;
+        if (string.IsNullOrEmpty(activeId) || string.Equals(activeId, ApiKeyProviderSettings.DefaultFallbackId, StringComparison.Ordinal))
+        {
+          activeId = sourceProvider.ActiveKeyId;
+        }
+
+        merged = merged.WithProvider(
+          provider,
+          ApiKeyRotationSettings.NormalizeProvider(
+            new ApiKeyProviderSettings { ActiveKeyId = activeId, Entries = combined },
+            maxKeysPerProvider));
+      }
+
+      return merged;
+    }
+
     private List<FavoriteRoute> NormalizeFavoriteRoutes(IReadOnlyList<FavoriteRoute> favoriteRoutes)
     {
       var limit = _userSettingsOptions.MaxFavoriteRoutes;
@@ -373,7 +485,8 @@ namespace MyTransportAppWASM.Core.Auth
           DefaultLocation = settings.DefaultLocation is { } location ? location with { } : null,
           FavoriteRoutes = CloneFavoriteRoutes(settings.FavoriteRoutes),
           FavoritePlaces = CloneFavoritePlaces(settings.FavoritePlaces),
-          WeatherComfort = CloneWeatherComfort(settings.WeatherComfort)
+          WeatherComfort = CloneWeatherComfort(settings.WeatherComfort),
+          ApiKeys = ApiKeyRotationSettings.DeepCopy(settings.ApiKeys)
         };
 
     private async Task<UserSettings?> ResolvePendingLocalSettingsAsync(string uid, HashSet<string> pendingFields)

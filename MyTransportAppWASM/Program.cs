@@ -59,6 +59,7 @@ namespace MyTransportAppWASM
         return source;
       });
       builder.Services.AddScoped<IUserSettingsService, UserSettingsService>();
+      builder.Services.AddScoped<IApiKeyRotationService, ApiKeyRotationService>();
       builder.Services.AddScoped<AppStateService>();
       builder.Services.AddScoped<FeatureServiceHost>();
 

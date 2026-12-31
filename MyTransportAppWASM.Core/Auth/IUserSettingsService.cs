@@ -13,5 +13,8 @@ namespace MyTransportAppWASM.Core.Auth
     Task UpdateFavoriteRoutesAsync(IReadOnlyList<FavoriteRoute> favoriteRoutes);
     Task UpdateFavoritePlacesAsync(IReadOnlyList<FavoritePlace> favoritePlaces);
     Task UpdateWeatherComfortAsync(WeatherComfortSettings weatherComfort);
+    Task UpdateApiKeysAsync(ApiKeyRotationSettings apiKeys);
+    Task<bool> HasGuestApiKeysAsync();
+    Task<bool> ImportGuestApiKeysAsync();
   }
 }

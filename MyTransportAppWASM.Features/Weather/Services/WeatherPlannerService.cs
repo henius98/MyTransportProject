@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 
 namespace MyTransportAppWASM.Features.Weather.Services
 {
-  public sealed class WeatherPlannerService : IWeatherPlannerService
+  public sealed class WeatherPlannerService : IWeatherPlannerService, IDisposable
   {
     internal const int MaxCacheEntries = WeatherResponseCache.DefaultMaxEntries;
 
@@ -12,6 +12,7 @@ namespace MyTransportAppWASM.Features.Weather.Services
     private readonly WeatherResponseCache _cache;
     private readonly IPlaceResolutionService? _placeResolutionService;
     private readonly IWeatherStationCatalogService? _stationCatalog;
+    private readonly IApiKeyRotationService? _apiKeyRotation;
     private readonly TimeSpan _liveCacheExpiration;
     private readonly TimeSpan _outlookCacheExpiration;
     private readonly TimeSpan _fallbackCacheExpiration;
@@ -25,13 +26,19 @@ namespace MyTransportAppWASM.Features.Weather.Services
       IOptions<WeatherOptions> weatherOptions,
       IPlaceResolutionService? placeResolutionService = null,
       IWeatherStationCatalogService? stationCatalog = null,
-      Func<DateTimeOffset>? utcNow = null)
+      Func<DateTimeOffset>? utcNow = null,
+      IApiKeyRotationService? apiKeyRotation = null)
     {
       _httpClient = httpClient;
       _cache = new WeatherResponseCache(utcNow ?? (() => DateTimeOffset.UtcNow), MaxCacheEntries);
       var options = weatherOptions.Value ?? new();
       _placeResolutionService = placeResolutionService;
       _stationCatalog = stationCatalog;
+      _apiKeyRotation = apiKeyRotation;
+      if (_apiKeyRotation is not null)
+      {
+        _apiKeyRotation.KeysChanged += HandleApiKeysChanged;
+      }
       _liveCacheExpiration = GetPositiveDuration(
         cacheExpiration.Value.Weather.LiveSeconds,
         $"{nameof(CacheExpirationOptions.Weather)}:{nameof(WeatherCacheExpirationOptions.LiveSeconds)}");
@@ -376,6 +383,22 @@ namespace MyTransportAppWASM.Features.Weather.Services
     private static bool IsOutlook(string label) =>
       string.Equals(label, "Outlook", StringComparison.OrdinalIgnoreCase);
 
+    private void HandleApiKeysChanged(ApiKeyProvider? provider)
+    {
+      if (provider is null or ApiKeyProvider.MetMalaysia or ApiKeyProvider.SingaporeNea)
+      {
+        _cache.Clear();
+      }
+    }
+
+    public void Dispose()
+    {
+      if (_apiKeyRotation is not null)
+      {
+        _apiKeyRotation.KeysChanged -= HandleApiKeysChanged;
+      }
+    }
+
     private async Task<WeatherProviderResult> FetchProviderDataCoreAsync(
       IWeatherProviderAdapter adapter,
       Uri endpoint,
@@ -388,37 +411,94 @@ namespace MyTransportAppWASM.Features.Weather.Services
         : _httpClient.Timeout;
       using var timeoutCts = new CancellationTokenSource(requestTimeout);
       var requestToken = timeoutCts.Token;
-      using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
-      if (!string.IsNullOrWhiteSpace(provider.ApiKey))
+
+      IReadOnlyList<string> candidates;
+      if (adapter.KeyProvider is { } keyProvider && _apiKeyRotation is not null)
       {
-        request.Headers.TryAddWithoutValidation("Authorization", provider.ApiKey);
+        candidates = await _apiKeyRotation.GetOrderedCandidatesAsync(keyProvider, requestToken);
+        if (candidates.Count == 0)
+        {
+          candidates = [string.Empty];
+        }
+      }
+      else
+      {
+        candidates = [provider.ApiKey ?? string.Empty];
       }
 
-      // The shared request is bounded by HttpClient.Timeout. Individual callers can
-      // cancel their wait without cancelling the request for every coalesced caller.
-      using var response = await _httpClient.SendAsync(
-        request,
-        HttpCompletionOption.ResponseHeadersRead,
-        requestToken);
-
-      if (!response.IsSuccessStatusCode)
+      HttpResponseMessage? lastResponse = null;
+      try
       {
-        return BuildSample(adapter, $"HTTP {(int)response.StatusCode}", WeatherBadgeTone.Error, fallback, endpoint);
+        for (var i = 0; i < candidates.Count; i++)
+        {
+          var candidateKey = candidates[i];
+          using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+          adapter.ApplyAuthentication(request, candidateKey);
+
+          // The shared request is bounded by HttpClient.Timeout. Individual callers can
+          // cancel their wait without cancelling the request for every coalesced caller.
+          var response = await _httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            requestToken);
+
+          if (response.IsSuccessStatusCode)
+          {
+            lastResponse?.Dispose();
+            lastResponse = response;
+            break;
+          }
+
+          var isAuthError = response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden;
+          var isQuotaError = response.StatusCode == System.Net.HttpStatusCode.TooManyRequests;
+
+          if ((isAuthError || isQuotaError)
+              && adapter.KeyProvider is { } activeKeyProvider
+              && _apiKeyRotation is not null
+              && !string.IsNullOrEmpty(candidateKey))
+          {
+            await _apiKeyRotation.ReportFailureAsync(
+              activeKeyProvider,
+              candidateKey,
+              isAuthError ? ApiKeyFailureKind.AuthQuarantine : ApiKeyFailureKind.QuotaCooldown,
+              CancellationToken.None);
+
+            if (i + 1 < candidates.Count)
+            {
+              response.Dispose();
+              continue;
+            }
+          }
+
+          lastResponse?.Dispose();
+          lastResponse = response;
+          break;
+        }
+
+        if (lastResponse is null || !lastResponse.IsSuccessStatusCode)
+        {
+          var statusText = lastResponse is null ? "Unavailable" : $"HTTP {(int)lastResponse.StatusCode}";
+          return BuildSample(adapter, statusText, WeatherBadgeTone.Error, fallback, endpoint);
+        }
+
+        await using var payload = await lastResponse.Content.ReadAsStreamAsync(requestToken);
+        using var document = await JsonDocument.ParseAsync(payload, cancellationToken: requestToken);
+
+        return new WeatherProviderResult
+        {
+          Provider = adapter.Name,
+          Source = provider.Source,
+          Status = "LIVE",
+          Tone = WeatherBadgeTone.Live,
+          RetrievedAt = DateTimeOffset.UtcNow,
+          Periods = adapter.ParseSlices(document, fallback, label),
+          Endpoint = endpoint
+        };
       }
-
-      await using var payload = await response.Content.ReadAsStreamAsync(requestToken);
-      using var document = await JsonDocument.ParseAsync(payload, cancellationToken: requestToken);
-
-      return new WeatherProviderResult
+      finally
       {
-        Provider = adapter.Name,
-        Source = provider.Source,
-        Status = "LIVE",
-        Tone = WeatherBadgeTone.Live,
-        RetrievedAt = DateTimeOffset.UtcNow,
-        Periods = adapter.ParseSlices(document, fallback, label),
-        Endpoint = endpoint
-      };
+        lastResponse?.Dispose();
+      }
     }
 
     private static IReadOnlyList<WeatherTimeSlice> CreatePlaceholder() =>

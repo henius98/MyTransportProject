@@ -7,9 +7,17 @@ internal interface IWeatherProviderAdapter
 {
   string Name { get; }
   WeatherProviderOptions Options { get; }
+  ApiKeyProvider? KeyProvider => null;
   int OutlookMaxDays { get; }
   bool IsEligible(WeatherQuery query);
   Uri BuildEndpoint(WeatherQuery query, bool isOutlook);
+  void ApplyAuthentication(HttpRequestMessage request, string? apiKey)
+  {
+    if (!string.IsNullOrWhiteSpace(apiKey))
+    {
+      request.Headers.TryAddWithoutValidation("Authorization", apiKey);
+    }
+  }
   IReadOnlyList<WeatherTimeSlice> ParseSlices(JsonDocument document, IReadOnlyList<WeatherTimeSlice> fallback, string label);
   IReadOnlyList<WeatherTimeSlice> SelectRealtimeSlices(IReadOnlyList<WeatherTimeSlice> periods, WeatherQuery query)
   {
@@ -57,7 +65,26 @@ internal sealed class MetMalaysiaWeatherAdapter(MetMalaysiaWeatherProviderOption
 {
   public string Name { get; } = WeatherProviderTemplates.ResolveName(options, "MetMalaysia");
   public WeatherProviderOptions Options => options;
+  public ApiKeyProvider? KeyProvider => ApiKeyProvider.MetMalaysia;
   public int OutlookMaxDays => 14;
+
+  public void ApplyAuthentication(HttpRequestMessage request, string? apiKey)
+  {
+    var trimmed = apiKey?.Trim();
+    if (string.IsNullOrEmpty(trimmed)) return;
+
+    // Preserve explicit scheme prefixes (e.g. "Token ...", "METToken ...", "Bearer ...").
+    if (trimmed.Contains(' '))
+    {
+      request.Headers.TryAddWithoutValidation("Authorization", trimmed);
+      return;
+    }
+
+    var scheme = options.BaseUrl.Contains("api.met.gov.my", StringComparison.OrdinalIgnoreCase)
+      ? "METToken"
+      : "Token";
+    request.Headers.TryAddWithoutValidation("Authorization", $"{scheme} {trimmed}");
+  }
 
   public bool IsEligible(WeatherQuery query) =>
     options.Enabled && !string.IsNullOrWhiteSpace(query.LocationId);
@@ -163,7 +190,17 @@ internal sealed class SingaporeNeaWeatherAdapter(KeyedWeatherProviderOptions opt
 {
   public string Name { get; } = WeatherProviderTemplates.ResolveName(options, "Singapore NEA");
   public WeatherProviderOptions Options => options;
+  public ApiKeyProvider? KeyProvider => ApiKeyProvider.SingaporeNea;
   public int OutlookMaxDays => 4;
+
+  public void ApplyAuthentication(HttpRequestMessage request, string? apiKey)
+  {
+    var trimmed = apiKey?.Trim();
+    if (!string.IsNullOrEmpty(trimmed))
+    {
+      request.Headers.TryAddWithoutValidation("x-api-key", trimmed);
+    }
+  }
 
   public bool IsEligible(WeatherQuery query) =>
     options.Enabled && IsNearSingapore(query.Latitude, query.Longitude);

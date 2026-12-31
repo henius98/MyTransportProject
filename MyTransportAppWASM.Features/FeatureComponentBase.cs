@@ -26,6 +26,9 @@ public abstract class FeatureComponentBase : ComponentBase
     return resolved;
   }
 
+  protected T? GetOptionalService<T>() =>
+    (T?)Services.GetService(typeof(T));
+
   protected bool TryGetCachedFeatureService<T>([NotNullWhen(true)] out T? service) where T : notnull
   {
     if (_featureServices is not null && _featureServices.TryGetValue(typeof(T), out var cached))

@@ -39,9 +39,25 @@ namespace MyTransportAppWASM.Core.Models
       return new UserSettingsOptions
       {
         MaxFavoriteRoutes = ParsePositiveInt(section["MaxFavoriteRoutes"], defaults.MaxFavoriteRoutes),
-        MaxFavoritePlaces = ParsePositiveInt(section["MaxFavoritePlaces"], defaults.MaxFavoritePlaces)
+        MaxFavoritePlaces = ParsePositiveInt(section["MaxFavoritePlaces"], defaults.MaxFavoritePlaces),
+        MaxApiKeysPerProvider = Math.Clamp(
+          ParsePositiveInt(section["MaxApiKeysPerProvider"], defaults.MaxApiKeysPerProvider),
+          1,
+          ApiKeyRotationSettings.DefaultMaxKeysPerProvider)
       };
     }
+
+    public static string NormalizeConfiguredApiKey(string? raw)
+    {
+      var trimmed = raw?.Trim() ?? string.Empty;
+      return IsPlaceholderApiKey(trimmed) ? string.Empty : trimmed;
+    }
+
+    public static bool IsPlaceholderApiKey(string? value) =>
+      string.IsNullOrWhiteSpace(value)
+      || string.Equals(value, "dummy_key", StringComparison.OrdinalIgnoreCase)
+      || (value.StartsWith("__", StringComparison.Ordinal) && value.EndsWith("__", StringComparison.Ordinal))
+      || value.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase);
 
     public static FirebaseOptions BindFirebaseOptions(IConfigurationSection section) => new()
     {

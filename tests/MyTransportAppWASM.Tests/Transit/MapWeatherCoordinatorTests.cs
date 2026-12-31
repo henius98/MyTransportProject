@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace MyTransportAppWASM.Tests;
 
@@ -323,6 +324,65 @@ public class MapWeatherCoordinatorTests
     Assert.NotNull(summary);
     Assert.Equal(33, summary!.Origin?.Slice.TemperatureC);
     Assert.Equal(33, summary.Destination?.Slice.TemperatureC);
+  }
+
+  [Fact]
+  public async Task ResolveRainRadarTileUrlTemplateAsync_RotatesOn401AndFallsBackToAppsettingsDefault()
+  {
+    var userSettings = new Mock<IUserSettingsService>();
+    var stored = new UserSettings();
+    userSettings.Setup(s => s.GetSettingsAsync()).ReturnsAsync(() => stored);
+    userSettings.Setup(s => s.UpdateApiKeysAsync(It.IsAny<ApiKeyRotationSettings>()))
+      .Callback<ApiKeyRotationSettings>(keys => stored = stored with { ApiKeys = ApiKeyRotationSettings.DeepCopy(keys) })
+      .Returns(Task.CompletedTask);
+
+    var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+      .AddInMemoryCollection(new Dictionary<string, string?>
+      {
+        ["OpenWeatherMap:ApiKey"] = "default-owm-key",
+        ["OpenWeatherMap:Layer"] = "precipitation_new"
+      })
+      .Build();
+
+    using var rotation = new ApiKeyRotationService(config, userSettings.Object);
+    await rotation.AddKeyAsync(ApiKeyProvider.OpenWeatherMap, "User OWM", "bad-user-owm");
+
+    var probedUrls = new List<string>();
+    using var probeClient = new HttpClient(new ProbeHandler(req =>
+    {
+      var url = req.RequestUri!.AbsoluteUri;
+      probedUrls.Add(url);
+      return url.Contains("bad-user-owm")
+        ? new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized)
+        : new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+    }));
+
+    using var coordinator = new MapWeatherCoordinator(
+      new StubWeatherPlannerService(),
+      new InMemoryBrowserStorage(),
+      NullLogger<MapWeatherCoordinator>.Instance,
+      () => DateTimeOffset.UtcNow,
+      config,
+      rotation,
+      probeClient);
+
+    var resolved = await coordinator.ResolveRainRadarTileUrlTemplateAsync();
+
+    Assert.Equal(2, probedUrls.Count);
+    Assert.Contains("appid=default-owm-key", resolved);
+    Assert.Equal("default-owm-key", await rotation.GetActiveKeyAsync(ApiKeyProvider.OpenWeatherMap));
+
+    // When probeTile is false (radar disabled), ResolveRainRadarTileUrlTemplateAsync makes zero HTTP requests.
+    var countBefore = probedUrls.Count;
+    var nonProbed = await coordinator.ResolveRainRadarTileUrlTemplateAsync(probeTile: false);
+    Assert.Equal(countBefore, probedUrls.Count);
+    Assert.Contains("appid=default-owm-key", nonProbed);
+  }
+
+  private sealed class ProbeHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+  {
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+      Task.FromResult(responder(request));
   }
 
   private sealed class InMemoryBrowserStorage : IBrowserStorageService

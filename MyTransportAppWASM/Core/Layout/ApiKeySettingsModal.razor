@@ -1,0 +1,224 @@
+<dialog class="apikey-modal" id="apiKeySettingsModal" aria-labelledby="apikey-modal-title"
+        @onclick="HandleBackdropClick" @oncancel="HandleCancel">
+  <div class="apikey-modal-content card shadow-lg" @onclick:stopPropagation="true">
+    <div class="apikey-modal-header">
+      <div>
+        <h3 id="apikey-modal-title" class="apikey-modal-title mb-1">@T("ApiKeysTitle", "API Keys & Rotation")</h3>
+        <p class="apikey-modal-subtitle text-muted small mb-0">
+          @T("ApiKeysSubtitle", "Your keys run first; appsettings default is used as fallback on auth or quota errors.")
+        </p>
+      </div>
+      <button type="button" class="btn-close modal-close-btn" aria-label="@T("Close", "Close")" @onclick="CloseAsync"></button>
+    </div>
+
+    <div class="apikey-tabs" role="tablist" aria-label="@T("ApiKeyProvidersLabel", "API Key Providers")">
+      @foreach (var tab in ProviderTabs)
+      {
+        var isSelected = SelectedProvider == tab.Provider;
+        <button @key="tab.Provider"
+                type="button"
+                role="tab"
+                class="apikey-tab @(isSelected ? "apikey-tab--active" : "")"
+                aria-selected="@(isSelected ? "true" : "false")"
+                @onclick="() => SelectProviderAsync(tab.Provider)">
+          @T(tab.LabelKey, tab.FallbackLabel)
+        </button>
+      }
+    </div>
+
+    <div class="apikey-modal-body">
+      @if (_showGuestImportBanner)
+      {
+        <div class="apikey-banner apikey-banner--info mb-3" role="status">
+          <span>@T("ApiKeyGuestImportHint", "Saved guest API keys were found on this device.")</span>
+          <button type="button" class="btn btn--primary btn--sm" disabled="@_isBusy" @onclick="ImportGuestKeysAsync">
+            @T("ApiKeyImportGuestBtn", "Import guest keys")
+          </button>
+        </div>
+      }
+
+      @if (_showGoogleMapsReloadBanner)
+      {
+        <div class="apikey-banner apikey-banner--warning mb-3" role="status">
+          <span>@T("ApiKeyGoogleMapsReloadHint", "Google Maps is already loaded with a previous key. Reload to apply the active key.")</span>
+          <button type="button" class="btn btn--primary btn--sm" disabled="@_isBusy" @onclick="ReloadForGoogleMapsAsync">
+            🔄 @T("SwitchKeyAndReload", "Switch key & reload")
+          </button>
+        </div>
+      }
+
+      @if (!string.IsNullOrEmpty(_statusMessage))
+      {
+        <div class="alert @(_isErrorStatus ? "alert-danger" : "alert-info") py-2 px-3 small mb-3"
+             role="@(_isErrorStatus ? "alert" : "status")">
+          @_statusMessage
+        </div>
+      }
+
+      @if (_snapshot is not null)
+      {
+        <div class="apikey-section-header mb-2">
+          <span class="small fw-semibold">
+            @T("ApiKeyUserKeysHeading", "Your Keys") (@_snapshot.Entries.Count / @_snapshot.MaxEntries)
+          </span>
+          <div class="d-flex gap-2">
+            @if (_snapshot.Entries.Count > 0)
+            {
+              <button type="button" class="btn btn--secondary btn--sm" disabled="@_isBusy" @onclick="RotateNextAsync">
+                🔄 @T("ApiKeyRotateNext", "Rotate Next")
+              </button>
+              <button type="button" class="btn btn--secondary btn--sm" disabled="@_isBusy" @onclick="() => ResetStatusAsync(null)">
+                @T("ApiKeyResetStatus", "Reset")
+              </button>
+            }
+          </div>
+        </div>
+
+        @if (_snapshot.Entries.Count == 0)
+        {
+          <p class="text-muted small mb-3">@T("ApiKeyNoUserKeys", "No personal keys added yet. The default fallback will be used.")</p>
+        }
+        else
+        {
+          <ul class="apikey-list mb-3">
+            @for (var i = 0; i < _snapshot.Entries.Count; i++)
+            {
+              var entry = _snapshot.Entries[i];
+              var index = i;
+              var displayLabel = string.IsNullOrWhiteSpace(entry.Label) ? $"Key {index + 1}" : entry.Label;
+              var isRevealed = _revealedIds.Contains(entry.Id);
+              var isEditing = string.Equals(_editingEntryId, entry.Id, StringComparison.Ordinal);
+
+              <li @key="entry.Id" class="apikey-item @(entry.Status == ApiKeyEntryStatus.Active ? "apikey-item--active" : "")">
+                @if (isEditing)
+                {
+                  <div class="apikey-edit-form">
+                    <input type="text"
+                           class="form-input apikey-input"
+                           maxlength="@UserApiKeyEntry.MaxLabelLength"
+                           placeholder="@T("ApiKeyLabelPlaceholder", "Label (optional)")"
+                           @bind="_editLabel" />
+                    <input type="text"
+                           class="form-input apikey-input"
+                           maxlength="@UserApiKeyEntry.MaxKeyLength"
+                           placeholder="@T("ApiKeyValuePlaceholder", "Paste API key")"
+                           @bind="_editKey" />
+                    <div class="d-flex gap-2 mt-2">
+                      <button type="button" class="btn btn--primary btn--sm" disabled="@_isBusy" @onclick="SaveEditAsync">
+                        @T("Save", "Save")
+                      </button>
+                      <button type="button" class="btn btn--secondary btn--sm" disabled="@_isBusy" @onclick="CancelEdit">
+                        @T("Cancel", "Cancel")
+                      </button>
+                    </div>
+                  </div>
+                }
+                else
+                {
+                  <div class="apikey-item__main">
+                    <div class="form-check form-switch m-0">
+                      <input class="form-check-input switch shadow-none"
+                             type="checkbox"
+                             role="switch"
+                             aria-label="@($"{T("ApiKeyToggleEnabled", "Enable key")} {displayLabel}")"
+                             checked="@entry.Enabled"
+                             disabled="@_isBusy"
+                             @onchange="e => ToggleEnabledAsync(entry.Id, e.Value is true)" />
+                    </div>
+                    <div class="apikey-item__meta">
+                      <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <span class="fw-semibold small">@displayLabel</span>
+                        <span class="apikey-badge @GetBadgeClass(entry.Status)">@GetStatusLabel(entry)</span>
+                      </div>
+                      <code class="apikey-masked">@(isRevealed ? entry.Key : entry.MaskedKey)</code>
+                    </div>
+                  </div>
+
+                  <div class="apikey-item__actions">
+                    <button type="button" class="btn btn--secondary btn--sm" disabled="@_isBusy"
+                            title="@(isRevealed ? T("ApiKeyHide", "Hide") : T("ApiKeyShow", "Show"))"
+                            @onclick="() => ToggleReveal(entry.Id)">
+                      @(isRevealed ? T("ApiKeyHide", "Hide") : T("ApiKeyShow", "Show"))
+                    </button>
+                    <button type="button" class="btn btn--secondary btn--sm" disabled="@_isBusy"
+                            @onclick="() => BeginEdit(entry)">
+                      @T("Edit", "Edit")
+                    </button>
+                    @if (entry.Status is ApiKeyEntryStatus.AuthFailed or ApiKeyEntryStatus.Cooldown)
+                    {
+                      <button type="button" class="btn btn--secondary btn--sm" disabled="@_isBusy"
+                              @onclick="() => ResetStatusAsync(entry.Id)">
+                        @T("ApiKeyResetStatus", "Reset")
+                      </button>
+                    }
+                    <button type="button" class="btn btn--secondary btn--sm"
+                            disabled="@(_isBusy || index == 0)"
+                            aria-label="@T("ApiKeyMoveUp", "Move up")"
+                            @onclick="() => MoveKeyAsync(entry.Id, -1)">↑</button>
+                    <button type="button" class="btn btn--secondary btn--sm"
+                            disabled="@(_isBusy || index == _snapshot.Entries.Count - 1)"
+                            aria-label="@T("ApiKeyMoveDown", "Move down")"
+                            @onclick="() => MoveKeyAsync(entry.Id, 1)">↓</button>
+                    <button type="button" class="btn btn--secondary btn--sm apikey-remove-btn"
+                            disabled="@_isBusy"
+                            aria-label="@T("Remove", "Remove")"
+                            @onclick="() => RemoveKeyAsync(entry.Id)">✕</button>
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+        }
+
+        <div class="apikey-fallback-row mb-3">
+          <div>
+            <div class="small fw-semibold">@T("ApiKeyDefaultFallbackTitle", "appsettings Default Fallback")</div>
+            <div class="small text-muted">@GetDefaultFallbackDescription(_snapshot)</div>
+          </div>
+          <span class="apikey-badge @(_snapshot.IsUsingDefaultFallback ? "apikey-badge--active" : "apikey-badge--standby")">
+            @(_snapshot.IsUsingDefaultFallback ? T("ApiKeyStatusActive", "Active") : T("ApiKeyStatusFallback", "Fallback"))
+          </span>
+        </div>
+
+        @if (_snapshot.Entries.Count < _snapshot.MaxEntries)
+        {
+          <form class="apikey-add-form" @onsubmit="AddKeyAsync" @onsubmit:preventDefault>
+            <div class="small fw-semibold mb-2">@T("ApiKeyAddHeading", "Add Key")</div>
+            <div class="apikey-add-fields">
+              <input type="text"
+                     class="form-input apikey-input"
+                     maxlength="@UserApiKeyEntry.MaxLabelLength"
+                     placeholder="@T("ApiKeyLabelPlaceholder", "Label (optional)")"
+                     @bind="_newLabel" />
+              <div class="apikey-secret-wrap">
+                <input type="@(_showNewKey ? "text" : "password")"
+                       class="form-input apikey-input"
+                       maxlength="@UserApiKeyEntry.MaxKeyLength"
+                       autocomplete="off"
+                       placeholder="@T("ApiKeyValuePlaceholder", "Paste API key")"
+                       @bind="_newKey" />
+                <button type="button" class="btn btn--secondary btn--sm" @onclick="() => _showNewKey = !_showNewKey">
+                  @(_showNewKey ? T("ApiKeyHide", "Hide") : T("ApiKeyShow", "Show"))
+                </button>
+              </div>
+              <button type="submit" class="btn btn--primary btn--sm" disabled="@_isBusy">
+                + @T("ApiKeyAddBtn", "Add Key")
+              </button>
+            </div>
+          </form>
+        }
+      }
+
+      <div class="apikey-sync-footer mt-3 pt-2 small text-muted">
+        @if (AuthState?.IsAuthenticated == true)
+        {
+          <span>☁️ @T("ApiKeySyncCloud", "Synced to your Google account (Firestore).")</span>
+        }
+        else
+        {
+          <span>💾 @T("ApiKeySyncLocal", "Saved locally on this device. Sign in to sync across devices.")</span>
+        }
+      </div>
+    </div>
+  </div>
+</dialog>

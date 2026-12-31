@@ -21,14 +21,20 @@ public partial class Map
     await MapWeather.SavePreferencesAsync(next);
     if (_isDisposed) return;
 
-    if (_mapAdapter.IsLoaded && !Session.MapAuthFailed)
+    var canSyncMap = _mapAdapter.IsLoaded && !Session.MapAuthFailed;
+    var radarTemplate = next.ShowRainRadar
+      ? await MapWeather.ResolveRainRadarTileUrlTemplateAsync(probeTile: canSyncMap, cancellationToken: _cts.Token)
+      : null;
+    if (_isDisposed) return;
+
+    if (canSyncMap)
     {
       await TryInvokeMapCleanupAsync(
         () => _mapAdapter.SetViewportWeatherReportingAsync(next.NeedsViewportUpdates),
         "Update viewport weather reporting failed");
 
       await TryInvokeMapCleanupAsync(
-        () => _mapAdapter.SetWeatherTileOverlayAsync(MapWeather.GetActiveRainRadarTileUrlTemplate()),
+        () => _mapAdapter.SetWeatherTileOverlayAsync(radarTemplate),
         "Update weather radar overlay failed");
 
       if (!next.ShowRouteWeather)
