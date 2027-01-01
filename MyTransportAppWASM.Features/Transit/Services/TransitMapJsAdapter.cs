@@ -106,9 +106,6 @@ public sealed class TransitMapJsAdapter : IAsyncDisposable
       ? RequireModule().InvokeVoidAsync("clearStaticRoute", true)
       : RequireModule().InvokeVoidAsync("clearStaticRoute");
 
-  public ValueTask<bool> ShowRouteByNameAsync(string origin, string destination, string travelMode) =>
-    RequireModule().InvokeAsync<bool>("showRouteByName", origin, destination, travelMode);
-
   public ValueTask<NonTransitRouteOutcome> ShowRouteWithEndpointsByNameAsync(string origin, string destination, string travelMode) =>
     RequireModule().InvokeAsync<NonTransitRouteOutcome>("showRouteWithEndpointsByName", origin, destination, travelMode);
 

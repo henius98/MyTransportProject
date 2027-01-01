@@ -69,7 +69,8 @@ namespace MyTransportAppWASM.Core.Models
       AppId = section["appId"],
       MeasurementId = section["measurementId"],
       GoogleClientId = section["googleClientId"],
-      WebPushVapidKey = section["webPushVapidKey"]
+      WebPushVapidKey = section["webPushVapidKey"],
+      AppCheckSiteKey = section["appCheckSiteKey"]
     };
 
     internal static int ParseInt(string? value, int fallback) =>

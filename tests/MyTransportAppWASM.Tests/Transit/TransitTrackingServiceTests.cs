@@ -298,32 +298,32 @@ public class TransitTrackingServiceTests
     ]);
     Assert.True(Assert.Single(enriched).HasLiveBus);
 
-    // Cross midnight into Saturday 2026-06-06 00:05:00 MYT -> switches to Saturday map and clears estimated rail after 12am
+    // Cross midnight into Saturday 2026-06-06 00:05:00 MYT -> stays on Friday service day until 04:00 reset and keeps active late-night trains
     currentTime = new DateTimeOffset(2026, 6, 6, 0, 5, 0, MalaysiaTime.Offset).ToUniversalTime();
     var afterMidnight = await service.RefreshVehiclesAsync(3.140, 101.6870, force: false);
-    Assert.Empty(afterMidnight.Vehicles);
+    Assert.Single(afterMidnight.Vehicles, v => v.VehicleId == "KJL-0-2350");
     Assert.True(afterMidnight.VehiclesChanged);
     staticData.Verify(s => s.GetFrequenciesAsync(railSource, It.IsAny<CancellationToken>()), Times.Once);
-    staticData.Verify(s => s.GetMapAsync(railSource, "", "2026-06-06", It.IsAny<CancellationToken>()), Times.Once);
     staticData.Verify(s => s.GetMapAsync(railSource, "", "2026-06-05", It.IsAny<CancellationToken>()), Times.Once);
 
-    // At 03:59:59 MYT -> still same static service day, no refetches
+    // At 03:59:59 MYT -> still same static service day, no refetches, late-night trips have finished
     currentTime = new DateTimeOffset(2026, 6, 6, 3, 59, 59, MalaysiaTime.Offset).ToUniversalTime();
-    await service.RefreshVehiclesAsync(3.140, 101.6870, force: false);
+    var beforeReset = await service.RefreshVehiclesAsync(3.140, 101.6870, force: false);
+    Assert.Empty(beforeReset.Vehicles);
     staticData.Verify(s => s.GetFrequenciesAsync(railSource, It.IsAny<CancellationToken>()), Times.Once);
-    staticData.Verify(s => s.GetMapAsync(railSource, "", "2026-06-06", It.IsAny<CancellationToken>()), Times.Once);
+    staticData.Verify(s => s.GetMapAsync(railSource, "", "2026-06-05", It.IsAny<CancellationToken>()), Times.Once);
 
     // At 04:00:00 MYT -> daily static reset expires derived RAM caches and refetches frequencies + day map
     currentTime = new DateTimeOffset(2026, 6, 6, 4, 0, 0, MalaysiaTime.Offset).ToUniversalTime();
     await service.RefreshVehiclesAsync(3.140, 101.6870, force: false);
     staticData.Verify(s => s.GetFrequenciesAsync(railSource, It.IsAny<CancellationToken>()), Times.Exactly(2));
-    staticData.Verify(s => s.GetMapAsync(railSource, "", "2026-06-06", It.IsAny<CancellationToken>()), Times.Exactly(2));
+    staticData.Verify(s => s.GetMapAsync(railSource, "", "2026-06-06", It.IsAny<CancellationToken>()), Times.Once);
 
     // Reset clears cached frequencies and day maps
     service.Reset();
     await service.RefreshVehiclesAsync(3.140, 101.6870, force: true);
     staticData.Verify(s => s.GetFrequenciesAsync(railSource, It.IsAny<CancellationToken>()), Times.Exactly(3));
-    staticData.Verify(s => s.GetMapAsync(railSource, "", "2026-06-06", It.IsAny<CancellationToken>()), Times.Exactly(3));
+    staticData.Verify(s => s.GetMapAsync(railSource, "", "2026-06-06", It.IsAny<CancellationToken>()), Times.Exactly(2));
   }
 
   [Fact]

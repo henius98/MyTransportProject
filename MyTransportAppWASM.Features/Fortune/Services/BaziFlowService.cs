@@ -68,7 +68,7 @@ namespace MyTransportAppWASM.Features.Fortune.Services
       try
       {
         var response = await httpClient.GetJsonAsync(
-            "/api/v1/profile",
+            "api/v1/profile",
             FeaturesJsonSerializerContext.Default.ApiResponseProfileData,
             cancellationToken);
         return response?.Data;
@@ -96,7 +96,7 @@ namespace MyTransportAppWASM.Features.Fortune.Services
       try
       {
         using var response = await httpClient.PostJsonAsync(
-            "/api/v1/profile",
+            "api/v1/profile",
             request,
             FeaturesJsonSerializerContext.Default.CreateProfileRequest,
             cancellationToken);
@@ -161,7 +161,7 @@ namespace MyTransportAppWASM.Features.Fortune.Services
       {
         var request = new DateFortuneRequest { Date = targetDate };
         using var response = await httpClient.PostJsonAsync(
-            "/api/v1/date-fortune",
+            "api/v1/date-fortune",
             request,
             FeaturesJsonSerializerContext.Default.DateFortuneRequest,
             cancellationToken);

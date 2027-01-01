@@ -84,7 +84,13 @@ internal static class FeatureServices
     services.AddKeyedSingleton<HttpClient>(BaziFlowClientKey, (sp, _) =>
     {
       var storage = sp.GetRequiredService<IBrowserStorageService>();
-      Uri.TryCreate(config["BaziFlow:BaseUrl"], UriKind.Absolute, out var baziUri);
+      Uri? baziUri = null;
+      if (Uri.TryCreate(config["BaziFlow:BaseUrl"], UriKind.Absolute, out var parsedBaziUri))
+      {
+        baziUri = parsedBaziUri.AbsoluteUri.EndsWith('/')
+          ? parsedBaziUri
+          : new Uri(parsedBaziUri.AbsoluteUri + "/");
+      }
       return CreateExternalClient(
         new BaziFlowAuthHandler(storage, config) { InnerHandler = httpClients.CreateExternalHandler() },
         baziUri);

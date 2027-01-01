@@ -38,7 +38,7 @@ public partial class FavoritePlaceEditor : FeatureComponentBase, IAsyncDisposabl
   [Parameter]
   public EventCallback OnCancel { get; set; }
 
-  private readonly TransitMapJsAdapter _mapAdapter = new();
+  private JsModuleLoader? _autocompleteModule;
   private DotNetObjectReference<FavoritePlaceEditor>? _dotNetRef;
   private string _kind = FavoritePlace.KindHome;
   private string _customLabel = string.Empty;

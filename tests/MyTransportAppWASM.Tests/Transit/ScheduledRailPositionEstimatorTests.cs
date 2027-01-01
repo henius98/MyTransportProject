@@ -262,11 +262,11 @@ public sealed class ScheduledRailPositionEstimatorTests
       fridayNetwork, RapidRail, new DateTimeOffset(2026, 6, 5, 23, 58, 0, MalaysiaTime.Offset));
     Assert.NotEmpty(beforeMidnight);
 
-    // After 12:00 AM (00:00:00 and 00:10:59): no estimated rail vehicles are shown
-    Assert.Empty(ScheduledRailPositionEstimator.EstimateVehicles(
+    // After 12:00 AM (00:00:00 and 00:10:59): active late-night trips stay visible until arrival, then clear
+    Assert.NotEmpty(ScheduledRailPositionEstimator.EstimateVehicles(
       fridayNetwork, RapidRail, new DateTimeOffset(2026, 6, 6, 0, 0, 0, MalaysiaTime.Offset)));
     Assert.Empty(ScheduledRailPositionEstimator.EstimateVehicles(
-      fridayNetwork, RapidRail, new DateTimeOffset(2026, 6, 6, 0, 10, 59, MalaysiaTime.Offset)));
+      fridayNetwork, RapidRail, new DateTimeOffset(2026, 6, 6, 1, 0, 0, MalaysiaTime.Offset)));
   }
 
   [Fact]

@@ -14,7 +14,7 @@ import {getMessaging} from "firebase-admin/messaging";
 import {setGlobalOptions} from "firebase-functions";
 import {HttpsError, onCall, onRequest} from "firebase-functions/https";
 import * as logger from "firebase-functions/logger";
-import {defineSecret, defineString} from "firebase-functions/params";
+import {defineBoolean, defineSecret, defineString} from "firebase-functions/params";
 import {handleGoogleConnection} from "./google-connections.js";
 import {
   handlePushRegistration,
@@ -38,9 +38,10 @@ const clientId = defineString("GOOGLE_OAUTH_CLIENT_ID");
 const clientSecret = defineSecret("GOOGLE_OAUTH_CLIENT_SECRET");
 const allowedOrigins = defineString("GOOGLE_OAUTH_ALLOWED_ORIGINS");
 const pushWebhookSecret = defineSecret("PUSH_WEBHOOK_SECRET");
+const enforceAppCheck = defineBoolean("ENFORCE_APP_CHECK", {default: false});
 
 export const googleConnection = onCall(
-    {secrets: [clientSecret]},
+    {secrets: [clientSecret], enforceAppCheck},
     async (request) => {
       try {
         return await handleGoogleConnection(request, {
@@ -68,8 +69,10 @@ export const googleConnection = onCall(
     },
 );
 
-export const pushRegistration = onCall((request) =>
-  handlePushRegistration(request, {db: getFirestore(), auth: getAuth()}),
+export const pushRegistration = onCall(
+    {enforceAppCheck},
+    (request) =>
+      handlePushRegistration(request, {db: getFirestore(), auth: getAuth()}),
 );
 
 export const pushWebhook = onRequest(

@@ -34,6 +34,15 @@ import {
   appendStopBusynessBlock,
   buildSegmentInfoContent,
 } from "./google-maps-busyness.js";
+import {
+  initAutocomplete as initAutocompleteWidget,
+  setAutocompleteValue,
+  getAutocompleteLocation,
+  swapAutocompleteLocations,
+  disposeAutocomplete,
+  mountAllFallbackAutocompletes,
+  disposeAllAutocompletes,
+} from "./google-maps-autocomplete.js";
 
 export {
   loadGoogleMaps,
@@ -43,6 +52,10 @@ export {
   resolveVehicleHeading,
   getIconHeadingTransform,
   isPageHidden,
+  setAutocompleteValue,
+  getAutocompleteLocation,
+  swapAutocompleteLocations,
+  disposeAutocomplete,
 };
 
 let map, userMarker, infoWindow;
@@ -57,11 +70,6 @@ let mapInitSeq = 0;
 let mapThemeSeq = 0;
 const MAP_ID = "7b39cc20de6bf1d7bcbd1c11"; // Required for AdvancedMarkerElement
 const activeMarkers = Object.create(null);
-const autocompletes = Object.create(null);
-const autocompleteConfigs = Object.create(null);
-const autocompleteInitSeq = Object.create(null);
-const pendingAutocompleteValues = Object.create(null);
-const selectedPlaceLocations = Object.create(null);
 const advancedMarkerEventHandlers = new WeakMap();
 let displayTimeZone = null;
 let pendingUserPosition = null;
@@ -100,15 +108,7 @@ function hasAuthFailureForKey(apiKey) {
 window.gm_authFailure = function () {
   gmAuthFailure = { key: getStoredApiKey() || null };
   console.warn("Google Maps authentication failed (gm_authFailure triggered).");
-  for (const [elementId, config] of Object.entries(autocompleteConfigs)) {
-    if (config) {
-      mountFallbackAutocompleteInput(
-        elementId,
-        config.dotNetHelper,
-        config.methodName,
-      );
-    }
-  }
+  mountAllFallbackAutocompletes();
   notifyMapAuthError();
 };
 const transportMarkerTypes = {
@@ -1444,38 +1444,24 @@ export async function initGoogleMaps(
     }
   }
 
-  userMarker = createMarkerWithFallback(
-    () => {
-      const marker = new AdvancedMarkerElement({
-        position: { lat, lng },
-        map,
-        title: userMarkerState.labels.title,
-        gmpDraggable: true,
-        zIndex: USER_MARKER_Z_INDEX,
-        content: userMarkerContent,
-      });
+  try {
+    userMarker = new AdvancedMarkerElement({
+      position: { lat, lng },
+      map,
+      title: userMarkerState.labels.title,
+      gmpDraggable: true,
+      zIndex: USER_MARKER_Z_INDEX,
+      content: userMarkerContent,
+    });
 
-      // Add gmp-dragend listener to update origin in Blazor
-      addAdvancedMarkerEventListener(marker, "gmp-dragend", () =>
-        handleUserMarkerDragEnd(marker.position),
-      );
-      return marker;
-    },
-    () => {
-      const marker = new google.maps.Marker({
-        position: { lat, lng },
-        map,
-        title: userMarkerState.labels.title,
-        draggable: true,
-        zIndex: USER_MARKER_Z_INDEX,
-        label: userMarkerState.labels.gps,
-      });
-      marker.addListener("dragend", (e) => handleUserMarkerDragEnd(e?.latLng));
-      return marker;
-    },
-    "Could not create user marker with AdvancedMarkerElement, falling back:",
-    "User marker fallback failed:",
-  );
+    // Add gmp-dragend listener to update origin in Blazor
+    addAdvancedMarkerEventListener(userMarker, "gmp-dragend", () =>
+      handleUserMarkerDragEnd(userMarker.position),
+    );
+  } catch (markerErr) {
+    console.warn("Could not create user marker:", markerErr);
+    userMarker = null;
+  }
 
   return map;
 }
@@ -1647,314 +1633,15 @@ export async function setMapTheme(theme) {
   }
 }
 
-function createMarkerWithFallback(
-  createAdvanced,
-  createLegacy,
-  fallbackDebugMessage,
-  fallbackErrorMessage,
-) {
-  try {
-    return createAdvanced();
-  } catch (markerErr) {
-    if (fallbackDebugMessage) console.debug(fallbackDebugMessage, markerErr);
-    try {
-      return google.maps.Marker ? createLegacy() : null;
-    } catch (fallbackErr) {
-      console.warn(fallbackErrorMessage, fallbackErr);
-      return null;
-    }
-  }
-}
-
-function attachAutocompleteWidget(container, elementId, methodName, widget) {
-  const placeholderText =
-    methodName === "UpdateOrigin"
-      ? "Enter origin..."
-      : methodName === "UpdateDestination"
-        ? "Enter destination..."
-        : "Search address or place...";
-  widget.id = `${elementId}-field`;
-  widget.name = `${elementId}-field`;
-  widget.setAttribute(
-    "aria-label",
-    methodName === "UpdateOrigin"
-      ? "Origin"
-      : methodName === "UpdateDestination"
-        ? "Destination"
-        : "Address or place",
-  );
-  widget.setAttribute("aria-labelledby", `${elementId}-label`);
-  if ("placeholder" in widget) {
-    widget.placeholder = placeholderText;
-  } else {
-    widget.setAttribute("placeholder", placeholderText);
-  }
-
-  container.innerHTML = "";
-  container.appendChild(widget);
-  autocompletes[elementId] = widget;
-  if (Object.hasOwn(pendingAutocompleteValues, elementId)) {
-    setAutocompleteValue(
-      elementId,
-      pendingAutocompleteValues[elementId],
-      selectedPlaceLocations[elementId]?.location ?? null,
-    );
-  }
-}
-
-function syncAutocompleteText(elementId, dotNetHelper, methodName, value) {
-  pendingAutocompleteValues[elementId] = value;
-  if (selectedPlaceLocations[elementId]?.text !== value) {
-    delete selectedPlaceLocations[elementId];
-  }
-  return dotNetHelper?.invokeMethodAsync(methodName, value)?.catch?.(() => {});
-}
-
-function mountFallbackAutocompleteInput(elementId, dotNetHelper, methodName) {
-  const container = document.getElementById(elementId);
-  if (!container) return;
-  const existingWidget = autocompletes[elementId];
-  if (
-    existingWidget &&
-    String(existingWidget.tagName).toLowerCase() === "input"
-  ) {
-    return;
-  }
-
-  const current = getAutocompleteValueAndLocation(elementId);
-  const fallbackInput = document.createElement("input");
-  fallbackInput.type = "text";
-  fallbackInput.className = "w-100";
-  fallbackInput.style.border = "none";
-  fallbackInput.style.background = "transparent";
-  fallbackInput.style.outline = "none";
-  fallbackInput.style.color = "inherit";
-  fallbackInput.style.font = "inherit";
-  fallbackInput.style.padding = "0 12px";
-  fallbackInput.style.height = "100%";
-  fallbackInput.style.minHeight = "44px";
-  fallbackInput.addEventListener("input", async (e) => {
-    if (autocompletes[elementId] === fallbackInput) {
-      await syncAutocompleteText(
-        elementId,
-        dotNetHelper,
-        methodName,
-        e?.target?.value ?? "",
-      );
-    }
+export function initAutocomplete(elementId, dotNetHelper, methodName, apiKey) {
+  return initAutocompleteWidget(elementId, dotNetHelper, methodName, apiKey, {
+    hasAuthFailure: hasAuthFailureForKey,
+    onOriginSelected: (selectedLoc) =>
+      updateUserMarker(selectedLoc.lat, selectedLoc.lng, {
+        pinned: true,
+        pulse: false,
+      }),
   });
-  if (current.text && !Object.hasOwn(pendingAutocompleteValues, elementId)) {
-    pendingAutocompleteValues[elementId] = current.text;
-  }
-  attachAutocompleteWidget(container, elementId, methodName, fallbackInput);
-}
-
-/**
- * Initializes Autocomplete using the new PlaceAutocompleteElement (replaces legacy Autocomplete widget).
- * The new widget is a custom HTML element appended inside the container identified by elementId.
- */
-export async function initAutocomplete(
-  elementId,
-  dotNetHelper,
-  methodName,
-  apiKey,
-) {
-  const container = document.getElementById(elementId);
-  if (!container) return;
-  const reqSeq = (autocompleteInitSeq[elementId] =
-    (autocompleteInitSeq[elementId] || 0) + 1);
-  const isStale = () =>
-    autocompleteInitSeq[elementId] !== reqSeq ||
-    (typeof container.isConnected === "boolean" && !container.isConnected);
-  autocompleteConfigs[elementId] = { dotNetHelper, methodName };
-
-  try {
-    if (hasAuthFailureForKey(apiKey))
-      throw new Error("Google Maps authentication failed.");
-    await loadGoogleMaps(apiKey);
-    const { PlaceAutocompleteElement } =
-      await google.maps.importLibrary("places");
-    if (isStale()) return;
-    if (hasAuthFailureForKey(apiKey))
-      throw new Error("Google Maps authentication failed.");
-
-    // Create the new PlaceAutocompleteElement widget
-    const placeAutocomplete = new PlaceAutocompleteElement({
-      requestedRegion: "my",
-      includedRegionCodes: ["my"],
-    });
-
-    // Style the widget to fill its parent container
-    placeAutocomplete.style.width = "100%";
-
-    // Clear the container and append the new element
-    attachAutocompleteWidget(
-      container,
-      elementId,
-      methodName,
-      placeAutocomplete,
-    );
-
-    const handlePlacesWidgetError = (err) => {
-      if (autocompletes[elementId] !== placeAutocomplete) return;
-      console.debug(
-        `PlaceAutocompleteElement error on ${elementId}, switching to text input:`,
-        err,
-      );
-      mountFallbackAutocompleteInput(elementId, dotNetHelper, methodName);
-    };
-    placeAutocomplete.addEventListener("gmp-error", handlePlacesWidgetError);
-    placeAutocomplete.addEventListener("error", handlePlacesWidgetError);
-
-    placeAutocomplete.addEventListener("input", (e) => {
-      if (autocompletes[elementId] !== placeAutocomplete) return;
-      const val =
-        typeof e?.target?.value === "string"
-          ? e.target.value
-          : typeof placeAutocomplete.value === "string"
-            ? placeAutocomplete.value
-            : null;
-      if (val !== null) {
-        syncAutocompleteText(elementId, dotNetHelper, methodName, val);
-      }
-    });
-
-    // Google PlaceAutocompleteElement clears value via its internal clear button without firing "input".
-    placeAutocomplete.addEventListener("click", () => {
-      Promise.resolve().then(() => {
-        if (
-          autocompletes[elementId] === placeAutocomplete &&
-          placeAutocomplete.value === "" &&
-          pendingAutocompleteValues[elementId]
-        ) {
-          syncAutocompleteText(elementId, dotNetHelper, methodName, "");
-        }
-      });
-    });
-
-    // Listen for place selection via the new gmp-select event
-    placeAutocomplete.addEventListener(
-      "gmp-select",
-      async ({ placePrediction }) => {
-        if (!placePrediction) return;
-        try {
-          const place = placePrediction.toPlace();
-          await place.fetchFields({
-            fields: ["displayName", "formattedAddress", "location"],
-          });
-
-          const displayText =
-            place.formattedAddress ||
-            formatDisplayName(place.displayName) ||
-            "";
-          const selectedLoc = toLatLngLiteral(place.location);
-          if (displayText && selectedLoc) {
-            selectedPlaceLocations[elementId] = {
-              text: displayText,
-              location: selectedLoc,
-            };
-          } else {
-            delete selectedPlaceLocations[elementId];
-          }
-          pendingAutocompleteValues[elementId] = displayText;
-
-          if (dotNetHelper && autocompletes[elementId] === placeAutocomplete) {
-            dotNetHelper
-              .invokeMethodAsync(methodName, displayText)
-              ?.catch?.(() => {});
-
-            if (methodName === "UpdateOrigin" && selectedLoc) {
-              updateUserMarker(selectedLoc.lat, selectedLoc.lng, {
-                pinned: true,
-                pulse: false,
-              });
-              dotNetHelper
-                .invokeMethodAsync(
-                  "UpdateUserPosition",
-                  selectedLoc.lat,
-                  selectedLoc.lng,
-                )
-                ?.catch?.(() => {});
-            }
-          }
-        } catch (err) {
-          console.error("Place selection failed:", err);
-        }
-      },
-    );
-  } catch (err) {
-    if (isStale()) return;
-    console.debug(
-      `PlaceAutocompleteElement unavailable for ${elementId}, falling back to text input:`,
-      err,
-    );
-    mountFallbackAutocompleteInput(elementId, dotNetHelper, methodName);
-  }
-}
-
-/**
- * Updates the text value of a PlaceAutocompleteElement widget or fallback input.
- */
-export function setAutocompleteValue(elementId, value, location = null) {
-  if (
-    location &&
-    Number.isFinite(Number(location.lat)) &&
-    Number.isFinite(Number(location.lng))
-  ) {
-    selectedPlaceLocations[elementId] = {
-      text: value || "",
-      location: { lat: Number(location.lat), lng: Number(location.lng) },
-    };
-  } else {
-    delete selectedPlaceLocations[elementId];
-  }
-  pendingAutocompleteValues[elementId] = value || "";
-  const widget = autocompletes[elementId];
-  if (widget) {
-    if ("value" in widget) {
-      widget.value = value || "";
-    }
-
-    // Also find the internal input and trigger an input event if needed
-    // although setting .value on the web component should suffice for display.
-    const internalInput = widget.querySelector
-      ? widget.querySelector("input")
-      : null;
-    if (internalInput) {
-      internalInput.value = value || "";
-    }
-  }
-}
-
-function getAutocompleteValueAndLocation(elementId) {
-  const cached = selectedPlaceLocations[elementId];
-  const widget = autocompletes[elementId];
-  const internalInput = widget?.querySelector
-    ? widget.querySelector("input")
-    : null;
-  const text =
-    (typeof widget?.value === "string" && widget.value) ||
-    (typeof internalInput?.value === "string" && internalInput.value) ||
-    pendingAutocompleteValues[elementId] ||
-    cached?.text ||
-    "";
-  const location = cached && cached.text === text ? cached.location : null;
-  return { text, location };
-}
-
-export function getAutocompleteLocation(elementId, expectedText = null) {
-  const cached = selectedPlaceLocations[elementId];
-  if (typeof expectedText === "string" && expectedText) {
-    return cached && cached.text === expectedText ? cached.location : null;
-  }
-  return getAutocompleteValueAndLocation(elementId).location;
-}
-
-export function swapAutocompleteLocations(firstId, secondId) {
-  const first = getAutocompleteValueAndLocation(firstId);
-  const second = getAutocompleteValueAndLocation(secondId);
-  setAutocompleteValue(firstId, second.text, second.location);
-  setAutocompleteValue(secondId, first.text, first.location);
 }
 
 export async function updateUserMarker(lat, lng, options = null) {
@@ -2052,44 +1739,27 @@ function createEndpointFlagMarker(
   const resolvedTitle = title || cfg.titlePrefix;
   const hasClick = Boolean(clickable && typeof onClick === "function");
 
-  return createMarkerWithFallback(
-    () => {
-      if (!AdvancedMarkerElement) {
-        throw new Error("AdvancedMarkerElement unavailable");
-      }
-      const marker = new AdvancedMarkerElement({
-        position: pos,
-        map,
-        content: createEndpointFlagElement(kind, {
-          clickable: hasClick,
-          ariaLabel: hasClick ? resolvedTitle : "",
-        }),
-        title: resolvedTitle,
-        zIndex,
-        gmpClickable: hasClick,
-      });
-      if (hasClick) {
-        addAdvancedMarkerEventListener(marker, "gmp-click", onClick);
-      }
-      return marker;
-    },
-    () => {
-      const legacy = new google.maps.Marker({
-        position: pos,
-        map,
-        title: resolvedTitle,
-        label: cfg.legacyLabel,
-        zIndex,
+  if (!AdvancedMarkerElement) return null;
+  try {
+    const marker = new AdvancedMarkerElement({
+      position: pos,
+      map,
+      content: createEndpointFlagElement(kind, {
         clickable: hasClick,
-      });
-      if (hasClick) {
-        legacy.addListener("click", onClick);
-      }
-      return legacy;
-    },
-    null,
-    "Could not create endpoint flag marker:",
-  );
+        ariaLabel: hasClick ? resolvedTitle : "",
+      }),
+      title: resolvedTitle,
+      zIndex,
+      gmpClickable: hasClick,
+    });
+    if (hasClick) {
+      addAdvancedMarkerEventListener(marker, "gmp-click", onClick);
+    }
+    return marker;
+  } catch (markerErr) {
+    console.warn("Could not create endpoint flag marker:", markerErr);
+    return null;
+  }
 }
 
 export function setRouteEndpointWeather(startBadge, endBadge) {
@@ -2449,9 +2119,9 @@ async function showRoute(origin, destination, travelMode = "TRANSIT") {
 }
 
 async function resolveEndpoint(elementId, placeName) {
-  const cached = selectedPlaceLocations[elementId];
-  if (cached && cached.text === placeName) {
-    return cached.location;
+  const cached = getAutocompleteLocation(elementId, placeName);
+  if (cached) {
+    return cached;
   }
   return toLatLngLiteral(await geocodePlaceName(placeName));
 }
@@ -2496,19 +2166,6 @@ export async function showRouteWithEndpointsByName(
     console.error("showRouteWithEndpointsByName failed:", err);
     throw err;
   }
-}
-
-export async function showRouteByName(
-  originName,
-  destinationName,
-  travelMode = "TRANSIT",
-) {
-  const outcome = await showRouteWithEndpointsByName(
-    originName,
-    destinationName,
-    travelMode,
-  );
-  return Boolean(outcome?.found);
 }
 
 function extractRouteMetadata(route, fallbackDepartureDate) {
@@ -2678,8 +2335,10 @@ export async function getTransitRoutes(
       destinationName,
     );
 
-    const { Route } = await google.maps.importLibrary("routes");
-    const { encoding } = await google.maps.importLibrary("geometry");
+    const [{ Route }, { encoding }] = await Promise.all([
+      google.maps.importLibrary("routes"),
+      google.maps.importLibrary("geometry"),
+    ]);
 
     const request = {
       origin: originLoc,
@@ -3320,50 +2979,35 @@ export async function syncMarkers(locations) {
         const baseMarkerOpts = { position: pos, map, title };
         if (isSelected) baseMarkerOpts.zIndex = SELECTED_VEHICLE_Z_INDEX;
 
-        marker = createMarkerWithFallback(
-          () => {
-            const headingState = resolveVehicleHeading(null, loc);
-            const el = document.createElement("div");
-            updateTransportMarkerElement(
-              el,
-              loc,
-              headingState.heading,
-              isSelected,
-            );
-            el.style.fontSize = "28px";
+        try {
+          const headingState = resolveVehicleHeading(null, loc);
+          const el = document.createElement("div");
+          updateTransportMarkerElement(
+            el,
+            loc,
+            headingState.heading,
+            isSelected,
+          );
+          el.style.fontSize = "28px";
 
-            const advanced = new AdvancedMarkerElement({
-              ...baseMarkerOpts,
-              content: el,
-              gmpClickable: true,
-            });
+          const advanced = new AdvancedMarkerElement({
+            ...baseMarkerOpts,
+            content: el,
+            gmpClickable: true,
+          });
 
-            advanced.busData = loc;
-            advanced.headingState = headingState;
-            addAdvancedMarkerEventListener(
-              advanced,
-              "gmp-click",
-              toggleInfoWindow,
-            );
-            return advanced;
-          },
-          // Attempt fallback to google.maps.Marker when AdvancedMarkerElement fails
-          () => {
-            const markerType = getTransportMarker(loc);
-            const legacy = new google.maps.Marker({
-              ...baseMarkerOpts,
-              label: {
-                text: loc.icon || markerType.icon,
-                fontSize: isSelected ? "28px" : "20px",
-              },
-            });
-            legacy.busData = loc;
-            legacy.addListener("click", toggleInfoWindow);
-            return legacy;
-          },
-          null,
-          "syncMarkers: both AdvancedMarkerElement and fallback failed:",
-        );
+          advanced.busData = loc;
+          advanced.headingState = headingState;
+          addAdvancedMarkerEventListener(
+            advanced,
+            "gmp-click",
+            toggleInfoWindow,
+          );
+          marker = advanced;
+        } catch (markerErr) {
+          console.warn("syncMarkers: AdvancedMarkerElement failed:", markerErr);
+          marker = null;
+        }
         if (marker) activeMarkers[markerKey] = marker;
       }
     }
@@ -4039,30 +3683,5 @@ export function cleanupMap() {
   }
 
   // Fallback clear all autocompletes
-  for (const id of new Set([
-    ...Object.keys(autocompletes),
-    ...Object.keys(autocompleteConfigs),
-  ])) {
-    disposeAutocomplete(id);
-  }
-}
-
-/**
- * Properly disposes of an autocomplete widget and its event listeners
- * to prevent detached DOM memory leaks.
- */
-export function disposeAutocomplete(elementId) {
-  delete autocompleteInitSeq[elementId];
-  delete autocompleteConfigs[elementId];
-  delete pendingAutocompleteValues[elementId];
-  delete selectedPlaceLocations[elementId];
-  if (autocompletes[elementId]) {
-    const widget = autocompletes[elementId];
-    // By removing the widget from the DOM and deleting the reference,
-    // the browser GC will clean it up along with any attached 'gmp-select' listeners.
-    if (widget && widget.parentNode) {
-      widget.parentNode.removeChild(widget);
-    }
-    delete autocompletes[elementId];
-  }
+  disposeAllAutocompletes();
 }

@@ -373,3 +373,5 @@ functions/.secret.local
 .secrets
 .vars
 bruno/01 Transit - GTFS Realtime/output/
+scripts/failed_locations.json
+.pnpm-store/

@@ -30,4 +30,7 @@ public sealed class FirebaseOptions
 
   [JsonPropertyName("webPushVapidKey")]
   public string? WebPushVapidKey { get; set; }
+
+  [JsonPropertyName("appCheckSiteKey")]
+  public string? AppCheckSiteKey { get; set; }
 }

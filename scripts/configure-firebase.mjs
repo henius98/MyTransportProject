@@ -11,6 +11,7 @@ const PUBLIC_KEYS = [
   "measurementId",
   "googleClientId",
   "webPushVapidKey",
+  "appCheckSiteKey",
 ];
 
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

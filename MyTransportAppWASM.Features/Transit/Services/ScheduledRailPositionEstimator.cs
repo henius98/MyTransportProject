@@ -113,7 +113,8 @@ internal static class ScheduledRailPositionEstimator
   public static List<BusLocation> EstimateVehicles(
     ScheduledRailDayNetwork? todayNetwork,
     TransportProvider provider,
-    DateTimeOffset utcNow)
+    DateTimeOffset utcNow,
+    int staticDataResetHour = MapCacheExpirationOptions.DefaultStaticDataResetHour)
   {
     ArgumentNullException.ThrowIfNull(provider);
 
@@ -123,7 +124,13 @@ internal static class ScheduledRailPositionEstimator
     }
 
     var nowUnixSecs = (ulong)Math.Max(0, utcNow.ToUnixTimeSeconds());
-    var nowSecs = (int)MalaysiaTime.Convert(utcNow).TimeOfDay.TotalSeconds;
+    var localNow = MalaysiaTime.Convert(utcNow);
+    var nowSecs = (int)localNow.TimeOfDay.TotalSeconds;
+    var resetHour = Math.Clamp(staticDataResetHour, 0, 23);
+    if (localNow.Hour < resetHour)
+    {
+      nowSecs += 86400;
+    }
     var vehicles = new List<BusLocation>();
 
     foreach (var trip in todayNetwork.Trips)

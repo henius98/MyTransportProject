@@ -156,7 +156,7 @@ internal sealed class OpenMeteoWeatherAdapter(KeyedWeatherProviderOptions option
 
     var template = (options.BaseUrl + hourlyPath)
       .Replace("{date}", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
-      .Replace("{timezone}", Uri.EscapeDataString(MalaysiaTime.IanaTimeZone), StringComparison.OrdinalIgnoreCase);
+      .Replace("{timezone}", "auto", StringComparison.OrdinalIgnoreCase);
     uri = BuildOpenMeteoUri(template, query);
     return true;
   }

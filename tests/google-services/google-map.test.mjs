@@ -464,7 +464,7 @@ test("getTransitRoutes requests valid top-level fields and extracts DirectionalL
   );
 });
 
-test("showRouteByName sends valid Maps JS TravelMode values and handles empty route results", async () => {
+test("showRouteWithEndpointsByName sends valid Maps JS TravelMode values and handles empty route results", async () => {
   const computeRequests = [];
   const api = await loadMapModule(createMockGoogleMaps({ computeRequests }));
   await api.initGoogleMaps(
@@ -487,8 +487,8 @@ test("showRouteByName sends valid Maps JS TravelMode values and handles empty ro
     ["BICYCLE", "BICYCLING"],
     ["TRANSIT", "TRANSIT"],
   ]) {
-    const found = await api.showRouteByName("KL Sentral", "KLCC", inputMode);
-    assert.equal(found, true);
+    const result = await api.showRouteWithEndpointsByName("KL Sentral", "KLCC", inputMode);
+    assert.equal(result.found, true);
     assert.equal(computeRequests.at(-1).travelMode, expectedMode);
   }
 
@@ -510,12 +510,12 @@ test("showRouteByName sends valid Maps JS TravelMode values and handles empty ro
     "Asia/Kuala_Lumpur",
   );
 
-  const foundEmpty = await emptyApi.showRouteByName(
+  const emptyResult = await emptyApi.showRouteWithEndpointsByName(
     "KL Sentral",
     "KLCC",
     "BICYCLING",
   );
-  assert.equal(foundEmpty, false);
+  assert.equal(emptyResult.found, false);
 });
 
 test("drawMultipleRoutes skips fitBounds when decoded paths are empty", async () => {
@@ -4251,8 +4251,8 @@ test("setMapTheme redraws cached non-transit route without recomputing Route.com
     "Asia/Kuala_Lumpur",
   );
 
-  const ok = await api.showRouteByName("KLCC", "Mid Valley", "DRIVING");
-  assert.equal(ok, true);
+  const result = await api.showRouteWithEndpointsByName("KLCC", "Mid Valley", "DRIVING");
+  assert.equal(result.found, true);
   assert.equal(computeRequests.length, 1);
   assert.deepEqual(polylineSchemes, ["LIGHT"]);
   assert.equal(fitBoundsCalls, 1);
@@ -4335,7 +4335,7 @@ test("Route Planner renders START and END flag pills, merges round-trip endpoint
   );
   createdMarkers.length = 0;
 
-  await api.showRouteByName("KL Sentral", "KLCC", "DRIVING");
+  await api.showRouteWithEndpointsByName("KL Sentral", "KLCC", "DRIVING");
 
   const endpointMarkers = createdMarkers.filter((m) =>
     m.content?.classList?.contains("route-endpoint-flag"),
@@ -4384,7 +4384,7 @@ test("Route Planner renders START and END flag pills, merges round-trip endpoint
       steps: [],
     },
   ];
-  await api.showRouteByName("KL Sentral", "KL Sentral", "WALKING");
+  await api.showRouteWithEndpointsByName("KL Sentral", "KL Sentral", "WALKING");
 
   const mergedFlags = createdMarkers.filter((m) =>
     m.content?.classList?.contains("route-endpoint-flag"),
@@ -5096,54 +5096,6 @@ test("showStaticRoute places clickable START/END flags on one-way stops, merges 
   assert.equal(createdMarkers.length, 0);
 
   api.clearStaticRoute();
-});
-
-test("legacy google.maps.Marker fallback sets clickable: false for non-clickable Route Planner flags", async () => {
-  const legacyMarkers = [];
-  class RecordingLegacyMarker {
-    constructor(opts) {
-      Object.assign(this, opts);
-      legacyMarkers.push(this);
-    }
-    setMap(m) {
-      this.map = m;
-    }
-    addListener() {}
-  }
-
-  const mock = createMockGoogleMaps();
-  mock.maps.Marker = RecordingLegacyMarker;
-  const origImport = mock.maps.importLibrary;
-  mock.maps.importLibrary = async (lib) => {
-    const mod = await origImport(lib);
-    if (lib === "marker") return {};
-    return mod;
-  };
-
-  const api = await loadMapModule(mock, {
-    createElement: createFakeElement,
-    createElementNS: (_ns, tag) => createFakeElement(tag),
-    getElementById: () => createFakeElement("div"),
-  });
-  await api.initGoogleMaps(
-    "map",
-    3.14,
-    101.69,
-    14,
-    "test-api-key",
-    null,
-    "LIGHT",
-    "Asia/Kuala_Lumpur",
-  );
-  legacyMarkers.length = 0;
-
-  await api.showRouteByName("KL Sentral", "KLCC", "DRIVING");
-
-  assert.equal(legacyMarkers.length, 2);
-  assert.equal(legacyMarkers[0].label, "S");
-  assert.equal(legacyMarkers[0].clickable, false);
-  assert.equal(legacyMarkers[1].label, "E");
-  assert.equal(legacyMarkers[1].clickable, false);
 });
 
 test("setActiveRoute highlights selected route with theme-aware casing, recovers missing strokeColor, and fits route bounds", async () => {

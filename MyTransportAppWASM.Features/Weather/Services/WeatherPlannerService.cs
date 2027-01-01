@@ -233,7 +233,7 @@ namespace MyTransportAppWASM.Features.Weather.Services
       var result = await FetchProviderDataAsync(_openMeteo, uri, "Outlook", forceRefresh, cancellationToken);
 
       var periods = result.Periods
-        .Where(p => !p.IsPlaceholder && MalaysiaTime.Convert(p.Time).Date == targetDate.Date)
+        .Where(p => !p.IsPlaceholder && p.Time.Date == targetDate.Date)
         .OrderBy(p => p.Time)
         .ToList();
 

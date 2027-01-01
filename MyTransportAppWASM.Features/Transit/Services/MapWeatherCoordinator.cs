@@ -662,7 +662,7 @@ public sealed class MapWeatherCoordinator : IDisposable
   {
     var latStr = lat.ToString("F4", CultureInfo.InvariantCulture);
     var lngStr = lng.ToString("F4", CultureInfo.InvariantCulture);
-    return $"/weather?lat={latStr}&lon={lngStr}";
+    return $"weather?lat={latStr}&lon={lngStr}";
   }
 
   private static string PointCacheKey(double snappedLat, double snappedLng) =>

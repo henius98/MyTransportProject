@@ -88,13 +88,15 @@ namespace MyTransportAppWASM.Features.Weather.Utils
         string? icon = null;
         if (weatherCodeDouble.HasValue)
         {
-          (summary, icon) = MapWmoCode(weatherCodeDouble.Value, IsNight(time));
+          var isNight = utcOffset.HasValue ? IsNightLocalHour(time.Hour) : IsNight(time);
+          (summary, icon) = MapWmoCode(weatherCodeDouble.Value, isNight);
         }
 
         DateTimeOffset? sunrise = isDaily ? GetArrayDate(sunriseArray, i, utcOffset) : null;
         DateTimeOffset? sunset = isDaily ? GetArrayDate(sunsetArray, i, utcOffset) : null;
+        var sliceDate = utcOffset.HasValue ? time.Date : MalaysiaTime.Convert(time).Date;
         if (!isDaily && dailySunTimes is not null
-            && dailySunTimes.TryGetValue(MalaysiaTime.Convert(time).Date, out var sunTimes))
+            && dailySunTimes.TryGetValue(sliceDate, out var sunTimes))
         {
           sunrise = sunTimes.Sunrise;
           sunset = sunTimes.Sunset;
@@ -148,7 +150,8 @@ namespace MyTransportAppWASM.Features.Weather.Utils
         DateTimeOffset? dayAnchor = GetArrayDate(timeArray, i, utcOffset) ?? sunrise ?? sunset;
         if (dayAnchor.HasValue)
         {
-          lookup[MalaysiaTime.Convert(dayAnchor.Value).Date] = (sunrise, sunset);
+          var dayDate = utcOffset.HasValue ? dayAnchor.Value.Date : MalaysiaTime.Convert(dayAnchor.Value).Date;
+          lookup[dayDate] = (sunrise, sunset);
         }
       }
 
@@ -427,8 +430,11 @@ namespace MyTransportAppWASM.Features.Weather.Utils
         Icon = icon
       });
 
+    private static bool IsNightLocalHour(int hour) =>
+      hour is < 7 or > 19;
+
     private static bool IsNight(DateTimeOffset time) =>
-      MalaysiaTime.Convert(time).Hour is < 7 or > 19;
+      IsNightLocalHour(MalaysiaTime.Convert(time).Hour);
 
     private static double? NormalizeProbability(double? probability)
     {

@@ -138,7 +138,6 @@ public class UserSettingsServiceTests
     Assert.Equal("light", settings.Theme);
     Assert.Null(settings.Language);
     Assert.Null(settings.HasSeenWelcome);
-    Assert.Null(settings.DefaultLocation);
     Assert.Equal(["preferences:guest", "theme-mode-global"], h.Js.StorageReads);
     Assert.True(h.Js.Storage.ContainsKey("preferences:guest"));
   }
@@ -874,7 +873,6 @@ public class UserSettingsServiceTests
             {
               result = settings with
               {
-                DefaultLocation = settings.DefaultLocation is { } loc ? loc with { } : null,
                 FavoriteRoutes = settings.FavoriteRoutes?.Select(r => r with { }).ToList(),
                 FavoritePlaces = settings.FavoritePlaces?.Select(p => p with { }).ToList(),
                 WeatherComfort = settings.WeatherComfort is { } comfort ? comfort with { } : null,
@@ -889,7 +887,6 @@ public class UserSettingsServiceTests
             {
               owner.Cloud[key] = fullSettings with
               {
-                DefaultLocation = fullSettings.DefaultLocation is { } loc ? loc with { } : null,
                 FavoriteRoutes = fullSettings.FavoriteRoutes?.Select(r => r with { }).ToList(),
                 FavoritePlaces = fullSettings.FavoritePlaces?.Select(p => p with { }).ToList(),
                 WeatherComfort = fullSettings.WeatherComfort is { } comfort ? comfort with { } : null,
@@ -908,7 +905,6 @@ public class UserSettingsServiceTests
                   "theme" => saved with { Theme = (string?)fieldValue },
                   "language" => saved with { Language = (string?)fieldValue },
                   "hasSeenWelcome" => saved with { HasSeenWelcome = (bool?)fieldValue },
-                  "defaultLocation" => saved with { DefaultLocation = (UserLocation?)fieldValue },
                   "favoriteRoutes" => saved with { FavoriteRoutes = ((IReadOnlyList<FavoriteRoute>?)fieldValue)?.Select(r => r with { }).ToList() },
                   "favoritePlaces" => saved with { FavoritePlaces = ((IReadOnlyList<FavoritePlace>?)fieldValue)?.Select(p => p with { }).ToList() },
                   "weatherComfort" => saved with { WeatherComfort = fieldValue is WeatherComfortSettings c ? c with { } : null },

@@ -121,7 +121,7 @@ public class OpenMeteoWeatherCardTests
     Assert.Contains($"start_date={targetDate:yyyy-MM-dd}&end_date={targetDate:yyyy-MM-dd}", url);
     Assert.Contains("latitude=3.1390&longitude=101.6869", url);
     Assert.Contains("daily=sunrise,sunset", url);
-    Assert.Contains($"timezone={MalaysiaTime.IanaTimeZone}", url);
+    Assert.Contains("timezone=auto", url);
     Assert.DoesNotContain("forecast_hours", url);
 
     await WithCardAsync(async (card, renderer, html, planner, js) =>

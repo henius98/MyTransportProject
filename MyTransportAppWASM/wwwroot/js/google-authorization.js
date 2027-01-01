@@ -32,7 +32,9 @@ async function invoke(uid, data) {
             if (data.action === "get" || data.action === "invalidate") {
                 return null;
             }
-            throw new Error("The Google connection service is not deployed on Firebase. Set 'googleClientId' in appsettings or deploy the 'googleConnection' Cloud Function.");
+            const unavailable = new Error("The Google connection service is not deployed on Firebase. Set 'googleClientId' in appsettings or deploy the 'googleConnection' Cloud Function.");
+            unavailable.code = err.code;
+            throw unavailable;
         }
         if (err?.code === "functions/unavailable") {
             throw new Error("Google connection service is currently unavailable. Please try again later.");
@@ -57,16 +59,29 @@ export function prepareAuthorization(uid, service) {
         const pending = Promise.all([
             loadGoogleIdentity(),
             invoke(uid, { action: "configure", service }).catch(async (backendErr) => {
-                const app = await getFirebaseApp();
-                const clientId = app.options?.googleClientId?.trim();
-                if (clientId && serviceScopes[service]) {
-                    return { clientId, scopes: serviceScopes[service], clientSide: true };
+                if (backendErr?.code === "functions/not-found" || backendErr?.code === "functions/internal") {
+                    const app = await getFirebaseApp();
+                    const clientId = app.options?.googleClientId?.trim();
+                    if (clientId && serviceScopes[service]) {
+                        return { clientId, scopes: ["openid", "email", ...serviceScopes[service]], clientSide: true };
+                    }
                 }
                 throw backendErr;
             })
         ]);
         preparations.set(key, pending);
-        void pending.catch(() => preparations.delete(key));
+        void pending.then(
+            ([, configuration]) => {
+                if (configuration?.clientSide && preparations.get(key) === pending) {
+                    preparations.delete(key);
+                }
+            },
+            () => {
+                if (preparations.get(key) === pending) {
+                    preparations.delete(key);
+                }
+            },
+        );
     }
     return preparations.get(key);
 }
@@ -113,6 +128,25 @@ export async function authorizeConnection(uid, service, email, requireSession) {
         );
         requireSession();
         await requireSignedInUser(uid);
+        if (typeof fetch === "function" && email) {
+            let profile;
+            try {
+                const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+                    headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
+                    cache: "no-store",
+                    credentials: "omit",
+                });
+                if (!response.ok) throw new Error("Google profile unavailable");
+                profile = await response.json();
+            } catch {
+                throw new Error("Could not verify the connected Google account. Please try again.");
+            }
+            requireSession();
+            await requireSignedInUser(uid);
+            if (!profile?.email || profile.email.toLowerCase() !== email.toLowerCase()) {
+                throw new Error("Choose the same Google account you used to sign in to this app.");
+            }
+        }
         const expiresIn = Number(tokenResponse.expires_in) || 3600;
         const grantedScopes = typeof tokenResponse.scope === "string"
             ? tokenResponse.scope.split(" ").filter(Boolean)

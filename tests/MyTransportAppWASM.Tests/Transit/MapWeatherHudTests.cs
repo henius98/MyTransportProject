@@ -163,7 +163,7 @@ public class MapWeatherHudTests : BunitContext
     Assert.Contains("MetMalaysia", cut.Markup);
     Assert.Contains("Hujan di beberapa tempat", cut.Markup);
     Assert.Contains("NEA (Bishan)", cut.Markup);
-    Assert.Contains("/weather?lat=1.3500&amp;lon=103.8500", cut.Markup);
+    Assert.Contains("href=\"weather?lat=1.3500&amp;lon=103.8500\"", cut.Markup);
   }
 
   [Fact]

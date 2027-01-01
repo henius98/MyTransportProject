@@ -482,7 +482,6 @@ namespace MyTransportAppWASM.Core.Auth
     private static UserSettings CloneSettings(UserSettings settings) =>
         settings with
         {
-          DefaultLocation = settings.DefaultLocation is { } location ? location with { } : null,
           FavoriteRoutes = CloneFavoriteRoutes(settings.FavoriteRoutes),
           FavoritePlaces = CloneFavoritePlaces(settings.FavoritePlaces),
           WeatherComfort = CloneWeatherComfort(settings.WeatherComfort),

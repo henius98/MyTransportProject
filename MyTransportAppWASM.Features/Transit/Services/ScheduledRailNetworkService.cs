@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace MyTransportAppWASM.Features.Transit.Services;
 
@@ -17,6 +18,7 @@ public sealed class ScheduledRailNetworkService
 
   private readonly ITransportStaticDataService? _staticDataService;
   private readonly ILogger<ScheduledRailNetworkService> _logger;
+  private readonly MapCacheExpirationOptions _mapCacheExpiration;
   private readonly Dictionary<string, IReadOnlyList<StaticFrequency>> _providerFrequencies = new(StringComparer.OrdinalIgnoreCase);
   private readonly Dictionary<string, DateTimeOffset> _providerFrequenciesRetryAfter = new(StringComparer.OrdinalIgnoreCase);
   private readonly Dictionary<string, ScheduledDayEntry> _scheduledDayEntries = new(StringComparer.OrdinalIgnoreCase);
@@ -26,10 +28,12 @@ public sealed class ScheduledRailNetworkService
 
   public ScheduledRailNetworkService(
     ITransportStaticDataService? staticDataService = null,
-    ILogger<ScheduledRailNetworkService>? logger = null)
+    ILogger<ScheduledRailNetworkService>? logger = null,
+    IOptions<CacheExpirationOptions>? cacheExpiration = null)
   {
     _staticDataService = staticDataService;
     _logger = logger ?? NullLogger<ScheduledRailNetworkService>.Instance;
+    _mapCacheExpiration = cacheExpiration?.Value.Map ?? new MapCacheExpirationOptions();
   }
 
   public void Clear()
@@ -132,7 +136,11 @@ public sealed class ScheduledRailNetworkService
         continue;
       }
 
-      estimated.AddRange(ScheduledRailPositionEstimator.EstimateVehicles(entry.CompiledNetwork, provider, utcNow));
+      estimated.AddRange(ScheduledRailPositionEstimator.EstimateVehicles(
+        entry.CompiledNetwork,
+        provider,
+        utcNow,
+        _mapCacheExpiration.StaticDataResetHour));
     }
     return estimated;
   }
@@ -336,8 +344,8 @@ public sealed class ScheduledRailNetworkService
     }
   }
 
-  private static string GetServiceDate(DateTimeOffset utcNow) =>
-    MalaysiaTime.Convert(utcNow).Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+  private string GetServiceDate(DateTimeOffset utcNow) =>
+    _mapCacheExpiration.GetStaticDataServiceDay(utcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
   private static string GetFrequencyKey(TransportStaticData source) =>
     $"{source.BaseUrl.Trim()}|{source.FrequenciesPath.Trim()}";
