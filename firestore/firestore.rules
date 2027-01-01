@@ -82,53 +82,52 @@ service cloud.firestore {
           && comfort.rainChancePercent >= 0 && comfort.rainChancePercent <= 100;
       }
 
-      function validApiKeyEntry(entry, allowedKeys) {
-        let label = entry.get('label', null);
-        let authFailed = entry.get('authFailed', false);
-        let cooldownUntil = entry.get('cooldownUntil', null);
-        return entry is map
-          && entry.keys().hasOnly(allowedKeys)
-          && entry.id is string && entry.id.matches('(?s).{1,64}')
-          && (label == null || (label is string && label.matches('(?s).{0,60}')))
-          && entry.key is string && entry.key.size() >= 1 && entry.key.size() <= 256
-          && !entry.key.matches('(?s).*[\r\n].*')
-          && entry.enabled is bool
-          && authFailed is bool
-          && (cooldownUntil == null || (cooldownUntil is int && cooldownUntil >= 0));
+      function validApiKeyEntry(e, keys) {
+        let label = e.get('label', null);
+        let cd = e.get('cooldownUntil', null);
+        return e is map
+          && e.keys().hasOnly(keys)
+          && e.id.matches('(?s).{1,64}')
+          && (label == null || label.matches('(?s).{0,60}'))
+          && e.key.matches('^[^\r\n]{1,256}$')
+          && e.enabled is bool
+          && e.get('authFailed', false) is bool
+          && (cd == null || (cd is int && cd >= 0));
       }
 
-      function validApiKeyEntries(entries) {
+      function validApiKeyEntries(entries, keys) {
         let count = entries is list ? entries.size() : -1;
-        let allowedKeys = ['id', 'label', 'key', 'enabled', 'authFailed', 'cooldownUntil'];
         return count >= 0
           && count <= 5
-          && (count <= 0 || validApiKeyEntry(entries[0], allowedKeys))
-          && (count <= 1 || validApiKeyEntry(entries[1], allowedKeys))
-          && (count <= 2 || validApiKeyEntry(entries[2], allowedKeys))
-          && (count <= 3 || validApiKeyEntry(entries[3], allowedKeys))
-          && (count <= 4 || validApiKeyEntry(entries[4], allowedKeys));
+          && (count <= 0 || validApiKeyEntry(entries[0], keys))
+          && (count <= 1 || validApiKeyEntry(entries[1], keys))
+          && (count <= 2 || validApiKeyEntry(entries[2], keys))
+          && (count <= 3 || validApiKeyEntry(entries[3], keys))
+          && (count <= 4 || validApiKeyEntry(entries[4], keys));
       }
 
-      function validApiKeyProvider(provider) {
+      function validApiKeyProvider(provider, providerKeys, entryKeys) {
         let activeKeyId = provider.get('activeKeyId', null);
         let entries = provider.get('entries', null);
         return provider is map
-          && provider.keys().hasOnly(['activeKeyId', 'entries'])
-          && (activeKeyId == null || (activeKeyId is string && activeKeyId.matches('(?s).{1,64}')))
-          && (entries == null || validApiKeyEntries(entries));
+          && provider.keys().hasOnly(providerKeys)
+          && (activeKeyId == null || activeKeyId.matches('(?s).{1,64}'))
+          && (entries == null || validApiKeyEntries(entries, entryKeys));
       }
 
       function validApiKeys(apiKeys) {
+        let pKeys = ['activeKeyId', 'entries'];
+        let eKeys = ['id', 'label', 'key', 'enabled', 'authFailed', 'cooldownUntil'];
         let googleMaps = apiKeys.get('googleMaps', null);
         let openWeatherMap = apiKeys.get('openWeatherMap', null);
         let metMalaysia = apiKeys.get('metMalaysia', null);
         let singaporeNea = apiKeys.get('singaporeNea', null);
         return apiKeys is map
           && apiKeys.keys().hasOnly(['googleMaps', 'openWeatherMap', 'metMalaysia', 'singaporeNea'])
-          && (googleMaps == null || validApiKeyProvider(googleMaps))
-          && (openWeatherMap == null || validApiKeyProvider(openWeatherMap))
-          && (metMalaysia == null || validApiKeyProvider(metMalaysia))
-          && (singaporeNea == null || validApiKeyProvider(singaporeNea));
+          && (googleMaps == null || validApiKeyProvider(googleMaps, pKeys, eKeys))
+          && (openWeatherMap == null || validApiKeyProvider(openWeatherMap, pKeys, eKeys))
+          && (metMalaysia == null || validApiKeyProvider(metMalaysia, pKeys, eKeys))
+          && (singaporeNea == null || validApiKeyProvider(singaporeNea, pKeys, eKeys));
       }
 
       function validSettings() {
