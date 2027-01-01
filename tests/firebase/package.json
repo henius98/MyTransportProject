@@ -18,7 +18,7 @@
     "uuid": "^11.1.1",
     "chokidar": "^4.0.3",
     "glob": "^14.0.6",
-    "tar": "^8.0.5"
+    "tar": "^8.2.3"
   },
   "allowScripts": {
     "@firebase/util@1.15.3": true,
