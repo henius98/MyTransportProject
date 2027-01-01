@@ -1,13 +1,17 @@
 self.assetsManifest = {
-  "version": "9cAp/HWq",
+  "version": "iScjXYTC",
   "assets": [
     {
-      "hash": "sha256-vrHj8Ns3qtrPDZHbdvz8KtQTrmwylIpRmuVlSzdlfUw=",
+      "hash": "sha256-GgJNivYIls4aazYoxzL94w7f0bWQ1/tZZkobsgUZ9wI=",
       "url": "MyTransportAppWASM.styles.css"
     },
     {
       "hash": "sha256-x6KY73jJBvPcIJGL87wCGMYyZseMPR4w3i6VV4dp69s=",
       "url": "_content/MyTransportAppWASM.Features/MyTransportAppWASM.Features.p0i88uhksb.bundle.scp.css"
+    },
+    {
+      "hash": "sha256-NJQavzDqc95FleqlHaTFCPwK51DYEKBn/a1p9zL+bss=",
+      "url": "_framework/Microsoft.AspNetCore.Components.4odcojkpz3.wasm"
     },
     {
       "hash": "sha256-BMedNzIS8BkZ0mf99uOnW/Rkvs/7EoH8zoYEwQ3nvVg=",
@@ -16,10 +20,6 @@ self.assetsManifest = {
     {
       "hash": "sha256-qgyUpYuI8HYIQsJZs0IVRlZmvbj33DyY+0VFN2awr2c=",
       "url": "_framework/Microsoft.AspNetCore.Components.WebAssembly.ebx009a0t8.wasm"
-    },
-    {
-      "hash": "sha256-Of9Hop2fjfi34bvr3qail273QxkxutnZDbcAa3OuXEw=",
-      "url": "_framework/Microsoft.AspNetCore.Components.ng3pf5czlt.wasm"
     },
     {
       "hash": "sha256-M0On7qY52h+xwXmK3wUcvIurCDtPKa0MKZYqc/66GXM=",
@@ -66,20 +66,20 @@ self.assetsManifest = {
       "url": "_framework/Microsoft.JSInterop.mmjslvxjps.wasm"
     },
     {
-      "hash": "sha256-8uoGUz4cIHxYm9di7mqgIzD0YdFnhgqF46cX3AEY9sw=",
-      "url": "_framework/MyTransportAppWASM.2gvzhgbrhm.wasm"
+      "hash": "sha256-vD1c2x7pb5VJYrjChIFeJ/KmeOc4+LIaZ5DKW6vqQRk=",
+      "url": "_framework/MyTransportAppWASM.Core.gf9wilkhxm.wasm"
     },
     {
-      "hash": "sha256-Wb0CkGaWv4eGNMXDuRVqm4x3s+Mp+Z3eGjjJrXHPOKk=",
-      "url": "_framework/MyTransportAppWASM.Core.brd87lvix4.wasm"
+      "hash": "sha256-FAgHHJcOb0Ws6EaXfaVnZo/p++OpQGtGRF5tRzF4VgA=",
+      "url": "_framework/MyTransportAppWASM.Features.0jkkvlm4ka.wasm"
     },
     {
-      "hash": "sha256-Q6N7jpCDHH0itutx4dWWxs1rQorcqndCnjDg1E82u7g=",
-      "url": "_framework/MyTransportAppWASM.Features.30syx4hmh0.wasm"
+      "hash": "sha256-VFQotbfUTXonA+N6v0LclG0ldWJ0l/v5xbei2BY8WGM=",
+      "url": "_framework/MyTransportAppWASM.Gtfs.kgk3m1xhsm.wasm"
     },
     {
-      "hash": "sha256-Zuo+1wamXf2kggsvkKuGs4bX5UdQ+QNWTWXXC8zo1hQ=",
-      "url": "_framework/MyTransportAppWASM.Gtfs.evjk0xlskd.wasm"
+      "hash": "sha256-RItPKDSL2hE2zIX6STnfOCqlsKtTHhWg0k9+4zygu/w=",
+      "url": "_framework/MyTransportAppWASM.kk688wnjvw.wasm"
     },
     {
       "hash": "sha256-pDRDLFDX1tqu7j2glYoTE/80CNEqEcpJJWWYD+wzlVs=",
@@ -110,8 +110,8 @@ self.assetsManifest = {
       "url": "_framework/System.IO.Pipelines.vuwndiig77.wasm"
     },
     {
-      "hash": "sha256-cp8D8Iaclnm9EpyPekVfYGDu/iR3Sx4SYO8v8bACt/k=",
-      "url": "_framework/System.Linq.m2nrj8m91s.wasm"
+      "hash": "sha256-jnOKTOnCQpLUE+JqD40xZ116k1HM3iDNo8TIxdNdTk4=",
+      "url": "_framework/System.Linq.qyxiw46k2k.wasm"
     },
     {
       "hash": "sha256-k7Hb61hG/rDoBYc+qtX+8A/hvkCCN7epHfPMA50gaX4=",
@@ -126,8 +126,8 @@ self.assetsManifest = {
       "url": "_framework/System.Net.Primitives.2nurvtmq6a.wasm"
     },
     {
-      "hash": "sha256-h0NfMDdaM9zj7IdSdtXKpCkZ07ej+kXBPn7g8GVmqtQ=",
-      "url": "_framework/System.Private.CoreLib.xmcaqxifrg.wasm"
+      "hash": "sha256-1/jh6e4qrS466UuSsd+O0DrkMJ8d9D6LUu65k3drdcI=",
+      "url": "_framework/System.Private.CoreLib.bbovka7kyi.wasm"
     },
     {
       "hash": "sha256-I+yfvhLEhVkSxBb+/n5pBmiObBQZYilcRFES4LC2HJE=",
@@ -170,16 +170,16 @@ self.assetsManifest = {
       "url": "_framework/blazor.webassembly.sqtsbfbg9z.js"
     },
     {
-      "hash": "sha256-1hHgqCcJTU5OmRylK18eyv5TgzmuArG/GBg9aS8CdN0=",
-      "url": "_framework/dotnet.m8m5m39rcl.js"
+      "hash": "sha256-ctbDdlqTWXL3l3SSflRalpKLqDg1ukfmbz7Etn4E1SU=",
+      "url": "_framework/dotnet.es1qa1nd3u.js"
     },
     {
       "hash": "sha256-65zLeS6Z6cNIOn0Zyx32zvCOU4tr5/cezneGYgFJ/mM=",
       "url": "_framework/dotnet.native.7t1n485xi7.js"
     },
     {
-      "hash": "sha256-bb9KcifWjAhf1KBLaggUOKJrBpaEABUNwUapDLp7Q2k=",
-      "url": "_framework/dotnet.native.9p2rdndz3j.wasm"
+      "hash": "sha256-uYOnfBFldEtyRX+LaPYv/BrjtBESrhS85F8CQFJ24w0=",
+      "url": "_framework/dotnet.native.dzwfnapzxi.wasm"
     },
     {
       "hash": "sha256-CV91s0qrgeRX6YQJtZMc3TAjlZUHYJFvXPEmv2nIgjE=",
@@ -210,15 +210,15 @@ self.assetsManifest = {
       "url": "google7acbbf44324eedd0.html"
     },
     {
-      "hash": "sha256-5nGAtUDoP2Q4MUq7mXyePS8zYHFqJklaPEqnknXxJkg=",
+      "hash": "sha256-RUSKJCLuyriBp5qfrNm5oKm2P6Ex7+L1IJK2mzIQIyI=",
       "url": "i18n/en-US.json"
     },
     {
-      "hash": "sha256-7Liedadibl1lXp8ztdBG73ynmLDIyGDCG7W5h7Oxwmk=",
+      "hash": "sha256-KDvbOPHfbV8i3lX/5bKEJnjY7dAdW4KbDcZUf//CRvk=",
       "url": "i18n/ms-MY.json"
     },
     {
-      "hash": "sha256-I1qpYl86kw4fgWjtggZFfvH0rakx/cqXOLEBLSoZQ2U=",
+      "hash": "sha256-dokmWvPY7UdJ2H2QMZi1rhWRwWIwg7N+v9+o1ZVevvU=",
       "url": "i18n/zh-CN.json"
     },
     {
@@ -238,7 +238,7 @@ self.assetsManifest = {
       "url": "icon-512.png"
     },
     {
-      "hash": "sha256-+NrxvaMMTFTGK41kZGd8dA8xE1lZtuEKgJhO8KLT4LA=",
+      "hash": "sha256-68F94ocVqRwxN1gUhZJ38C2UgEze7KRmj2eaIcjdAPI=",
       "url": "index.html"
     },
     {
@@ -250,7 +250,7 @@ self.assetsManifest = {
       "url": "js/firebase-auth.js"
     },
     {
-      "hash": "sha256-xtgP72/us04xuGhlnwcfBGG/h+CY4DhrOCdOjy1MPs0=",
+      "hash": "sha256-83hq2cGNbFk+yG4wUdZmbvFZNkQr9HFB/tBSqzvwJRk=",
       "url": "js/firebase-config.js"
     },
     {
@@ -266,15 +266,19 @@ self.assetsManifest = {
       "url": "js/geolocation.js"
     },
     {
-      "hash": "sha256-mH5flk/Kpsd0ygyv1J/3/4gSj/KgD2Xtf+z0Cmb/jtM=",
+      "hash": "sha256-ZEseorSrzMd1FdiaCeYdY36pvclNr8pCSL8uDA0Hfgg=",
       "url": "js/google-authorization.js"
+    },
+    {
+      "hash": "sha256-0vDHGhzVM4R9xtO5uP7hiwZ3vPI7dC+0bKz4Xl30Jgc=",
+      "url": "js/google-maps-autocomplete.js"
     },
     {
       "hash": "sha256-UMnceNIQar3Qz9VJ7poggr+d6sgeXmmfoxOexvA2leE=",
       "url": "js/google-maps-busyness.js"
     },
     {
-      "hash": "sha256-7VPMypmLl8NtrjtCChbx93UVf1E8QHUakAVo44o5KyQ=",
+      "hash": "sha256-K0PE9wR7P15GOcr20FWGkpA0y2st91YCBWZfxd8t4AE=",
       "url": "js/google-maps-core.js"
     },
     {
@@ -298,7 +302,7 @@ self.assetsManifest = {
       "url": "js/google-token-store.js"
     },
     {
-      "hash": "sha256-bSrx5u44IkWkqk4FEEW3JLZOGlcuwpa1xpvfSrvFoLs=",
+      "hash": "sha256-QL019dMkCUPn85tBVXCW2bmc/lSc01bAfDK/3MdVfQk=",
       "url": "js/googleMap.js"
     },
     {

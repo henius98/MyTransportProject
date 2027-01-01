@@ -50,17 +50,21 @@ function ensureGoogleMapsBootstrap(key) {
 }
 
 export async function loadGoogleMaps(apiKey) {
-  if (apiKey) storedApiKey = apiKey;
   if (mapsApiPromise) return mapsApiPromise;
-  if (window.google?.maps?.Map) return Promise.resolve();
+  if (window.google?.maps?.Map) {
+    if (!storedApiKey && apiKey) storedApiKey = apiKey;
+    return Promise.resolve();
+  }
 
-  const key = storedApiKey || apiKey;
+  const key = apiKey || storedApiKey;
   if (!key) throw new Error("Google Maps API key not provided.");
+  storedApiKey = key;
 
   ensureGoogleMapsBootstrap(key);
   mapsApiPromise = google.maps.importLibrary("maps").catch((err) => {
     mapsApiPromise = null;
     if (!window.google?.maps?.Map) {
+      storedApiKey = null;
       try {
         delete window.google?.maps?.importLibrary;
         delete window.google?.maps?.__ib__;
